@@ -1369,7 +1369,7 @@ for (const [box, btn] of [["#vlan-new-id", "#vlan-add"], ["#zone-new", "#zone-ad
 }
 $("#vlan-add").onclick = () => {
   const id = String(Number($("#vlan-new-id").value));
-  if (!/^\d+$/.test(id) || id < 2 || id > 4094) return toast("VLAN id must be a number from 2 to 4094", true);
+  if (!/^\d+$/.test(id) || id < 1 || id > 4094) return toast("VLAN id must be a number from 1 to 4094", true);
   if (draft.vlans[id]) return toast(`VLAN ${id} already exists`, true);
   // a new VLAN: tagged everywhere, no address on the APs
   draft.vlans[id] = { description: "", "wan-is-tagged": true, "lan-untagged": false, proto: "none", firewall: "",

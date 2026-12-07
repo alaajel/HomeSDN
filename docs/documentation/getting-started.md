@@ -60,7 +60,7 @@ Press **Save**. The Overview shows the APs coming online within seconds.
 
 ## 5. More VLANs (optional)
 
-**Network > VLANs > Add VLAN** with its id (2-4094). For a VLAN the APs only
+**Network > VLANs > Add VLAN** with its id (1-4094). For a VLAN the APs only
 bridge (most VLANs), leave *Mode* at **none**. Set how it's carried: usually
 **WAN tagged** on (your switch sends it tagged), LAN untagged off. Give it a
 firewall zone only if the APs have an address on it.

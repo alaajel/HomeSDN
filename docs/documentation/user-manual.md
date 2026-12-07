@@ -264,7 +264,7 @@ which replace OpenWrt's own `lan` and `wan`.
 
 ### What you can do
 
-- **Add VLAN**: type an id (2-4094) and press the button, or Enter. A new VLAN
+- **Add VLAN**: type an id (1-4094) and press the button, or Enter. A new VLAN
   is tagged everywhere and only bridged.
 - **Add zone**: type a name (a letter, then letters, digits or `_`, up to 11)
   and press the button, or Enter. A new zone rejects input and forwarding.
