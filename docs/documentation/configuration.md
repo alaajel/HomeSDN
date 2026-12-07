@@ -90,6 +90,11 @@ The ISO 3166 country code (two capital letters: `"AE"`, `"DE"`, `"US"`), set on
 every radio of every AP. It decides which channels may be used and how much
 transmit power. Get it right: it's the law where you are.
 
+A new `network.json` has none: until it's set, Apply leaves the radios' country
+as it is. It also goes into the firmware's first-boot script, so a flashed AP
+starts with it; without one, a new AP uses OpenWrt's world-wide rules until the
+first apply.
+
 ### control-vlan
 
 The id of the **control-plane** VLAN (a key of `vlans`, as a string). It's where
@@ -283,7 +288,7 @@ entries with the same `ssid`).
 | `ieee80211k` | no | `"1"`: 802.11k neighbour reports |
 | `bss-transition` | no | `"1"`: 802.11v BSS transition (lets usteer ask clients to move) |
 | `time-advertisement` | no | `"2"`: tell clients the time and time zone; `"0"`: don't |
-| `time-zone` | no | the time zone as a POSIX TZ string, e.g. `<+04>-4` |
+| `time-zone` | no | the time zone as a POSIX TZ string, e.g. `<+04>-4` or `CET-1CEST,M3.5.0,M10.5.0/3`; `UTC0` in a new `network.json`. The one in `wifi-defaults` also becomes the APs' own time zone (first-boot script) |
 
 Two enabled networks with the **same SSID on the same band on the same AP** are
 refused: give one of them another band or other APs.
@@ -316,7 +321,8 @@ the control plane.
 | `local_mode` | `"1"`: don't talk to the other APs (no roaming between them) |
 | `ipv6` | `"1"`: talk over IPv6 |
 
-Other keys are passed to usteer as they are. The networks usteer steers are the
+Other keys are passed to usteer as they are; their names may only have lower
+case letters, digits and `_` (they go into the commands on the APs). The networks usteer steers are the
 wifi networks with `"usteer": true`; with none, usteer is stopped.
 
 ### What saving checks
@@ -338,8 +344,14 @@ say which:
 - firewall zones have valid names and policies, and the VLANs' zones exist;
 - wifi networks use existing VLANs and APs; 6 GHz uses WPA3 or OWE; no same
   SSID on the same band on the same AP;
-- usteer talks on an existing VLAN with an address;
+- cron lines are single lines, and only an `admin` can add or change them;
+- usteer option names are lower case letters, digits and `_`, and usteer talks
+  on an existing VLAN with an address;
+- the `wifi-defaults` time zone is a POSIX TZ string;
 - a changed AP type is an OpenWrt device.
+
+The web UI also checks the wifi passwords (8 to 63 characters for the PSK
+modes, not empty for WPA3-SAE) and SSIDs (at most 32 bytes) before saving.
 
 ---
 

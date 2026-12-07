@@ -72,7 +72,9 @@ firewall zone only if the APs have an address on it.
 - **Name**: an internal name (letters, digits, `_`); **SSID**: what devices see.
 - **Band**: 2.4, 5 or 6 GHz. For one SSID on two bands, add it twice (e.g.
   `home` on 2.4 GHz and `home_5ghz` on 5 GHz with the same SSID and password).
-- **VLAN**, **Security** (WPA2, WPA2/WPA3, WPA3, ...), **Password**.
+- **VLAN**, **Security** (WPA2-PSK, WPA2-PSK/WPA3-SAE Mixed Mode, WPA3-SAE, ...)
+  and its cipher (*auto* is right for almost everyone), **Password** (8 to 63
+  characters).
 - **APs**: *All*, or tick the ones that should have it.
 - **usteer**: tick it to let usteer steer clients between bands and APs.
 - **Isolated**: clients of this network can't reach each other through the AP.
@@ -82,7 +84,8 @@ top of the page; a network set to *Global* uses them.
 
 ## 7. Channels and roaming (optional)
 
-- **Network → Channels**: the country (sets what's allowed), and per AP and radio
+- **Network → Channels**: the country (sets what's allowed; a new setup has none,
+  so pick yours), and per AP and radio
   the channel, width and transmit power. **Plan** finds which APs cover the same
   area (from the signal each AP hears from the same devices: nothing is scanned)
   and picks channels and widths so neighbours don't share one.

@@ -88,15 +88,29 @@ Client moves between APs and bands, recorded by the server from the APs' logs
 | SSID | the name devices see |
 | Band | 2.4, 5 or 6 GHz (6 GHz needs WPA3 or OWE) |
 | VLAN | the VLAN it's bridged to |
-| Security, Password | WPA2, WPA2/WPA3, WPA3, WPA/WPA2 or open; 👁 shows the password |
+| Security | the encryption, named as in OpenWrt: WPA2-PSK, WPA-PSK/WPA2-PSK Mixed Mode, WPA-PSK, WPA3-SAE, WPA2-PSK/WPA3-SAE Mixed Mode, OWE (encrypted, no password) or No Encryption. Under it the **cipher**: *auto* (OpenWrt picks CCMP, i.e. AES), or forced CCMP, CCMP-256, GCMP, GCMP-256, TKIP, or TKIP and CCMP (TKIP not with WPA3 or OWE). A value written in the raw JSON that isn't in the list shows as *(custom)* |
+| Password | 👁 shows it |
 | On | off: kept but not broadcast |
 | usteer | steered by usteer between bands and APs |
 | Isolated | clients can't reach each other through the AP |
 | APs | All, or only the ticked ones |
-| Options | Global or Custom; **More options** shows the network's own 802.11 options and its **cron jobs** (e.g. turn it off at night) |
+| Options | Global or Custom; **More options** shows the network's own 802.11 options and its **cron jobs** (e.g. turn it off at night; they run as root on the APs, so only an admin can change them) |
 
 Two enabled networks with the **same SSID on the same band on the same AP** are
 refused (the red outline and message say which).
+
+Before saving, the page also checks each network and outlines the field in red,
+with the reason above the table:
+
+- **Name**: letters, digits and `_`, and no two networks with the same one;
+- **SSID**: not empty, at most 32 bytes (a letter like `é` takes two);
+- **Password**: 8 to 63 characters (or 64 hex digits) for WPA-PSK, WPA2-PSK and
+  the mixed modes, not empty for WPA3-SAE. A wrong one wouldn't stop the save
+  otherwise, but the AP wouldn't start that network;
+- **6 GHz**: only WPA3-SAE or OWE.
+
+Users without the `wifi` permission aren't stopped by these: they can't change
+the networks.
 
 ### VLANs
 
@@ -142,7 +156,9 @@ control plane, and not of APs set to static themselves).
   discovery did* lists what was found, adopted, and APs followed to a new DHCP
   address ([Firmware: Discovery](firmware.md#discovery)).
 - **Access points**: one row per AP:
-  - **Name**: becomes its hostname.
+  - **Name**: becomes its hostname: letters, digits, `-` and `_` (up to 63), and
+    no two APs with the same one. A wrong name, or a missing or wrong address,
+    is outlined in red and explained in the box above the table.
   - **Addresses**: one line per static or dhcp VLAN; **VLAN n ★** is the
     control plane (required: HomeSDN connects there). Each line has the AP's
     mode there, **static** or **dhcp** (*(default)* marks the VLAN's own), and
@@ -156,13 +172,18 @@ control plane, and not of APs set to static themselves).
   - **Status**, **Model / OpenWrt** (and its build marker), **Uptime**,
     **Settings saved** (flash, or RAM: lost on reboot).
   - **Reboot**, ✕ (stop managing it).
+
+  With only the `reboot` permission the list is read-only: Reboot is all you can
+  use there.
 - **Router**: managing the main router will come later.
 
 ### Channels
 
 *Open it: Network → Channels.*
 
-- **Wireless country**: sets the allowed channels and power on every radio.
+- **Wireless country**: sets the allowed channels and power on every radio. A
+  new setup has none: pick yours (it's the law where you are). It also goes
+  into the firmware's first-boot script.
 - **Plan channels**: finds which APs cover the same area (from the signal each AP
   hears from the same devices: nothing is scanned) and picks channels and widths
   so neighbours don't share one. Choose the samples, the channels per band, *only my
@@ -255,7 +276,10 @@ flashing, Discovery, SSH. A setting that only matters for another one is shown
 under it, indented, and greyed out while that one is off (e.g. the setup timers
 under *Set up flashed APs by themselves*). Most take effect as soon as you save.
 Only the listen addresses need a restart: changed, they're marked
-**Restart required** (in red) until the server restarts. See
+**Restart required** (in red) until the server restarts. A number field can't
+be saved empty. Behind a reverse proxy, put its address in **Trusted reverse
+proxies** (Logins), so too many wrong passwords lock out only that client and
+not everyone ([Installation](installation.md#tell-homesdn-about-the-proxy)). See
 [Configuration reference](configuration.md#datasettingsjson).
 
 **The server's SSH key**: its fingerprint and public key. It goes into every

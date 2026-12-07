@@ -57,7 +57,8 @@ router in between, or Docker without host networking): Network → Devices →
 
 ## Turn a wifi network off at night
 
-Network → Wi-Fi networks → **More options** on it → *Cron jobs*, one line each:
+Network → Wi-Fi networks → **More options** on it → *Cron jobs*, one line each
+(they run as root on the APs, so only an admin can change them):
 
 ```
 0 23 * * * wifi down kids

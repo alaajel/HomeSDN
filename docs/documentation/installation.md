@@ -223,10 +223,10 @@ homesdn.example.com {
   fails with *request from another site*.
 - **Don't publish HomeSDN's own port**: leave it on `127.0.0.1:8080` (or, in
   Docker, unpublished), so the only way in is through HTTPS.
-- **The login lockout counts per address**: behind a proxy every request comes
-  from the proxy's address, so too many wrong passwords lock *everyone* out for
-  a while (`login.lock_seconds`, a minute by default). Keep that short, and
-  rely on strong passwords.
+- **Tell HomeSDN about the proxy** (above): the login lockout counts per
+  address, and without `login.trusted_proxies` every request comes from the
+  proxy's address, so too many wrong passwords would lock *everyone* out for a
+  while.
 - The address bar then shows HTTPS; the footer's links and the Help work the
   same.
 
