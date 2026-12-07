@@ -4,13 +4,13 @@
 """Build AP images on OpenWrt's build server (the one the Firmware Selector
 uses), with our packages and first-boot script, into data/images/.
 
-    python3 server/firmware/build.py                    every device type in network.json
+    python3 server/firmware/build.py                       every device type in network.json
     python3 server/firmware/build.py ap-office ap-hall     the types of these APs
     python3 server/firmware/build.py tplink_archer-c6-v2   an OpenWrt profile id
     python3 server/firmware/build.py --search archer c6    find profile ids
     python3 server/firmware/build.py -o logging -v 25.12.6
-    python3 server/firmware/build.py -n                 dry run: show what would be built
-    python3 server/firmware/build.py -l                 list the package groups
+    python3 server/firmware/build.py -n                    dry run: show what would be built
+    python3 server/firmware/build.py -l                    list the package groups
 
 The device type of an AP is its "type" in network.json: the OpenWrt
 profile id (e.g. tplink_archer-c6-v2). Package groups are in

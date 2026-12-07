@@ -3,16 +3,17 @@
 
 """Flash an AP with our image and wipe its settings (sysupgrade -n).
 
-    python3 server/firmware/flash.py ap-office             newest image for its type built with the same
-                                                 packages and SSH keys (built first if none)
-    python3 server/firmware/flash.py ap-office -b          always build a fresh image first
+    python3 server/firmware/flash.py ap-office        newest image for its type built with the same
+                                                    packages and SSH keys (built first if none)
+    python3 server/firmware/flash.py ap-office -b     always build a fresh image first
     python3 server/firmware/flash.py ap-office -b -o logging -v 25.12.6
     python3 server/firmware/flash.py 192.168.0.2 -i data/images/.../...-sysupgrade.bin
-    python3 server/firmware/flash.py ap-office -y          don't ask before flashing
+    python3 server/firmware/flash.py ap-office -y     don't ask before flashing
 
-The AP's model is read from the AP itself and must match the image. After
-it's back, apply the settings to it (python3 server/network/apply.py ap-office, or
-"Apply changes" in the GUI).
+The AP's model is read from the AP itself and must match the image. When it's
+back, a running HomeSDN sets it up again by itself (setting firmware.auto_apply);
+otherwise apply the settings to it (python3 server/network/apply.py ap-office,
+or "Apply changes" in the GUI).
 """
 import argparse
 import sys

@@ -2540,8 +2540,8 @@ $("#set-save").onclick = async () => {
   } catch (e) { toast(`Not saved: ${e.message}`, true); }
 };
 $("#set-reset").onclick = async () => {
-  if (!confirm("Reset all server settings to the defaults?\n\nThe default listen address is only 127.0.0.1:8080: " +
-               "after a restart, the GUI is no longer reachable from other devices.")) return;
+  if (!confirm("Reset all server settings to the defaults?\n\nBy default the web UI listens on this machine only " +
+               "(127.0.0.1 and [::1], port 8080): after a restart, it's no longer reachable from other devices.")) return;
   try {
     const r = await api("DELETE", "/api/settings");
     loadSettings();
@@ -2706,7 +2706,8 @@ $("#fw-groups").addEventListener("change", () => loadFirmware());
 $("#fw-flash-all").onclick = () => {
   const n = fw.access_points.filter((a) => a.type).length;
   const typed = prompt(`Flash ALL ${n} APs with OpenWrt ${fwVersion()}, one after the other?\n\n` +
-    `This WIPES every AP: all wifi goes down while they reflash. Afterwards use Apply changes.\n\n` +
+    `This WIPES every AP: all wifi goes down while they reflash. When each is back, the server sets it up ` +
+    `again by itself (with automatic setup off: use Apply changes).\n\n` +
     `Type "flash all" to go ahead:`);
   if (typed === null) return;
   if (typed.trim().toLowerCase() !== "flash all") return toast('Not flashed: you have to type "flash all".', true);
@@ -2746,7 +2747,8 @@ $("#fw-table").addEventListener("click", (ev) => {
   if (!f) return;
   const name = f.dataset.fwFlash;
   if (!confirm(`Flash ${name} with OpenWrt ${fwVersion()}?\n\nThis WIPES all its settings. It reboots, its wifi is off ` +
-               `for a few minutes, and it gets its address by DHCP again. Afterwards use Apply changes to set it up.`)) return;
+               `for a few minutes, and it gets its address by DHCP again. When it's back, the server sets it up again by ` +
+               `itself (with automatic setup off: use Apply changes).`)) return;
   fwStart("/api/firmware/flash", { name });
 });
 
@@ -2877,7 +2879,7 @@ $("#key-table").addEventListener("click", async (ev) => {
   const b = ev.target.closest("[data-delkey]");
   if (!b) return;
   const others = (fw.ssh_keys || []).filter((k) => !k.error && k.file !== b.dataset.delkey).length;
-  if (!confirm(`Delete the key ${b.dataset.delkey}?` + (others ? "" : "\n\nIt's the last one: no images can be built until a key is added."))) return;
+  if (!confirm(`Delete the key ${b.dataset.delkey}?` + (others ? "" : "\n\nIt's the last of your keys: images built from now on let only HomeSDN log in to the APs, not you."))) return;
   try {
     await api("DELETE", `/api/ssh-keys/${encodeURIComponent(b.dataset.delkey)}`);
     toast(`${b.dataset.delkey} deleted.`);

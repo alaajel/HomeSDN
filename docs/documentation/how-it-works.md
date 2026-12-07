@@ -12,7 +12,8 @@
 
 - **The APs run OpenWrt** and are configured with OpenWrt's own tools (`uci`,
   `wifi`, the network and firewall services) over **SSH**. HomeSDN installs
-  nothing on them except its SSH key and, when it builds their firmware, a
+  nothing on them except its SSH key, the file that announces the AP for
+  discovery (`/etc/umdns/homesdn.json`) and, when it builds their firmware, a
   first-boot setup script.
 - **`data/network.json` describes the whole network**: the APs, VLANs, wifi
   networks, channels, roaming settings. The web UI edits it; **Apply** makes the
@@ -31,16 +32,22 @@
 | `server/server.py` | starts the server's parts, then the web interface |
 | `server/service.py` | the `Server`: one method per action (with its permission check) |
 | `server/auth.py` | users, logins, sessions, permissions |
+| `server/settings.py` | the server's settings (`data/settings.json`): defaults, limits, checks |
+| `server/network_config.py` | reading, checking and saving `network.json`, and which permission a change needs |
+| `server/backup.py` | export and import of `data/` |
 | `server/status.py` | reads every AP's status in the background |
 | `server/tracker.py` | follows the APs' logs: who moved where (the History) |
 | `server/jobs.py`, `server/changes.py` | apply jobs, and what changed since the last apply |
+| `server/wifi_partial.py` | the wifi step for only the networks that changed |
 | `server/auto_setup.py` | sets flashed (and adopted) APs up again once they're back |
 | `server/discovery.py` | finds new APs by multicast (mDNS) to adopt, follows adopted DHCP ones to a new address |
 | `server/beacon.py` | asks devices without 802.11k link measurement for beacon reports |
 | `server/network/` | the scripts that configure an AP (one per step), SSH, `network.json` defaults |
 | `server/firmware/` | building images (OpenWrt's build server) and flashing |
+| `server/firmware_api.py` | the firmware page's side of it: what's built, build and flash jobs |
 | `server/config/` | the first-boot setup that goes into the images, the package lists |
-| `server/project.toml` | name, version, license, the commit a package was made from |
+| `server/project.toml`, `server/version.py` | name, version, license, the commit a package was made from |
+| `server/paths.py` | where `data/` and the other folders are |
 | `web-ui/web.py` | the HTTP side: routes, login cookie, listening |
 | `web-ui/static/` | the page: HTML, JavaScript, CSS |
 | `data/` | yours: made on the first start, never in the package |
@@ -126,8 +133,8 @@ another address with the same SSH host key. Details:
 
 HomeSDN builds images on OpenWrt's own build server (the one the OpenWrt
 Firmware Selector uses), with the packages an AP needs and a **first-boot
-script**: SSH keys, the control-plane VLAN, the firewall zone, wifi off until
-configured. After a flash the AP comes up on the control plane by DHCP, and
+script**: SSH keys, the control-plane VLAN, the firewall zone, the wireless
+country and time zone, wifi off until configured. After a flash the AP comes up on the control plane by DHCP, and
 HomeSDN sets it up again by itself. Details: [Firmware](firmware.md).
 
 ## Logins and permissions

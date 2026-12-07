@@ -15,7 +15,7 @@ UI; HomeSDN pushes it to the APs over SSH.
 
 | Page | What's in it |
 |---|---|
-| [Installation](installation.md) | Requirements, installing from the tar file, first start, running it as a service, upgrading |
+| [Installation](installation.md) | Requirements, installing from the tar file, first start, HTTPS with a reverse proxy, running it as a service, upgrading, Docker |
 | [Getting started](getting-started.md) | Setting up your first network, step by step: APs, VLANs, wifi, apply |
 | [How-to](how-to.md) | Common tasks: add or replace an AP, a guest network, schedules, upgrades, a lost password |
 | [How it works](how-it-works.md) | The parts of HomeSDN and what happens behind each button |
