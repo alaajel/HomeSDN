@@ -22,7 +22,6 @@ control plane, by DHCP); you add the rest in the web UI:
 
 ```json
 {
-    "wireless-country": "AE",
     "access-points": [],
     "control-vlan": "1",
     "vlans": {
@@ -63,7 +62,7 @@ control plane, by DHCP); you add the rest in the web UI:
         "ieee80211k": "1",
         "bss-transition": "1",
         "time-advertisement": "2",
-        "time-zone": "<+04>-4"
+        "time-zone": "UTC0"
     }
 }
 ```
@@ -259,7 +258,7 @@ entries with the same `ssid`).
         "usteer": true,
         "devices": [],
         "use-defaults": true,
-        "crontab": ["0 1 * * * wifi down home", "0 7 * * * wifi up home"]
+        "crontab": ["0 1 * * * uci set wireless.home.disabled=1 && uci commit wireless && wifi reload"]
     }
 ]
 ```
@@ -269,7 +268,7 @@ entries with the same `ssid`).
 
 | Field | Required | What |
 |---|---|---|
-| `name` | yes | letters, digits, `_`; unique. Also the interface's name on the AP (e.g. `wifi down home` in a cron job) |
+| `name` | yes | letters, digits, `_`; unique. Also its section's name in the AP's `wireless` config (e.g. `wireless.home` in a cron job) |
 | `ssid` | yes | the network's name, as devices see it |
 | `band` | yes | `2_4G`, `5G` or `6G` |
 | `vlan` | yes | the VLAN it's bridged to (an id from `vlans`) |
@@ -279,7 +278,7 @@ entries with the same `ssid`).
 | `isolate` | no | `"1"`: clients can't reach each other through the AP |
 | `usteer` | no | `true`: usteer steers it (between bands and APs) |
 | `devices` | no | the AP names that get it; `[]` = every AP |
-| `crontab` | no | cron lines (`"0 1 * * * wifi down home"`) installed on every AP that has this network; they run as root, so only an `admin` can change them |
+| `crontab` | no | cron lines (see the example above, or [How-to](how-to.md#turn-a-wifi-network-off-at-night)) installed on every AP that has this network; they run as root, so only an `admin` can change them |
 | `use-defaults` | no | `true`: the options below come from `wifi-defaults` (they're copied in when it's saved) |
 | `mode` | no | `"ap"` |
 | `ieee80211r` | no | `"1"`: 802.11r fast roaming (fast transition) |

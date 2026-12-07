@@ -56,8 +56,8 @@ the server's automatic setup does the rest.
 ## Which build matches
 
 A build matches when it has the same packages, the same SSH keys and the same
-first-boot setup (the control-plane VLAN, its tagging and firewall zone, and
-the setup code) as a build made now. Change any of these and the build shows
+first-boot setup (the control-plane VLAN, its tagging and firewall zone, the
+wireless country, the time zone, and the setup code) as a build made now. Change any of these and the build shows
 **outdated** with the reason, e.g.
 
 > first-boot setup script differs: CONTROL_VLAN 1 -> 3
@@ -113,8 +113,8 @@ each AP is. It can be turned off: Settings > Server > *Set up flashed APs by the
 ## Discovery
 
 Images built here announce the AP by **multicast** (mDNS, 224.0.0.251:5353)
-on the control plane. The server listens and asks now and then (Settings >
-*Find new APs on the network*, *Search for APs every*).
+on the control plane. The server listens and asks now and then (Settings > Server >
+*Find new APs on the network*, *Search every*).
 
 **Only this HomeSDN's APs.** An image announces the id of the server that built
 it: a random UUID the server makes once and keeps in `data/settings.json`

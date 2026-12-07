@@ -56,6 +56,10 @@ The folder contains:
 start           starts HomeSDN
 server/         the server: AP management, firmware, the setup that runs on the APs
 web-ui/         the web interface
+docs/           this documentation (also in the web UI: Help / Documentation)
+docker/         the Docker image and Compose file
+README.md       what HomeSDN is
+CONTRIBUTING.md how to take part
 LICENSE         the license (AGPL-3.0-only)
 AUTHORS         the copyright holders
 ```
@@ -191,6 +195,10 @@ Settings > Server, in the **Logins** group: **Trusted reverse proxies** (`login.
 `127.0.0.1` when the proxy runs on the same machine. HomeSDN then takes the
 client's address from the `X-Forwarded-For` header the proxy adds (Caddy adds
 it by itself). It ignores that header from anyone else.
+
+With Docker Compose the proxy reaches HomeSDN from its container's address, not
+`127.0.0.1`. Give the Caddy container a fixed address on the Compose network
+(`ipv4_address`) and enter that one.
 
 ### With Docker Compose
 

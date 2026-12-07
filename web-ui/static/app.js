@@ -510,7 +510,7 @@ function renderStatus(st) {
   // searching: only the APs that have a matching client
   const shown = ovQuery ? devs.filter((d) => d.online && d.radios.some((r) => r.clients.some((c) => macMatch(c.mac)))) : devs;
   $("#aps").innerHTML = shown.map(renderAp).join("") ||
-    (ovQuery ? "" : `<p class="muted">No APs yet: add them on Network → Devices.</p>`);
+    (ovQuery ? "" : `<p class="muted">No APs yet: add them on Network &gt; Devices.</p>`);
 }
 
 let lastStatus = null;
@@ -924,7 +924,7 @@ function renderWifi() {
       <div class="opts">${optionFields(w, `data-i="${i}"`, global)}</div>
       <div class="cron"><h4>Cron jobs on the APs that have this network (one line each)${
         can("admin") ? "" : ": only an admin can change them (they run as root on the APs)"}</h4>
-        <textarea data-i="${i}" data-cron spellcheck="false" placeholder="0 1 * * * wifi down ${esc(w.name)}"${
+        <textarea data-i="${i}" data-cron spellcheck="false" placeholder="0 1 * * * uci set wireless.${esc(w.name)}.disabled=1 &amp;&amp; uci commit wireless &amp;&amp; wifi reload"${
           can("admin") ? "" : " readonly"}>${esc((w.crontab || []).join("\n"))}</textarea></div>
     </td></tr>`;
   }).join("");
@@ -1628,7 +1628,7 @@ function renderDiscovery(d) {
   $("#disc-panel").hidden = false;
   const c = controlVlan();
   $("#disc-note").innerHTML = !d.enabled
-    ? `Discovery is off (Settings → Server → <i>Find new APs on the network</i>).`
+    ? `Discovery is off (Settings &gt; Server &gt; <i>Find new APs on the network</i>).`
     : `APs flashed with firmware built here announce themselves on the control plane (VLAN ${esc(c)}); ` +
       `each one is checked over SSH with the server's key before it shows here. Adopting adds it on VLAN ${esc(c)} by DHCP ` +
       `at the address it has now (reserve it in your router), and sets it up by itself.` +
@@ -2440,7 +2440,7 @@ const SETTINGS_GROUPS = [
     ["firmware.setup_batch_s", "Wait for other APs almost ready", "num", "seconds at most, to set up APs back at about the same time in one job", "firmware.auto_apply"],
     ["firmware.setup_retry_s", "Try a failed setup again after", "num", "seconds", "firmware.auto_apply"],
     ["firmware.setup_tries", "Give up after", "int", "tries (then use Apply changes)", "firmware.auto_apply"],
-    ["firmware.new_key_hours", "Accept a flashed AP's new SSH key for", "num", "hours after the flash (once). Later, its new key is refused: Devices → Forget key"],
+    ["firmware.new_key_hours", "Accept a flashed AP's new SSH key for", "num", "hours after the flash (once). Later, its new key is refused: Network > Devices > Forget key"],
   ]],
   ["Discovery", "finding new APs by multicast", [
     ["discovery.enabled", "Find new APs on the network", "bool", "APs flashed with firmware built here announce themselves by multicast (mDNS): Devices lists them to adopt, and adopted ones on DHCP are followed to a new address"],
@@ -2634,7 +2634,7 @@ function renderFwTable() {
     const img = fw.images.find((i) => i.profile === a.type && i.version === ver && i.file && i.matches);
     const other = !img && fw.images.find((i) => i.profile === a.type && i.version === ver && i.file);
     const st = running.get(a.host);
-    const type = !a.type ? `<span class="bad-text">not set</span> <span class="muted small">(Devices tab → Detect)</span>`
+    const type = !a.type ? `<span class="bad-text">not set</span> <span class="muted small">(Network &gt; Devices &gt; Detect)</span>`
       : `${esc(a.type)}${a.type_ok === false ? ' <span class="bad-text" title="not a device of the stable OpenWrt">⚠ unknown</span>' : ""}`;
     const imgTxt = img ? `<span class="ok-text">✓</span> <code>${esc(img.id.slice(0, 12))}</code> ${new Date(img.built * 1000).toLocaleString()}
         <span class="muted small">${esc((img.groups || []).join(", "))}</span>`
@@ -2736,7 +2736,7 @@ $("#fw-other-form").addEventListener("submit", (ev) => {
 });
 $("#fw-build-all").onclick = () => {
   const types = [...new Set(fw.access_points.map((a) => a.type).filter(Boolean))];
-  if (!types.length) return toast("No AP has a type yet (Devices tab → Detect).", true);
+  if (!types.length) return toast("No AP has a type yet (Network > Devices > Detect).", true);
   fwStart("/api/firmware/build", { profiles: types });
 };
 $("#fw-table").addEventListener("click", (ev) => {
@@ -3551,7 +3551,7 @@ $("#data-import").onclick = async () => {
     $("#data-file").value = ""; $("#data-import").disabled = true;
     if (out.restarting) return waitForRestart(`Imported ${out.files.length} file(s): the server is starting again with them…`);
     showImportPending(out.files);
-    toast(`Imported ${out.files.length} file(s), but ${out.why}. They're applied when it restarts (Settings → Server).`, true);
+    toast(`Imported ${out.files.length} file(s), but ${out.why}. They're applied when it restarts (Settings > Server).`, true);
   } catch (e) { toast(`Not imported: ${e.message}`, true); }
 };
 
@@ -3580,7 +3580,7 @@ async function waitForRestart(message) {
 }
 function offerRestart(message) {
   if (confirm(`${message}\n\nRestart the server now?`)) restartServer();
-  else toast(`${message} Restart the server when it suits you (Settings → Server).`);
+  else toast(`${message} Restart the server when it suits you (Settings > Server).`);
 }
 $("#srv-restart").onclick = () => {
   if (confirm("Restart the server now?\n\nThe page is unavailable for a few seconds; a waiting import and settings " +

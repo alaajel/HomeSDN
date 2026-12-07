@@ -61,13 +61,17 @@ Network > Wi-Fi networks > **More options** on it > *Cron jobs*, one line each
 (they run as root on the APs, so only an admin can change them):
 
 ```
-0 23 * * * wifi down kids
-0 7 * * * wifi up kids
+0 23 * * * uci set wireless.kids.disabled=1 && uci commit wireless && wifi reload
+0 7 * * * uci set wireless.kids.disabled=0 && uci commit wireless && wifi reload
 ```
 
-(`kids` is the network's **Name**.) **Save**, **Apply changes**: the lines are
-installed on every AP that has the network. The APs need the right time: they
-get it by NTP from the internet.
+(`kids` is the network's **Name**: on the AP it's the name of its
+`wireless` section.) **Save**, **Apply changes**: the lines are installed on
+every AP that has the network. `wifi reload` briefly restarts the AP's other
+networks too. The APs need the right time: they get it by NTP from the internet.
+
+`wifi down` and `wifi up` don't work for this: they take a radio (`radio0`),
+not a network, and turn off every network on it.
 
 ## Move the APs to another management network
 

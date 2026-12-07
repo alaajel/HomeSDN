@@ -36,7 +36,7 @@ gets `admin` when none is given. No restart needed.
 
 ```sh
 python3 server/network/apply.py                   # every step, every AP
-python3 server/network/apply.py ap-hall ap-office    # only these APs
+python3 server/network/apply.py ap-hall ap-office # only these APs
 python3 server/network/apply.py --skip-unreachable
 ```
 
@@ -80,8 +80,8 @@ python3 server/firmware/build.py --search archer c6       # find a device id
 python3 server/firmware/build.py                          # build every device type in network.json
 python3 server/firmware/build.py tplink_archer-c6-v2 -v 25.12.6 -o logging
 python3 server/firmware/build.py -l                       # the package groups
-python3 server/firmware/flash.py ap-office                   # flash an AP (asks first; wipes it)
-python3 server/firmware/flash.py ap-office -b                # build a fresh image first
+python3 server/firmware/flash.py ap-office                # flash an AP (asks first; wipes it)
+python3 server/firmware/flash.py ap-office -b             # build a fresh image first
 ```
 
 After a flash from the command line, apply the settings to the AP yourself
