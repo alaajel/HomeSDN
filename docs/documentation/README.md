@@ -5,6 +5,14 @@ wifi networks, VLANs, channels and roaming of every AP, their firmware, and a
 live view of who is connected where. You describe the network once in the web
 UI; HomeSDN pushes it to the APs over SSH.
 
+> **Made for home and small business networks, not large ones.** HomeSDN is
+> meant for one site where the server and every AP share a single layer 2 LAN:
+> one switched network, with the VLANs carried to every AP. It relies on that:
+> new APs are found by multicast, usteer's roaming talks between the APs on the
+> LAN, and the server reads every AP's status over SSH every second. It isn't
+> made for routed (layer 3) or multi-site networks, campuses, or hundreds of
+> APs. For those, use a controller built for them.
+
 | Page | What's in it |
 |---|---|
 | [Installation](installation.md) | Requirements, installing from the tar file, first start, running it as a service, upgrading |

@@ -5,6 +5,14 @@ VLANs, firewall zones, channels and roaming on every AP, their firmware (built
 and flashed for you, set up again by itself), and a live view of every client
 and where it roams.
 
+> **Made for home and small business networks, not large ones.** HomeSDN is
+> meant for one site where the server and every AP share a single layer 2 LAN:
+> one switched network, with the VLANs carried to every AP. It relies on that:
+> new APs are found by multicast, usteer's roaming talks between the APs on the
+> LAN, and the server reads every AP's status over SSH every second. It isn't
+> made for routed (layer 3) or multi-site networks, campuses, or hundreds of
+> APs. For those, use a controller built for them.
+
 
 # Why?
 I started this project back in April 2026 because I had reached the limit of how

@@ -2,6 +2,11 @@
 
 ## Requirements
 
+**The network**: a home or small business network on one site, where the
+HomeSDN machine and all the APs are on the same layer 2 LAN (one switched
+network, the VLANs carried to every AP). Routed (layer 3), multi-site and large
+networks aren't supported: see [the documentation's start](README.md).
+
 **The machine running HomeSDN** (a small Linux box, a home server, a VM):
 
 - Linux (other Unix-like systems may work, but aren't tested)
