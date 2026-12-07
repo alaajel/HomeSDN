@@ -1691,7 +1691,7 @@ $("#disc-table tbody").addEventListener("click", async (ev) => {
     draft = clone(saved);
     renderAll();
     loadStatus();
-    toast(`${name} adopted: it is set up in a minute.`);
+    toast(`${name} adopted: the server sets it up by itself in about a minute (with automatic setup off: use Apply changes).`);
   } catch (e) { toast(`Not adopted: ${e.message}`, true); }
   b.disabled = false;
   loadDiscovery();
