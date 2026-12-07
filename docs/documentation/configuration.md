@@ -357,7 +357,8 @@ modes, not empty for WPA3-SAE) and SSIDs (at most 32 bytes) before saving.
 ## data/settings.json
 
 The server settings. Missing options use their default; every option is written
-to the file when it's created, so you can see them all.
+to the file when it's created, so you can see them all. The file also holds
+`server_id` (see [Discovery and SSH](#discovery-and-ssh)).
 
 ```json
 {
@@ -392,11 +393,20 @@ to the file when it's created, so you can see them all.
     "firmware": {
         "keep_days": 1,
         "auto_apply": true,
+        "setup_wait_s": 60,
+        "setup_batch_s": 30,
+        "setup_retry_s": 300,
+        "setup_tries": 3,
+        "new_key_hours": 1,
         "downloads_url": "https://downloads.openwrt.org",
         "build_url": "https://sysupgrade.openwrt.org"
     },
     "ssh": {
         "use_system_keys": false
+    },
+    "discovery": {
+        "enabled": true,
+        "query_interval_s": 60
     }
 }
 ```
