@@ -5,8 +5,8 @@ start; the web UI edits them.
 
 | File | What | Edited in the web UI |
 |---|---|---|
-| `data/network.json` | your network: APs, VLANs, firewall zones, wifi networks, radios, roaming | the Network pages, Network → Advanced (the whole file) |
-| `data/settings.json` | the server: where it listens, timings, logins, firmware, SSH | Settings → Server |
+| `data/network.json` | your network: APs, VLANs, firewall zones, wifi networks, radios, roaming | the Network pages, Network > Advanced (the whole file) |
+| `data/settings.json` | the server: where it listens, timings, logins, firmware, SSH | Settings > Server |
 
 Both are JSON. Edit them in the web UI when you can: it checks everything before
 saving. If you edit them by hand, see [Editing by hand](#editing-by-hand).
@@ -131,8 +131,8 @@ A list, one object per AP. The order is the order on the pages.
 | Field | Required | What |
 |---|---|---|
 | `name` | yes | a letter or digit, then letters, digits, `-`, `_`; up to 63; unique. It becomes the AP's hostname |
-| `addresses` | yes | VLAN id → the AP's IPv4 address on that VLAN (see below) |
-| `proto` | no | VLAN id → `static` or `dhcp`: this AP's own mode on that VLAN, instead of the VLAN's `proto` (see below) |
+| `addresses` | yes | for each VLAN id, the AP's IPv4 address on that VLAN (see below) |
+| `proto` | no | for each VLAN id, `static` or `dhcp`: this AP's own mode on that VLAN, instead of the VLAN's `proto` (see below) |
 | `type` | no | its OpenWrt device id (profile), e.g. `tplink_archer-c6-v2`, for firmware builds; `""` when unknown. A new value must be in OpenWrt's device list (checked when OpenWrt's servers can be reached) |
 | `radios` | no | channel, width and power per radio (see below) |
 | `macaddr` | no | fixed BSSIDs (see below) |
@@ -167,7 +167,7 @@ static or dhcp (not on `none` VLANs). Static on a dhcp VLAN needs that VLAN's
 A band or a field that isn't there is left as it is on the AP. A band the AP
 doesn't have is ignored.
 
-**`macaddr`**: wifi network name → a fixed BSSID (MAC address) for it on this AP:
+**`macaddr`**: for each wifi network name, a fixed BSSID (MAC address) for it on this AP:
 `{ "iot": "02:00:00:00:00:2f" }`. Only for radios whose automatic addresses
 collide (e.g. the Archer C50's 2.4 GHz radio). The network must exist; the
 address must be `aa:bb:cc:dd:ee:ff` and not a multicast one (the first byte even).
@@ -178,7 +178,7 @@ control-plane address.
 
 ### vlans
 
-VLAN id (`"1"` to `"4094"`, as strings) → its settings.
+For each VLAN id (`"1"` to `"4094"`, as strings), its settings.
 
 ```json
 "vlans": {
@@ -219,7 +219,7 @@ On the APs, each VLAN becomes a bridge with an interface named `vlan<id>`
 
 ### firewall-zones
 
-Zone name → its policies. **The APs get exactly these zones**: OpenWrt's own
+For each zone name, its policies. **The APs get exactly these zones**: OpenWrt's own
 `lan` / `wan` zones, and forwardings and rules for zones that aren't here, are
 removed when the VLANs are applied.
 
@@ -334,7 +334,7 @@ say which:
 - AP names, wifi names and hosts are unique; names have the allowed characters;
 - `wireless-country` is two capital letters; radio bands, channels, widths and
   powers are valid; fixed BSSIDs are MAC addresses for existing networks;
-- VLAN ids are 1–4094; `proto` is static, dhcp or none; static VLANs (and dhcp
+- VLAN ids are 1-4094; `proto` is static, dhcp or none; static VLANs (and dhcp
   ones that have one) have a valid network (with its prefix) and a gateway inside
   it; an AP's own `proto` is static or dhcp, on an existing VLAN that isn't none; at most one VLAN is LAN
   untagged and at most one WAN untagged;
@@ -418,40 +418,40 @@ machine only, because the web UI can show wifi passwords. Options of `./start`
 
 | Option | Default | Allowed | What |
 |---|---|---|---|
-| `status_interval_s` | `1` | 0.2–3600 | seconds between reading every AP's status (`./start --interval` wins) |
-| `offline_retry_s` | `15` | 1–3600 | an AP that didn't answer is tried again after this, so it doesn't slow the others down |
-| `radio_info_cache_s` | `600` | 0–86400 | how long the Channels page reuses each AP's radio capabilities (*Re-read radios* reads them again) |
+| `status_interval_s` | `1` | 0.2-3600 | seconds between reading every AP's status (`./start --interval` wins) |
+| `offline_retry_s` | `15` | 1-3600 | an AP that didn't answer is tried again after this, so it doesn't slow the others down |
+| `radio_info_cache_s` | `600` | 0-86400 | how long the Channels page reuses each AP's radio capabilities (*Re-read radios* reads them again) |
 | `beacon_requests.enabled` | `true` | | ask devices that don't report what they hear (802.11k link measurement) for beacon reports, so *also hears* is complete |
-| `beacon_requests.interval_s` | `45` | 10–86400 | how often |
+| `beacon_requests.interval_s` | `45` | 10-86400 | how often |
 
 ### Logins
 
 | Option | Default | Allowed | What |
 |---|---|---|---|
-| `sessions.idle_hours` | `24` | 0, or 0.1–8760 | *Log out when idle for*: a login ends after this many hours without using the page. **0**: never: a login lasts until you log out (or its password changes, or the user is removed), and `max_days` doesn't apply |
-| `sessions.max_days` | `7` | 0, or 0.1–3650 | *Log out in any case after*: a login ends this many days after logging in, even while it's in use. **0**: no limit: only being idle logs out. (Not used when `idle_hours` is 0.) |
-| `login.max_fails` | `5` | 1–1000 (whole) | wrong passwords from one address before it's locked out |
-| `login.lock_seconds` | `60` | 0–86400 (whole) | how long that lockout lasts |
-| `login.min_password` | `8` | 6–128 (whole) | the shortest password allowed (for new passwords) |
+| `sessions.idle_hours` | `24` | 0, or 0.1-8760 | *Log out when idle for*: a login ends after this many hours without using the page. **0**: never: a login lasts until you log out (or its password changes, or the user is removed), and `max_days` doesn't apply |
+| `sessions.max_days` | `7` | 0, or 0.1-3650 | *Log out in any case after*: a login ends this many days after logging in, even while it's in use. **0**: no limit: only being idle logs out. (Not used when `idle_hours` is 0.) |
+| `login.max_fails` | `5` | 1-1000 (whole) | wrong passwords from one address before it's locked out |
+| `login.lock_seconds` | `60` | 0-86400 (whole) | how long that lockout lasts |
+| `login.min_password` | `8` | 6-128 (whole) | the shortest password allowed (for new passwords) |
 | `login.trusted_proxies` | `[]` | IP addresses | reverse proxies whose `X-Forwarded-For` names the client (so a lockout is per client): see [Installation](installation.md#tell-homesdn-about-the-proxy) |
 
 ### History
 
 | Option | Default | Allowed | What |
 |---|---|---|---|
-| `history.keep_days` | `90` | 1–3650 (whole) | client moves older than this are deleted |
+| `history.keep_days` | `90` | 1-3650 (whole) | client moves older than this are deleted |
 
 ### Firmware
 
 | Option | Default | Allowed | What |
 |---|---|---|---|
-| `firmware.keep_days` | `1` | 0.04–3650 | built images are deleted after this (`0.5` = 12 hours) |
+| `firmware.keep_days` | `1` | 0.04-3650 | built images are deleted after this (`0.5` = 12 hours) |
 | `firmware.auto_apply` | `true` | | set flashed APs up again by themselves once they're back ([Firmware](firmware.md#the-automatic-setup)) |
-| `firmware.setup_wait_s` | `60` | 0–3600 | ... once the AP has been up this long (its first-boot setup finishing); `0`: as soon as it answers |
-| `firmware.setup_batch_s` | `30` | 0–600 | ... waiting this long at most for other flashed APs that are almost ready, to set them up in one job |
-| `firmware.setup_retry_s` | `300` | 10–86400 | ... trying a failed setup again after this |
-| `firmware.setup_tries` | `3` | 1–100 (whole) | ... this many times at most (then use Apply changes) |
-| `firmware.new_key_hours` | `1` | 0.05–168 | after a flash, the AP's new SSH host key is accepted once within this many hours; later it's refused (Devices → **Forget key**) |
+| `firmware.setup_wait_s` | `60` | 0-3600 | ... once the AP has been up this long (its first-boot setup finishing); `0`: as soon as it answers |
+| `firmware.setup_batch_s` | `30` | 0-600 | ... waiting this long at most for other flashed APs that are almost ready, to set them up in one job |
+| `firmware.setup_retry_s` | `300` | 10-86400 | ... trying a failed setup again after this |
+| `firmware.setup_tries` | `3` | 1-100 (whole) | ... this many times at most (then use Apply changes) |
+| `firmware.new_key_hours` | `1` | 0.05-168 | after a flash, the AP's new SSH host key is accepted once within this many hours; later it's refused (Devices > **Forget key**) |
 | `firmware.downloads_url` | `https://downloads.openwrt.org` | an `http(s)://` address | where the OpenWrt versions and device lists come from; a mirror with the same layout works |
 | `firmware.build_url` | `https://sysupgrade.openwrt.org` | an `http(s)://` address | the build server (ASU) that builds the images; OpenWrt's, or your own |
 
@@ -466,7 +466,7 @@ machine only, because the web UI can show wifi passwords. Options of `./start`
 
 ### When settings take effect
 
-Saved from Settings → Server, they take effect at once, except `listen` (marked
+Saved from Settings > Server, they take effect at once, except `listen` (marked
 *after a restart*: the server listens on its addresses from the start). Edited
 by hand, they're read when the server starts: restart it.
 
@@ -474,7 +474,7 @@ by hand, they're read when the server starts: restart it.
 
 ## Editing by hand
 
-- **network.json**: prefer Network → Advanced: it's the same file, checked
+- **network.json**: prefer Network > Advanced: it's the same file, checked
   before it's saved, and the previous version is kept as `network.json.bak`. By
   hand: stop HomeSDN or be quick (it reads the file whenever it needs it), keep
   it valid JSON, and save it with the web UI once afterwards to check it.

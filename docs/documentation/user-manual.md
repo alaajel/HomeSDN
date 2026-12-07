@@ -14,7 +14,7 @@ On the right of the navbar:
 - **Apply changes**: shown when something is waiting to be applied (see
   [Apply](#apply)). Grey when only flashed APs are waiting: the server sets those
   up by itself.
-- **⚙ auto setup: …**: flashed APs the server is setting up again (hover for each
+- **⚙ auto setup: ...**: flashed APs the server is setting up again (hover for each
   one's state).
 - **☀ / ☾**: light or dark mode (kept in this browser).
 - **Change password**, **Log out**.
@@ -32,7 +32,7 @@ reaches the APs until you **Apply**.
 
 ### Overview
 
-*Open it: Overview → Overview.*
+*Open it: Overview > Overview.*
 
 The live state of every AP, refreshed every second (choose the interval, or
 *paused*, at the top right; **Refresh now** reads them at once).
@@ -40,10 +40,11 @@ The live state of every AP, refreshed every second (choose the interval, or
 - **The tiles**: APs online, clients, clients per band.
 - **Cards**: one card per AP: model, uptime, its build marker, a tab per wifi
   network (SSID) with its clients: MAC, signal (bars: what the AP hears;
-  📱: what the device reports, when it does), band, speed, data used,
+  next to the small screen icon: what the device reports, when it does), band,
+  speed, data used,
   connected time. Click a client for everything known about it, including
   **also hears**: the signal of the other APs it hears.
-- **Tree**: the whole network as a diagram: Network → APs → SSIDs → devices,
+- **Tree**: the whole network as a diagram: Network > APs > SSIDs > devices,
   live. A device's block moves to its new AP when it roams and fades out when it
   leaves. Click a device for its details card (again to close it).
   **Size**: small, medium, large, or **fit to screen** (as big as fits in the
@@ -55,7 +56,7 @@ The live state of every AP, refreshed every second (choose the interval, or
 
 ### History
 
-*Open it: Overview → History.*
+*Open it: Overview > History.*
 
 Client moves between APs and bands, recorded by the server from the APs' logs
 (kept 90 days by default).
@@ -75,7 +76,7 @@ Client moves between APs and bands, recorded by the server from the APs' logs
 
 ### Wi-Fi networks
 
-*Open it: Network → Wi-Fi networks.*
+*Open it: Network > Wi-Fi networks.*
 
 - **Global Wi-Fi settings** (top): 802.11r fast roaming, FT over DS, generate FT
   keys locally, 802.11k neighbour reports, 802.11v BSS transition, time
@@ -114,7 +115,7 @@ the networks.
 
 ### VLANs
 
-*Open it: Network → VLANs.*
+*Open it: Network > VLANs.*
 
 - **Control plane** (dropdown): the VLAN the APs are managed on. Changing it asks
   first: every AP needs an address on it, and new firmware is built for it.
@@ -122,7 +123,7 @@ the networks.
 
 | Column | |
 |---|---|
-| ID | 1–4094; *control* marks the control plane |
+| ID | 1-4094; *control* marks the control plane |
 | Description | shown in the Wi-Fi VLAN lists |
 | Mode | the APs' mode on it by default (each AP can pick its own on the Devices page). **static**: the APs can have an address of their own on it. **dhcp**: they get one from the router. **none**: only bridged, on every AP. The control plane is static or dhcp |
 | Network, Gateway | the network with its prefix (`192.168.0.0/24`) and the gateway: required on static, optional on dhcp (needed there only for APs set to static). Under it: the APs' addresses on it |
@@ -144,7 +145,7 @@ control plane, and not of APs set to static themselves).
 
 ### Devices
 
-*Open it: Network → Devices.*
+*Open it: Network > Devices.*
 
 - **Discovered**: APs flashed with firmware built here that announce themselves
   on the network and aren't managed yet (checked with the server's SSH key
@@ -179,7 +180,7 @@ control plane, and not of APs set to static themselves).
 
 ### Channels
 
-*Open it: Network → Channels.*
+*Open it: Network > Channels.*
 
 - **Wireless country**: sets the allowed channels and power on every radio. A
   new setup has none: pick yours (it's the law where you are). It also goes
@@ -198,7 +199,7 @@ control plane, and not of APs set to static themselves).
 
 ### Roaming
 
-*Open it: Network → Roaming.*
+*Open it: Network > Roaming.*
 
 usteer's settings, the same on every AP: when a client is asked to look for a
 better AP, when it's moved, by how much better the other AP must be, band
@@ -211,7 +212,7 @@ suggests values for your house.
 
 ### Advanced
 
-*Open it: Network → Advanced.*
+*Open it: Network > Advanced.*
 
 The whole `network.json` as text, for what the other pages don't cover. It's
 checked before it's saved (the same checks as everywhere); the previous file is
@@ -226,7 +227,7 @@ kept as `network.json.bak`. Admins only. An AP's address for HomeSDN (its
 
 - **After flashing**: flashed (and newly adopted) APs the server is setting up,
   and where each is (waiting, settling, queued, applying, retry, gave up), with a
-  link to the job's log. Its timers are settings (Settings → Server → *After flashing*).
+  link to the job's log. Its timers are settings (Settings > Server > *After flashing*).
 - **Changes since the last apply**: per AP, the steps waiting and why.
   **Apply changes** runs exactly those (your unsaved edits are saved first).
 - **Or choose yourself**: pick steps and APs and **Apply selected**; it runs them
@@ -248,8 +249,8 @@ See [Firmware](firmware.md) for the whole process.
 - **Version**, **package groups**: what to build.
 - **The APs**: type, what's running now, **On the AP** (its build marker: latest
   build, an older one, or none), **Ready to flash** (the build a flash would use,
-  ✓ when it matches the current settings), **Build**, **Flash…**.
-- **Flash all…**: every AP, one after the other (you type *flash all* to confirm).
+  ✓ when it matches the current settings), **Build**, **Flash...**.
+- **Flash all...**: every AP, one after the other (you type *flash all* to confirm).
 - **Build for another device**: any OpenWrt device, e.g. a new AP still on its
   stock firmware.
 - **Output**: the log of the build or flash running now, with a progress bar.
@@ -268,7 +269,7 @@ See [Firmware](firmware.md) for the whole process.
 
 ### Server
 
-*Open it: Settings → Server.*
+*Open it: Settings > Server.*
 
 The server settings (`data/settings.json`), with their defaults, in groups: Web
 interface, Logins, AP status, History and roaming, Firmware builds, After
@@ -304,7 +305,7 @@ offers it after saving those. Not while an apply, build or flash runs.
 
 ### Users
 
-*Open it: Settings → Users.*
+*Open it: Settings > Users.*
 
 Add users with a password and permissions, change their permissions or
 password, remove them. The last user can't be removed (without users anyone

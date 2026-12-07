@@ -90,10 +90,10 @@ no users yet: open http://127.0.0.1:8080/setup to create the first admin
 (Without IPv6 on the machine, the `[::1]` line is left out, with a note.)
 
 Open that address and create the **first user**: it is an admin and can add the
-others (Settings → Users). The setup page closes as soon as a user exists.
+others (Settings > Users). The setup page closes as soon as a user exists.
 
 **Moving an existing HomeSDN here?** On that same page, **Or restore a backup**
-takes an export (Settings → Server → Backup and restore → Export on the old
+takes an export (Settings > Server > Backup and restore > Export on the old
 one): HomeSDN restarts with it, and you log in with its users. It's only
 offered while there are no users.
 
@@ -102,7 +102,7 @@ offered while there are no users.
 By default HomeSDN only listens on `127.0.0.1` (this machine), because the web
 UI can show the wifi passwords. To use it from other devices, either:
 
-- set the addresses in **Settings → Server → IPv4 / IPv6 addresses to listen on**
+- set the addresses in **Settings > Server > IPv4 / IPv6 addresses to listen on**
   (then restart), or
 - start it with them: `./start --ip4 0.0.0.0:8080` (all IPv4 addresses),
   `./start --ip4 192.168.0.10:8080 --ip6 [fd00::10]:8080`
@@ -187,7 +187,7 @@ server {
 
 Behind a proxy every request comes from the proxy's address, so too many wrong
 passwords from anyone would lock out everyone. Add the proxy's address under
-Settings → Server, in the **Logins** group: **Trusted reverse proxies** (`login.trusted_proxies`), e.g.
+Settings > Server, in the **Logins** group: **Trusted reverse proxies** (`login.trusted_proxies`), e.g.
 `127.0.0.1` when the proxy runs on the same machine. HomeSDN then takes the
 client's address from the `X-Forwarded-For` header the proxy adds (Caddy adds
 it by itself). It ignores that header from anyone else.

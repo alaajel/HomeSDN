@@ -28,4 +28,4 @@ UI; HomeSDN pushes it to the APs over SSH.
 
 This manual is also in the web UI: **Help / Documentation** in the navbar.
 
-To run it with Docker, see [Installation → Docker](installation.md#docker).
+To run it with Docker, see [Installation > Docker](installation.md#docker).

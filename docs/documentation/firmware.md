@@ -7,7 +7,7 @@ again afterwards, by itself.
 
 The images only allow SSH key logins. The **server's own key** (made on its
 first start) is always in them, so HomeSDN can manage every AP it flashes.
-To log in to the APs yourself too, add **your SSH public key** under Firmware →
+To log in to the APs yourself too, add **your SSH public key** under Firmware >
 *SSH keys put on the APs* (e.g. the contents of `~/.ssh/id_ed25519.pub`) before
 building; without it the APs can only be reached through HomeSDN.
 
@@ -18,7 +18,7 @@ OpenWrt Firmware Selector uses; another one can be set in the settings). A
 build sends:
 
 - the **OpenWrt version** and the **device** (each AP's *type*),
-- the **packages**: the package groups you tick (Firmware → Package groups).
+- the **packages**: the package groups you tick (Firmware > Package groups).
   Two are required: `unwanted` removes what a dumb AP doesn't need from
   OpenWrt's defaults (the web interface, DHCP server, PPP, the basic `wpad`);
   `base-ap` adds the full `wpad`, `usteer` and `umdns`,
@@ -27,7 +27,7 @@ build sends:
 It takes one to a few minutes (the build server may have a queue); the progress
 bar shows where it is. The images are downloaded and checked (sha256) into
 `data/images/<device>/<build id>/`, with a record of what went into them, and
-kept for a day (Settings → Server → *Delete built firmware images after*).
+kept for a day (Settings > Server > *Delete built firmware images after*).
 
 **Build for another device** builds for any OpenWrt device by its id or name,
 e.g. for a new AP still on its stock firmware: download its **factory** image
@@ -37,7 +37,7 @@ and install it through the vendor's web page.
 
 What every image does once, on its first start (from `server/config/uci-defaults/`):
 
-- default hostname; the time zone (`wifi-defaults` → `time-zone`) and the
+- default hostname; the time zone (`time-zone` in `wifi-defaults`) and the
   wireless country (`wireless-country`) from `network.json`; all network
   interfaces cleared,
 - the **control-plane VLAN**: every port in one bridge on that VLAN (tagged or
@@ -82,7 +82,7 @@ names the build's folder and shows in Downloads.
 
 ## Flashing
 
-**Flash…** on an AP (or **Flash all…**):
+**Flash...** on an AP (or **Flash all...**):
 
 1. Builds a matching image if there's none.
 2. Uploads the sysupgrade image over SSH, checks its sha256 on the AP, and lets
@@ -91,7 +91,7 @@ names the build's folder and shows in Downloads.
    for a few minutes.
 4. Records which build the AP got (`data/flashed.json`) and that it needs setting
    up again; accepts the AP's new SSH host key once, within an hour of the flash
-   (Settings → Server → *Accept a flashed AP's new SSH key for*).
+   (Settings > Server > *Accept a flashed AP's new SSH key for*).
 
 The AP comes back by DHCP on the control plane. Reserve its address in your
 router. If it comes back somewhere else, the server finds it again by itself
@@ -105,20 +105,20 @@ boot is done), the server applies everything to it, as **Apply changes** would,
 as a normal job. APs back at about the same time are set up together (it waits
 up to 30 s for ones almost ready); while another job runs it waits; a failed
 setup is tried again after 5 minutes, 3 times at most. These timers are
-settings (Settings → Server, `firmware.setup_*`, [Configuration](configuration.md#firmware)),
+settings (Settings > Server, `firmware.setup_*`, [Configuration](configuration.md#firmware)),
 used from the next check on.
 The Apply page (*After flashing*) and the navbar (*⚙ auto setup*) show where
-each AP is. It can be turned off: Settings → Server → *Set up flashed APs by themselves*.
+each AP is. It can be turned off: Settings > Server > *Set up flashed APs by themselves*.
 
 ## Discovery
 
 Images built here announce the AP by **multicast** (mDNS, 224.0.0.251:5353)
-on the control plane. The server listens and asks now and then (Settings →
+on the control plane. The server listens and asks now and then (Settings >
 *Find new APs on the network*, *Search for APs every*).
 
 **Only this HomeSDN's APs.** An image announces the id of the server that built
 it: a random UUID the server makes once and keeps in `data/settings.json`
-(`server_id`; shown read-only under Settings → Server → Discovery, kept by saving and by
+(`server_id`; shown read-only under Settings > Server > Discovery, kept by saving and by
 Reset to defaults, carried by backups). APs of another HomeSDN on the same
 network announce another id: they are ignored (never logged in to, listed or
 adopted); the Devices page says how many. The id doesn't depend on the server's
@@ -128,7 +128,7 @@ of another HomeSDN doesn't let it in) and records the AP's SSH host key. An AP
 the server reaches that announces another id (e.g. flashed before the id
 existed) is given this one. Then:
 
-- **A new AP** is listed under Network → Devices → **Discovered**: its address,
+- **A new AP** is listed under Network > Devices > **Discovered**: its address,
   model, MAC, build marker. **Adopt** adds it to `network.json` (the name you
   give it, its detected type, on the control plane by **DHCP** at the address
   it has now: reserve it in your router), and it is set up like a flashed AP

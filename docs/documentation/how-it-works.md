@@ -3,10 +3,10 @@
 ## The big picture
 
 ```
- browser ──HTTP──▶ web-ui/web.py ──calls──▶ server/service.py (Server) ──SSH──▶ the APs
+ browser --HTTP--> web-ui/web.py --calls--> server/service.py (Server) --SSH--> the APs
                    (the web interface)      (everything HomeSDN can do)        (OpenWrt)
-                                                     │
-                                                     ▼
+                                                     |
+                                                     v
                                                   data/  (your network, users, history, ...)
 ```
 
@@ -104,7 +104,7 @@ is unreachable); apply them again when they're back.
 Images built here announce the AP by **multicast** (mDNS) on the control plane,
 with the id of the HomeSDN that built them. The server listens and asks now and
 then; APs of another HomeSDN are ignored. Every AP heard is checked over SSH with
-the server's own key. A new one is listed under Network → Devices →
+the server's own key. A new one is listed under Network > Devices >
 **Discovered** until someone **adopts** it (it's added to `network.json` on the
 control plane by DHCP, then set up by itself, like after a flash). An adopted AP
 that gets its control-plane address by DHCP is followed when it shows up at
@@ -119,7 +119,7 @@ another address with the same SSH host key. Details:
 - The **APs' host keys** are recorded the first time (`data/ssh/known_hosts`).
   A changed host key is refused, except right after HomeSDN flashed that AP
   (once, within an hour by default: `firmware.new_key_hours`).
-- **Your public keys** (Firmware → SSH keys) go into every image HomeSDN builds,
+- **Your public keys** (Firmware > SSH keys) go into every image HomeSDN builds,
   so you can still log in to the APs yourself.
 
 ## Firmware

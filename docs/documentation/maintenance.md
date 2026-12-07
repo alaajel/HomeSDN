@@ -2,8 +2,8 @@
 
 ## Backups
 
-Everything that is yours is in `data/`. The easiest backup is **Settings →
-Server → Backup and restore → Export**: a `.tar.gz` of all of `data/` (the
+Everything that is yours is in `data/`. The easiest backup is **Settings >
+Server > Backup and restore > Export**: a `.tar.gz` of all of `data/` (the
 built firmware too), taken safely while HomeSDN runs. **Import** restores one:
 HomeSDN restarts by itself with it.
 
@@ -59,7 +59,7 @@ Commit before packaging, or the package is marked *modified*.
 `index.json` (the pages and their order) and `documentation/*.md`. Any static
 host serves it as it is, at the root or under a sub-path:
 
-- **GitHub Pages**: Settings → Pages → *Deploy from a branch*, folder `/docs`.
+- **GitHub Pages**: Settings > Pages > *Deploy from a branch*, folder `/docs`.
   `docs/.nojekyll` keeps GitHub from turning the Markdown into HTML pages (the
   viewer reads the Markdown itself).
 - **Any web server**: copy the folder, e.g. to nginx's root.
@@ -78,7 +78,7 @@ HomeSDN serves the same folder at `/docs/` and shows it in Help / Documentation.
 **The page can't be reached.** HomeSDN listens on `127.0.0.1` only by default:
 reach it through a reverse proxy
 ([HTTPS with a reverse proxy](installation.md#https-with-a-reverse-proxy)), or
-set the addresses in Settings → Server (or `./start --ip4 0.0.0.0:8080`) and
+set the addresses in Settings > Server (or `./start --ip4 0.0.0.0:8080`) and
 restart. The start message shows every address it listens on.
 
 **Saving fails with "request from another site" behind a proxy.** The proxy
@@ -89,11 +89,11 @@ control plane (`ping`, `ssh root@...`)? The Devices page says why (no answer,
 no route, connection refused, login refused, host key changed, ...).
 
 - *Login refused: the server's SSH key isn't on this AP*. Turn on
-  Settings → Server → *Also use this PC's SSH keys* if your key is on this
-  machine, or add the server's public key (Settings → Server) to the AP's
+  Settings > Server > *Also use this PC's SSH keys* if your key is on this
+  machine, or add the server's public key (Settings > Server) to the AP's
   `/etc/dropbear/authorized_keys` by hand.
 - *Host key changed*: the AP was reset or reflashed outside HomeSDN, or something
-  else answers on its address. If you know it's the AP: Devices → **Forget key**
+  else answers on its address. If you know it's the AP: Devices > **Forget key**
   (admins), or `python3 server/network/known_hosts.py forget <address>`.
 
 **A flashed AP doesn't come back.** It gets its address by DHCP on the control
