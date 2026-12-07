@@ -476,7 +476,7 @@ machine only, because the web UI can show wifi passwords. Options of `./start`
 ### When settings take effect
 
 Saved from Settings > Server, they take effect at once, except `listen` (marked
-*after a restart*: the server listens on its addresses from the start). Edited
+**Restart required** until then: the server listens on its addresses from the start). Edited
 by hand, they're read when the server starts: restart it.
 
 ---
