@@ -158,7 +158,8 @@ def run_on_devices(steps, network, devices, manager, jobs=0):
 
 def run_steps(steps, argv=None, description=None):
     """Command line entry point. Returns an exit code."""
-    parser = argparse.ArgumentParser(description=description)
+    # the script's own text as written (its example lines would be run together otherwise)
+    parser = argparse.ArgumentParser(description=description, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("devices", nargs="*", help="device names (default: all)")
     parser.add_argument("--skip-unreachable", action="store_true",
                         help="update the routers that answer instead of stopping")

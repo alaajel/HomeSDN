@@ -2,7 +2,7 @@
 
 """Apply everything in network.json to the routers.
 
-    python3 apply.py [device names...] [--skip-unreachable] [--config FILE]
+    python3 apply.py [device names...] [--skip-unreachable] [--jobs N] [--config FILE]
 """
 import sys
 
