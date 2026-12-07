@@ -1,0 +1,243 @@
+# SPDX-License-Identifier: AGPL-3.0-only
+
+"""Runs the network/ scripts (through runner.run_steps, unchanged) in the
+background and keeps their output so the GUI can show it live."""
+import contextlib
+import itertools
+import re
+import sys
+import threading
+import time
+import traceback
+
+import paths
+import apply as apply_script
+import progress
+import changes
+import wifi_partial
+from runner import load_network, run_steps
+
+# step name -> function, in the same order apply.py runs them
+STEPS = {fn.__module__: fn for fn in apply_script.STEPS}
+
+
+class _ThreadOutput:
+    """sys.stdout for the whole server: what a job's thread prints goes into
+    that job's log, everything else (the status monitor, the history tracker,
+    ...) to the terminal as usual. Threads a job starts (the scripts update
+    the APs in parallel) count as the job's too."""
+
+    def __init__(self, real):
+        self.real = real
+        self.targets = {}          # thread ident -> job
+
+    def target(self):
+        return self.targets.get(threading.get_ident())
+
+    def write(self, text):
+        return (self.target() or self.real).write(text)
+
+    def flush(self):
+        t = self.target()
+        (t or self.real).flush()
+
+    def __getattr__(self, name):           # encoding, isatty, ... of the terminal
+        return getattr(self.real, name)
+
+    @contextlib.contextmanager
+    def to(self, job):
+        """Send this thread's output (and its new threads') to job."""
+        me = threading.get_ident()
+        self.targets[me] = job
+        try:
+            yield
+        finally:
+            self.targets.pop(me, None)
+
+
+OUTPUT = None
+
+
+def _install_output():
+    """Put the thread-aware stdout in place (once), and let new threads
+    inherit the job output of the thread that created them."""
+    global OUTPUT
+    if OUTPUT is not None:
+        return
+    OUTPUT = _ThreadOutput(sys.stdout)
+    sys.stdout = OUTPUT
+    init, run = threading.Thread.__init__, threading.Thread.run
+
+    def thread_init(self, *a, **kw):
+        init(self, *a, **kw)
+        self._job_output = OUTPUT.target()
+
+    def thread_run(self):
+        job = getattr(self, "_job_output", None)
+        if job is None:
+            return run(self)
+        with OUTPUT.to(job):
+            return run(self)
+
+    threading.Thread.__init__ = thread_init
+    threading.Thread.run = thread_run
+
+
+class Job:
+    def __init__(self, job_id, steps, devices, skip_unreachable, groups=None):
+        self.id = job_id
+        self.steps = steps
+        self.devices = devices
+        # [{"steps": [...], "devices": [...]}]: run one after the other
+        self.groups = groups or [{"steps": steps, "devices": devices}]
+        self.skip_unreachable = skip_unreachable
+        self.status = "running"
+        self.exit_code = None
+        self.started = time.time()
+        self.finished = None
+        self._chunks = []
+        self._lock = threading.Lock()
+        self.progress = None        # {"label", "value" 0..1, "busy"} for firmware jobs
+
+    # file-like, used as stdout while the scripts run
+    def write(self, text):
+        with self._lock:
+            self._chunks.append(text)
+        return len(text)
+
+    def flush(self):
+        pass
+
+    def log(self):
+        with self._lock:
+            return "".join(self._chunks)
+
+    def to_dict(self, offset=0):
+        log = self.log()
+        return {
+            "id": self.id, "steps": self.steps, "devices": self.devices, "groups": self.groups,
+            "skip_unreachable": self.skip_unreachable,
+            "status": self.status, "exit_code": self.exit_code,
+            "started": self.started, "finished": self.finished,
+            "log": log[offset:], "offset": len(log), "progress": self.progress,
+        }
+
+
+class JobRunner:
+    """One job at a time. What it prints goes into its log (only its own
+    threads' output: see _ThreadOutput)."""
+
+    def __init__(self, on_finish=None):
+        _install_output()
+        self.jobs = {}
+        self.current = None
+        self._ids = itertools.count(1)
+        self._lock = threading.Lock()
+        self.on_finish = on_finish
+
+    def start(self, steps, devices, skip_unreachable=False, groups=None):
+        """Run steps on devices, or (groups) different steps on different devices."""
+        if groups:
+            # the steps involved, for display and the check below ("wifi:<name>" counts as wifi)
+            steps = [s for s in STEPS if any(s == x.split(":")[0] for g in groups for x in g["steps"])]
+            devices = [d for g in groups for d in g["devices"]]
+        unknown = [s for s in steps if s not in STEPS]
+        if unknown or not steps:
+            raise ValueError(f"unknown or no steps: {unknown or steps}")
+        with self._lock:
+            if self.current and self.current.status == "running":
+                raise RuntimeError("another job is still running")
+            job = Job(next(self._ids), steps, devices, skip_unreachable, groups)
+            self.jobs[job.id] = job
+            self.current = job
+        threading.Thread(target=self._run, args=(job,), daemon=True).start()
+        return job
+
+    def start_task(self, title, devices, fn):
+        """Run fn() in the background like an apply job (one job at a time),
+        with its output in the job's log. fn returns True when it worked."""
+        with self._lock:
+            if self.current and self.current.status == "running":
+                raise RuntimeError("another job is still running")
+            job = Job(next(self._ids), [title], list(devices), False)
+            job.task = fn
+            self.jobs[job.id] = job
+            self.current = job
+        threading.Thread(target=self._run, args=(job,), daemon=True).start()
+        return job
+
+    def _run(self, job):
+        if getattr(job, "task", None):
+            ok = False
+            job.progress = {"label": "starting", "value": 0.0, "busy": True}
+            progress.set_sink(lambda label, value, busy: setattr(
+                job, "progress", {"label": label, "value": round(value, 4), "busy": busy}))
+            with OUTPUT.to(job):
+                try:
+                    ok = job.task()
+                except Exception as e:
+                    print(f"Error: {e}")
+                finally:
+                    progress.set_sink(None)
+            if ok:
+                job.progress = {"label": "done", "value": 1.0, "busy": False}
+            elif job.progress:
+                job.progress = {**job.progress, "label": f"failed: {job.progress['label']}", "busy": False}
+            job.exit_code = 0 if ok else 1
+            job.status = "ok" if ok else "failed"
+            job.finished = time.time()
+            if self.on_finish:
+                self.on_finish(job)
+            return
+        code = 0
+        with OUTPUT.to(job):
+            for n, group in enumerate(job.groups, 1):
+                if len(job.groups) > 1:
+                    job.write(f"\n##### part {n}/{len(job.groups)}: {', '.join(group['steps'])} "
+                              f"on {', '.join(group['devices']) or 'all APs'}\n")
+                code = max(code, self._run_group(job, group))
+        job.exit_code = code
+        job.status = "ok" if code == 0 else "failed"
+        job.finished = time.time()
+        if self.on_finish:
+            self.on_finish(job)
+
+    def _run_group(self, job, group):
+        """One run_steps call; then remember what was applied to which APs."""
+        argv = list(group["devices"]) + ["--config", str(paths.CONFIG_PATH)]
+        if job.skip_unreachable:
+            argv.append("--skip-unreachable")
+        steps = []
+        wifi_names = [s[5:] for s in group["steps"] if s.startswith("wifi:")]
+        for s in group["steps"]:
+            if s.startswith("wifi:"):
+                if s[5:] == wifi_names[0]:          # one step for all the changed networks
+                    steps.append(wifi_partial.make_step(wifi_names))
+            else:
+                steps.append(STEPS[s])
+        try:
+            network = load_network(paths.CONFIG_PATH)   # the config this run uses
+        except Exception:
+            network = None
+        start = len(job.log())
+        code = 1
+        try:
+            code = run_steps(steps, argv=argv)
+        except SystemExit as e:
+            code = e.code if isinstance(e.code, int) else 1
+        except Exception:
+            job.write(traceback.format_exc())
+        if network is not None and code in (0, 1):
+            # run_steps ends with "failed: NAME: ..." / "unreachable: NAME" lines
+            out = job.log()[start:]
+            bad = set(re.findall(r"^\s+(?:failed|unreachable):\s+([^:\s]+)", out, re.M))
+            if "nothing was changed" in out:   # stopped before doing anything
+                bad = {d["name"] for d in network["access-points"]}
+            names = group["devices"] or [d["name"] for d in network["access-points"]]
+            ok = [n for n in names if n not in bad]
+            if ok:
+                changes.record(network, ok, group["steps"])
+        return code
+
+    def get(self, job_id):
+        return self.jobs.get(job_id)

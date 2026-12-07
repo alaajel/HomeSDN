@@ -1,0 +1,34 @@
+{
+    "groups": {
+        "unwanted": {
+            "description": "Removed from OpenWrt's defaults: not needed on a dumb AP (routing, PPPoE, DHCP server, web UI), and the basic wpad (replaced by the full one)",
+            "required": true,
+            "packages": [
+                "-wpad-basic-mbedtls",
+                "-ppp",
+                "-ppp-mod-pppoe",
+                "-luci",
+                "-dnsmasq",
+                "-luci-app-attendedsysupgrade"
+            ]
+        },
+        "base-ap": {
+            "description": "What the AP needs: full wpad (802.11k/v/r), usteer (band steering and roaming), umdns (announces the AP for discovery)",
+            "required": true,
+            "packages": [
+                "wpad-mbedtls",
+                "usteer",
+                "umdns"
+            ]
+        },
+        "logging": {
+            "description": "needed for logging but optional",
+            "required": false,
+            "packages": [
+                "prometheus-node-exporter-lua",
+                "prometheus-node-exporter-lua-wifi",
+                "prometheus-node-exporter-lua-wifi_stations"
+            ]
+        }
+    }
+}

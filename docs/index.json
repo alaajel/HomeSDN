@@ -1,0 +1,16 @@
+{
+    "title": "HomeSDN documentation",
+    "pages": [
+        { "id": "contents",        "title": "Contents",                "file": "documentation/README.md" },
+        { "id": "installation",    "title": "Installation",            "file": "documentation/installation.md" },
+        { "id": "getting-started", "title": "Getting started",         "file": "documentation/getting-started.md" },
+        { "id": "how-to",          "title": "How-to",                  "file": "documentation/how-to.md" },
+        { "id": "how-it-works",    "title": "How it works",            "file": "documentation/how-it-works.md" },
+        { "id": "user-manual",     "title": "User manual",             "file": "documentation/user-manual.md" },
+        { "id": "firmware",        "title": "Firmware",                "file": "documentation/firmware.md" },
+        { "id": "configuration",   "title": "Configuration reference", "file": "documentation/configuration.md" },
+        { "id": "command-line",    "title": "Command line",            "file": "documentation/command-line.md" },
+        { "id": "maintenance",     "title": "Maintenance",             "file": "documentation/maintenance.md" },
+        { "id": "glossary",        "title": "Glossary",                "file": "documentation/glossary.md" }
+    ]
+}

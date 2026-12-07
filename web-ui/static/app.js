@@ -1,0 +1,3448 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+
+"use strict";
+
+const $ = (s) => document.querySelector(s);
+const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) =>
+  ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+const clone = (o) => JSON.parse(JSON.stringify(o));
+
+let saved = null;   // network.json as on disk
+let draft = null;   // what is being edited
+
+const BANDS = ["2.4 GHz", "5 GHz", "6 GHz", "unknown"];
+const BAND_CLASS = { "2.4 GHz": "b24", "5 GHz": "b5", "6 GHz": "b6", unknown: "unknown" };
+const BAND_OPTS = [["2_4G", "2.4 GHz"], ["5G", "5 GHz"], ["6G", "6 GHz"]];
+const SECURITY = [["psk2", "WPA2"], ["sae-mixed", "WPA2/WPA3"], ["sae", "WPA3"], ["psk-mixed", "WPA/WPA2"], ["none", "Open"]];
+const STEP_LABELS = {
+  hostname: "Hostname",
+  vlans: "VLANs (restarts network if changed)",
+  wifi: "Wi-Fi networks",
+  radios: "Channels and transmit power",
+  usteer: "usteer (band steering / roaming)",
+  crontab: "Cron jobs",
+};
+
+async function api(method, url, body) {
+  const r = await fetch(url, {
+    method,
+    headers: body !== undefined ? { "Content-Type": "application/json" } : {},
+    body: body !== undefined ? JSON.stringify(body) : undefined,
+  });
+  if (r.status === 401) {          // session ended (or no users yet): log in / set up
+    const d = await r.clone().json().catch(() => ({}));
+    location.replace(d.setup ? "/setup" : `/login?next=${encodeURIComponent(location.pathname)}`);
+    throw new Error("login required");
+  }
+  const data = await r.json().catch(() => ({}));
+  if (!r.ok) throw new Error(data.error || r.statusText);
+  return data;
+}
+
+// ---- who is logged in, and what they may do ----
+let me = { login: false, user: "", permissions: [], all_permissions: {} };
+// the navbar's "Apply changes" button (see refreshPending)
+let pending = {};          // {AP name: {step: reason}} from the server
+let pendingTimer = null;
+let autoPending = [];      // flashed APs waiting for the automatic setup (auto_setup.state())
+let jobRunning = false;
+let navHidden = false;
+let steerDefaults = null;  // usteer's defaults, from the server (network/usteer.py)     // the Overview's "Hide navbar" (see applyNav)
+const can = (perm) => me.permissions.includes(perm);
+
+async function showUser() {
+  try {
+    me = await api("GET", "/api/me");
+  } catch (e) { return; }
+  // the navbar only shows the tabs this user may open
+  // the navbar only shows the pages (and groups) this user may open
+  document.querySelectorAll("#subtabs button").forEach((b) => (b.hidden = !tabAllowed(b.dataset.tab)));
+  document.querySelectorAll("#tabs button").forEach((b) => (b.hidden = !groupTabs(b.dataset.group).length));
+  // Devices with only "reboot": the list is read-only
+  const apEdit = can("access-points");
+  $("#dev-add").hidden = !apEdit;
+  document.body.classList.toggle("no-ap-edit", !apEdit);
+  $("#my-password").hidden = !me.login;
+  // password length from the server's settings
+  document.querySelectorAll('input[type="password"][minlength]').forEach((i) => (i.minLength = me.min_password || 8));
+  // the right side of the navbar: Apply changes (when allowed), and who is logged in (when there are logins)
+  $("#userbox").hidden = false;
+  for (const id of ["#whoami-box", "#logout"]) $(id).hidden = !me.login;
+  if (me.login) {
+    $("#whoami").textContent = me.user;
+    $("#whoami-box").title = me.permissions.length ? `permissions: ${me.permissions.join(", ")}` : "no permissions";
+  }
+  // start on the first tab this user may open (Overview if allowed);
+  // nothing at all: the 403 page (log out / change password still work)
+  // the tab in the address (/history) when there is one and it may be opened
+  const first = [...document.querySelectorAll("#subtabs button")].find((b) => tabAllowed(b.dataset.tab));
+  const asked = tabFromPath();
+  if (first) showTab(asked && tabAllowed(asked) ? asked : first.dataset.tab, "replace");
+  else showForbidden();
+  if (can("admin")) loadUsers();
+  refreshPending();
+  loadAbout();
+}
+
+// ---- password dialog (own password, or an admin setting someone's) ----
+function askPassword({ title, current }) {
+  return new Promise((resolve) => {
+    const dlg = $("#pw-dialog");
+    $("#pw-title").textContent = title;
+    $("#pw-current-row").hidden = !current;
+    ["#pw-current", "#pw-new", "#pw-new2"].forEach((id) => ($(id).value = ""));
+    $("#pw-error").hidden = true;
+    const done = (value) => { dlg.close(); resolve(value); };
+    $("#pw-ok").onclick = (ev) => {
+      ev.preventDefault();
+      const err = (m) => { $("#pw-error").textContent = m; $("#pw-error").hidden = false; };
+      const min = me.min_password || 8;
+      if ($("#pw-new").value.length < min) return err(`At least ${min} characters.`);
+      if ($("#pw-new").value !== $("#pw-new2").value) return err("The two new passwords don't match.");
+      done({ current: $("#pw-current").value, new: $("#pw-new").value });
+    };
+    dlg.onclose = () => resolve(null);
+    dlg.showModal();
+    (current ? $("#pw-current") : $("#pw-new")).focus();
+  });
+}
+$("#my-password").onclick = async () => {
+  const v = await askPassword({ title: "Change your password", current: true });
+  if (!v) return;
+  try {
+    await api("POST", "/api/me/password", v);
+    toast("Password changed. Your other logins are logged out.");
+  } catch (e) { toast(`Not changed: ${e.message}`, true); }
+};
+
+// ---- Users tab (admin) ----
+let usersData = [];
+async function loadUsers() {
+  try {
+    const r = await api("GET", "/api/users");
+    usersData = r.users;
+    renderUsers(r.permissions);
+  } catch (e) { /* not an admin */ }
+}
+const permPicks = (perms, selected, attrs = "") => Object.entries(perms).map(([p, help]) =>
+  `<label class="perm" title="${esc(help)}"><input type="checkbox" value="${esc(p)}" ${attrs}
+    ${selected.includes(p) || (p !== "admin" && selected.includes("admin")) ? "checked" : ""}
+    ${p !== "admin" && selected.includes("admin") ? "disabled" : ""}> ${esc(p)}</label>`).join("");
+function renderUsers(perms) {
+  $("#users-table tbody").innerHTML = usersData.map((u) => `<tr>
+    <td><b>${esc(u.name)}</b>${u.name === me.user ? ' <span class="muted small">(you)</span>' : ""}</td>
+    <td><div class="perm-picks">${permPicks(perms, u.permissions, `data-user="${esc(u.name)}"`)}</div>
+      ${u.permissions.length ? "" : '<span class="muted small">no permissions</span>'}</td>
+    <td class="muted small">${u.created ? new Date(u.created * 1000).toLocaleDateString() : "–"}</td>
+    <td style="white-space:nowrap"><button data-setpw="${esc(u.name)}">Set password</button>
+      <button class="icon" data-deluser="${esc(u.name)}" title="delete user">✕</button></td></tr>`).join("") ||
+    `<tr><td colspan="4" class="muted">No users yet, so there is no login: add one below (with admin) to turn it on.</td></tr>`;
+  if (!$("#nu-perms").innerHTML) $("#nu-perms").innerHTML = permPicks(perms, []);
+}
+$("#users-table").addEventListener("change", async (ev) => {
+  const box = ev.target.closest("input[data-user]");
+  if (!box) return;
+  const name = box.dataset.user;
+  const perms = [...document.querySelectorAll(`#users-table input[data-user="${CSS.escape(name)}"]:checked:not(:disabled)`)]
+    .map((i) => i.value);
+  try {
+    await api("PUT", `/api/users/${encodeURIComponent(name)}`, { permissions: perms.includes("admin") ? ["admin"] : perms });
+    toast(`${name}: ${perms.includes("admin") ? "admin" : perms.join(", ") || "no permissions"}`);
+  } catch (e) { toast(e.message, true); }
+  await loadUsers();
+  if (name === me.user) showUser();   // your own permissions changed
+});
+$("#users-table").addEventListener("click", async (ev) => {
+  const pw = ev.target.closest("[data-setpw]");
+  if (pw) {
+    const v = await askPassword({ title: `New password for ${pw.dataset.setpw}`, current: false });
+    if (!v) return;
+    try {
+      await api("PUT", `/api/users/${encodeURIComponent(pw.dataset.setpw)}`, { password: v.new });
+      toast(`Password of ${pw.dataset.setpw} set; their logins were logged out.`);
+    } catch (e) { toast(e.message, true); }
+    return;
+  }
+  const del = ev.target.closest("[data-deluser]");
+  if (del) {
+    const name = del.dataset.deluser;
+    if (!confirm(`Delete user ${name}?${name === me.user ? " That's you: you'll be logged out." : ""}`)) return;
+    try {
+      await api("DELETE", `/api/users/${encodeURIComponent(name)}`);
+      toast(`${name} deleted.`);
+    } catch (e) { toast(e.message, true); }
+    loadUsers();
+  }
+});
+$("#nu-perms").addEventListener("change", (ev) => {
+  if (ev.target.value !== "admin") return;
+  document.querySelectorAll("#nu-perms input").forEach((i) => {
+    if (i.value !== "admin") { i.disabled = ev.target.checked; i.checked = ev.target.checked; }
+  });
+});
+$("#user-add").addEventListener("submit", async (ev) => {
+  ev.preventDefault();
+  if ($("#nu-pass").value !== $("#nu-pass2").value) return toast("The two passwords don't match.", true);
+  const perms = [...document.querySelectorAll("#nu-perms input:checked:not(:disabled)")].map((i) => i.value);
+  try {
+    await api("POST", "/api/users", { name: $("#nu-name").value.trim(), password: $("#nu-pass").value, permissions: perms });
+    toast(`Added ${$("#nu-name").value.trim()}.`);
+    ev.target.reset();
+    document.querySelectorAll("#nu-perms input").forEach((i) => (i.disabled = false));
+    loadUsers();
+  } catch (e) { toast(e.message, true); }
+});
+$("#logout").onclick = async () => {
+  if (!$("#savebar").hidden && !confirm("You have unsaved changes. Log out anyway?")) return;
+  try { await api("POST", "/api/logout"); } catch (e) { /* ignore */ }
+  location.replace("/login");
+};
+
+let toastTimer;
+function toast(msg, bad = false) {
+  const t = $("#toast");
+  t.textContent = msg;
+  t.className = bad ? "bad" : "";
+  t.hidden = false;
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => (t.hidden = true), bad ? 8000 : 3500);
+}
+
+/* ---------------- tabs ---------------- */
+
+// which permission(s) a tab needs (any one of them)
+const TAB_PERMS = {
+  overview: ["overview"], history: ["history"], wifi: ["wifi"], vlans: ["vlans"], devices: ["access-points", "reboot"],
+  channels: ["channels"], usteer: ["roaming"], advanced: ["admin"], apply: ["apply"], users: ["admin"],
+  firmware: ["firmware"], settings: ["admin"],
+};
+const tabAllowed = (name) => (TAB_PERMS[name] || []).some(can) || !TAB_PERMS[name];
+const canStatus = () => ["overview", "access-points", "reboot"].some(can);
+
+// 403: this user may not open any tab (log out and change password still work)
+function showForbidden() {
+  document.querySelectorAll("#tabs button, #subtabs button").forEach((b) => b.classList.remove("active"));
+  $("#subtabs").hidden = true;
+  document.querySelectorAll(".tab").forEach((s) => s.classList.toggle("active", s.id === "tab-forbidden"));
+  $("#forbidden-msg").textContent = "You have no permission to see anything yet.";
+}
+
+// the tab named by the address: /history -> "history" (null for / or an unknown one)
+function tabFromPath() {
+  const name = location.pathname.slice(1);
+  return document.querySelector(`#subtabs button[data-tab="${CSS.escape(name)}"]`) ? name : null;
+}
+
+// the navbar's groups: each holds pages (the second row shows them)
+const groupOf = (tab) => (document.querySelector(`#subtabs button[data-tab="${CSS.escape(tab)}"]`) || {}).dataset?.group;
+const groupTabs = (group) => [...document.querySelectorAll(`#subtabs button[data-group="${group}"]`)]
+  .map((b) => b.dataset.tab).filter(tabAllowed);
+const lastInGroup = {};   // group -> the page last open in it (a group click goes back there)
+try { Object.assign(lastInGroup, JSON.parse(localStorage.getItem("lastInGroup") || "{}")); } catch (e) { /* no storage */ }
+
+function markNav(name) {
+  const group = groupOf(name);
+  document.querySelectorAll("#tabs button").forEach((b) => b.classList.toggle("active", b.dataset.group === group));
+  document.querySelectorAll("#subtabs button").forEach((b) => {
+    b.classList.toggle("active", b.dataset.tab === name);
+    b.style.display = b.dataset.group === group ? "" : "none";
+  });
+  $("#subtabs").hidden = groupTabs(group).length < 2;     // one page: no second row
+}
+
+// how = "push" (a click: a new history entry), "replace" (the first tab) or
+// "none" (back / forward: the address is already right)
+function showTab(name, how = "push") {
+  if (how !== "none" && location.pathname !== `/${name}`) {
+    // (the #page part only belongs to Help)
+    history[how === "replace" ? "replaceState" : "pushState"](null, "", `/${name}${location.search}${name === "help" ? location.hash : ""}`);
+  }
+  markNav(name);
+  if (!tabAllowed(name)) return showForbidden();
+  lastInGroup[groupOf(name)] = name;
+  try { localStorage.setItem("lastInGroup", JSON.stringify(lastInGroup)); } catch (e) { /* no storage */ }
+  document.querySelectorAll(".tab").forEach((s) => s.classList.toggle("active", s.id === `tab-${name}`));
+  applyNav();
+  if (name === "advanced") $("#raw").value = rawJson(draft);
+  if (name === "apply") { renderApplyDevices(); loadChanges(); }
+  if (name === "history") loadHistory();
+  if (name === "overview") treeShow();
+  if (name === "firmware") loadFirmware();
+  if (name === "settings") loadSettings();
+  if (name === "devices" || name === "firmware") loadProfiles();
+  if (name === "devices") loadDiscovery();
+  if (name === "channels" && !radioCaps) loadRadioCaps();
+  if (name === "help") loadHelp();
+}
+document.querySelectorAll("#subtabs button").forEach((b) => (b.onclick = () => showTab(b.dataset.tab)));
+// a group: the page last open in it, else its first one this user may open
+document.querySelectorAll("#tabs button").forEach((b) => (b.onclick = () => {
+  const tabs = groupTabs(b.dataset.group);
+  const last = lastInGroup[b.dataset.group];
+  if (tabs.length) showTab(tabs.includes(last) ? last : tabs[0]);
+}));
+// until the login check picks the tab, highlight the one in the address (no flash of Overview)
+document.querySelectorAll("#tabs button").forEach((b) => b.classList.toggle("active", b.dataset.group === groupOf(tabFromPath() || "overview")));
+// back / forward between tabs
+window.addEventListener("popstate", () => { const t = tabFromPath(); if (t && me) showTab(t, "none"); });
+
+/* ---------------- overview ---------------- */
+
+function fmtBytes(n) {
+  if (n == null) return "–";
+  const u = ["B", "KiB", "MiB", "GiB", "TiB"];   // steps of 1024
+  let i = 0;
+  while (n >= 1024 && i < u.length - 1) { n /= 1024; i++; }
+  return `${n.toFixed(i ? 1 : 0)} ${u[i]}`;
+}
+function fmtDur(s) {
+  if (s == null) return "–";
+  s = Math.floor(s);
+  const d = Math.floor(s / 86400), h = Math.floor((s % 86400) / 3600), m = Math.floor((s % 3600) / 60);
+  if (d) return `${d}d ${h}h`;
+  if (h) return `${h}h ${m}m`;
+  return `${m}m ${s % 60}s`;
+}
+// bit/s with a unit that fits: 850 bit/s, 49.7 kbit/s, 866.7 Mbit/s, 1.2 Gbit/s
+function fmtBps(bps) {
+  if (bps == null) return "–";
+  if (bps < 1000) return `${Math.round(bps)} bit/s`;
+  const [div, unit] = bps < 1e6 ? [1e3, "kbit/s"] : bps < 1e9 ? [1e6, "Mbit/s"] : [1e9, "Gbit/s"];
+  const v = bps / div;
+  return `${v.toFixed(v < 10 ? 2 : v < 100 ? 1 : 0)} ${unit}`;
+}
+// hostapd reports link rates in units of 10 bit/s (86670000 = 866.7 Mbit/s)
+function fmtRate(v) { return v ? fmtBps(v * 10) : "–"; }
+function fmtLink(b) {
+  if (!b) return "–";
+  const parts = [`${b.mbit} Mbit/s`];
+  if (b.mcs != null) parts.push(`${b.mode} MCS ${b.mcs}`);
+  if (b.nss) parts.push(`${b.nss} stream${b.nss > 1 ? "s" : ""}`);
+  if (b.width) parts.push(`${b.width} MHz`);
+  if (b.short_gi) parts.push("short GI");
+  return parts.join(" · ");
+}
+const yesNo = (v) => (v ? "✓" : "✗");
+const fmtAge = (ms) => (ms < 60000 ? `${Math.round(ms / 1000)} s ago` : `${Math.round(ms / 60000)} min ago`);
+
+// AP name and band for a usteer node ("hostapd.phy0-ap0" = the AP the device is on,
+// "192.168.0.3#hostapd.phy1-ap0" = another AP)
+function nodeAp(node, hereHost) {
+  const [host, obj] = node.includes("#") ? node.split("#") : [hereHost, node];
+  const d = lastStatus && lastStatus.devices.find((x) => x.host === host);
+  const r = d && d.radios.find((x) => `hostapd.${x.iface}` === obj);
+  return { name: d ? d.name : host || "?", band: r ? r.band : "" };
+}
+
+// "also hears": one entry per AP and band (each network name has its own BSS)
+function hearsList(c) {
+  const seen = new Map();
+  for (const h of c.hears || []) {
+    const { name, band } = nodeAp(h.node, c.host);
+    const key = `${name}|${band}`;
+    if (!seen.has(key) || seen.get(key).signal < h.signal) seen.set(key, { name, band, signal: h.signal });
+  }
+  return [...seen.values()].sort((a, b) => b.signal - a.signal);
+}
+
+// a neutral "device" icon (any kind of client: laptop, phone, TV, sensor...)
+const DEVICE_ICON = `<svg class="dev-icon" viewBox="0 0 16 16" aria-hidden="true"><rect x="2.5" y="2.5" width="11" height="8" rx="1.5"/><path d="M6 13.5h4M8 10.5v3"/></svg>`;
+
+// the client's own reading (802.11k), when it reports one: for its bars, use the
+// SNR it reports (its own noise floor), otherwise the usual assumption
+function clientCtx(c) {
+  const r = c.reported;
+  return { noise: r && r.snr != null ? r.signal - r.snr : null, width: c.width };
+}
+
+// device icon + bars + dBm next to the AP's reading
+function clientSignal(c) {
+  const r = c.reported;
+  if (!r) return "";
+  const title = `What the device reports hearing from the AP (802.11k), ${fmtAge(r.age_ms)}` +
+    (r.snr != null ? `, SNR ${r.snr} dB` : "");
+  return `<span class="client-sig" title="${esc(title)}">${DEVICE_ICON}${signal(r.signal, clientCtx(c))}</span>`;
+}
+
+// everything we know about one connected client
+function clientDetails(c) {
+  const sent = c.tx_packets, retr = c.tx_retries;
+  const retryPct = sent ? ` (${((retr / sent) * 100).toFixed(1)}%)` : "";
+  const item = (label, value, title = "") => `<div${title ? ` title="${esc(title)}"` : ""}><span>${label}</span><b>${value}</b></div>`;
+  return `<div class="found-grid">
+    ${item("Wi-Fi generation", c.wifi === "legacy" ? "legacy (a/b/g)" : `Wi-Fi ${esc(c.wifi)}`)}
+    ${item("Link to client ↓", esc(fmtLink(c.tx_bitrate)), "the speed the AP sends at")}
+    ${item("Link from client ↑", esc(fmtLink(c.rx_bitrate)), "the speed the client sent its last frames at")}
+    ${item("Expected throughput", c.expected_mbit != null ? `${c.expected_mbit.toFixed(0)} Mbit/s` : "–", "the driver's estimate of real speed on this link")}
+    ${item("Speed now ↓ / ↑", `${fmtBps(c.tx_bps)} / ${fmtBps(c.rx_bps)}`, "actual traffic since the last update")}
+    ${item("Signal at the AP ↑ now / avg", `${signal(c.signal, c)} <span class="muted small">avg ${c.signal_avg ?? "–"} dBm</span>`,
+      "how strongly the AP hears the client: decides upload")}
+    ${item("Signal at the client ↓", c.reported
+      ? `${DEVICE_ICON}${signal(c.reported.signal, clientCtx(c))}${c.reported.snr != null ? ` <span class="muted small">SNR ${c.reported.snr} dB</span>` : ""}
+         <span class="muted small">${fmtAge(c.reported.age_ms)}</span>`
+      : `<span class="muted">${c.k_link === false ? "not reported (no 802.11k link measurement)" : "not reported"}</span>`,
+      "what the client says it hears from the AP (802.11k): decides download, and is what its own bars show")}
+
+    ${(() => {
+      if (c.signal == null) return "";
+      const { snr, penalty, eff, assumed, noise, clamped } = effectiveSnr(c.signal, c.noise, c.width || 20);
+      return item("Signal to noise", `${snr} dB${penalty ? ` <span class="muted small">(${eff} dB at ${c.width} MHz)</span>` : ""}`,
+        `noise floor ${noise} dBm${assumed ? " (assumed)" : clamped != null ? ` (the AP reports ${clamped}, which can't be real)` : ""}; bars use the width-adjusted value`);
+    })()}
+    ${item("Connected for", fmtDur(c.connected_s))}
+    ${item("Idle for", c.inactive_ms != null ? fmtDur(c.inactive_ms / 1000) : "–", "time since the client last sent anything")}
+    ${item("Data ↓ / ↑", `${fmtBytes(c.tx_bytes)} / ${fmtBytes(c.rx_bytes)}`)}
+    ${item("Packets ↓ / ↑", `${c.tx_packets ?? "–"} / ${c.rx_packets ?? "–"}`)}
+    ${item("Retries / failed", `${retr ?? "–"}${retryPct} / ${c.tx_failed ?? "–"}`, "frames to the client that had to be sent again / were given up")}
+    ${item("Supports", `<span class="nowrap">802.11k ${yesNo(c.k)}</span> · <span class="nowrap">802.11v ${yesNo(c.v)}</span> · <span class="nowrap">MFP ${yesNo(c.mfp)}</span>`,
+      "k: neighbour reports, v: BSS transition (usteer can ask it to move), MFP: protected management frames")}
+    ${(() => {
+      const list = hearsList(c);
+      if (!list.length) return "";
+      const chips = list.map((h) => `<span class="hear-chip">${esc(h.name)}
+        <span class="pill ${BAND_CLASS[h.band] || "unknown"}">${esc(BAND_SHORT[h.band] || "?")}</span>${signal(h.signal)}</span>`).join("");
+      return `<div class="wide" title="the APs in the device's own 802.11k reports, strongest first">
+        <span>Device also hears</span><div class="hears">${chips}</div></div>`;
+    })()}
+  </div>`;
+}
+// Signal bars from the signal-to-noise ratio (SNR), adjusted for channel width.
+// There is no Wi-Fi standard for bars. These steps come from the 802.11 minimum
+// receiver sensitivities (20 MHz: MCS 0 -82 dBm, MCS 7 -64, VHT MCS 9 -57) on a
+// typical quiet noise floor of -92 dBm, written as SNR: a bar for each step.
+const ASSUMED_NOISE = -92;
+// thermal noise on 20 MHz is -101 dBm and every receiver adds at least ~3 dB:
+// some chipsets report less (e.g. -107), which can't be real, so never go below this
+const NOISE_MIN = -98;
+const SNR_STEPS = [10, 16, 22, 28, 35, 42];   // dB, for 1..6 bars
+const SIGNAL_STEPS = SNR_STEPS.map((s) => s + ASSUMED_NOISE);   // the same on a quiet channel, in dBm
+
+// SNR with the width penalty: wider channels spread the power, so each doubling
+// above 20 MHz needs 3 dB more for the same speed level (40: -3, 80: -6, 160: -9)
+function effectiveSnr(dbm, noise, width) {
+  const used = noise == null ? ASSUMED_NOISE : Math.max(noise, NOISE_MIN);
+  const snr = dbm - used;
+  const penalty = width > 20 ? Math.round(3 * Math.log2(width / 20)) : 0;
+  return { snr, penalty, eff: snr - penalty, noise: used, assumed: noise == null,
+           clamped: noise != null && noise < NOISE_MIN ? noise : null };
+}
+function signalBars(dbm, noise = null, width = 20) {
+  const { eff } = effectiveSnr(dbm, noise, width);
+  return SNR_STEPS.filter((s) => eff >= s).length;
+}
+// ctx: the client (or anything with .noise and .width) for SNR; without it the
+// usual quiet noise floor and 20 MHz are assumed
+function signal(dbm, ctx = {}) {
+  if (dbm == null) return "–";
+  const width = ctx.width || 20;
+  const { snr, penalty, eff, assumed, noise, clamped } = effectiveSnr(dbm, ctx.noise, width);
+  const n = SNR_STEPS.filter((s) => eff >= s).length;
+  const level = ["none", "weak", "poor", "fair", "good", "great", "excellent"][n];
+  const bars = SNR_STEPS.map((_, i) => `<i class="${i < n ? "on" : ""}"></i>`).join("");
+  const title = `${level} signal (${n}/6)\n` +
+    `signal ${dbm} dBm, noise ${noise} dBm${assumed ? " (assumed)" : clamped != null ? ` (the AP says ${clamped}, which can't be real)` : ""}\n` +
+    `SNR ${snr} dB` + (penalty ? `, ${width} MHz channel: -${penalty} dB = ${eff} dB` : ` (${width} MHz)`);
+  return `<span class="sig ${level}" title="${esc(title)}"><span class="bars">${bars}</span><span>${dbm} dBm</span></span>`;
+}
+
+function renderStatus(st) {
+  const devs = st.devices || [];
+  if (!st.updated) {
+    $("#aps").innerHTML = `<p class="muted">Connecting to the APs…</p>`;
+    return;
+  }
+  const perBand = { "2.4 GHz": 0, "5 GHz": 0, "6 GHz": 0 };
+  let online = 0, total = 0;
+  for (const d of devs) {
+    if (d.online) online++;
+    for (const r of d.radios) {
+      total += r.clients.length;
+      if (r.band in perBand) perBand[r.band] += r.clients.length;
+    }
+  }
+  $("#summary").innerHTML = [
+    [`${online}/${devs.length}`, "APs online"],
+    [total, "clients"],
+    ...Object.entries(perBand).filter(([b, n]) => n || b !== "6 GHz").map(([b, n]) => [n, b]),
+  ].map(([v, l]) => `<div class="tile"><b>${esc(v)}</b><span>${esc(l)}</span></div>`).join("");
+  $("#updated").textContent = `updated ${new Date(st.updated * 1000).toLocaleTimeString()}`;
+
+  lastStatus = st;
+  fwStatusChanged();
+  if (treeVisible()) renderTree(st);
+  else tree.quiet = true;
+  updateDeviceStatus();
+  renderFound(st);
+  // searching: only the APs that have a matching client
+  const shown = ovQuery ? devs.filter((d) => d.online && d.radios.some((r) => r.clients.some((c) => macMatch(c.mac)))) : devs;
+  $("#aps").innerHTML = shown.map(renderAp).join("") ||
+    (ovQuery ? "" : `<p class="muted">No APs yet: add them on Network → Devices.</p>`);
+}
+
+let lastStatus = null;
+
+// ---- find a client by MAC ----
+const macKey = (s) => String(s || "").toLowerCase().replace(/[^0-9a-f]/g, "");
+let ovQuery = "";       // normalised search ("" = not searching)
+let ovHist = null;      // recent moves of the searched client(s), from the history
+const macMatch = (mac) => ovQuery && macKey(mac).includes(ovQuery);
+
+function findClients(st) {
+  const found = [];
+  for (const d of st.devices || []) {
+    for (const r of d.radios || []) {
+      for (const c of r.clients) {
+        if (macMatch(c.mac)) found.push({ ...c, ap: d.name, host: d.host, ssid: r.ssid, band: r.band, channel: r.channel });
+      }
+    }
+  }
+  return found.sort((a, b) => a.mac.localeCompare(b.mac));
+}
+
+function renderFound(st) {
+  const box = $("#ov-found");
+  if (!ovQuery) { box.innerHTML = ""; $("#ov-mac-note").textContent = ""; return; }
+  const found = findClients(st);
+  const moves = (ovHist && ovHist.q === ovQuery) ? ovHist.data : null;
+  $("#ov-mac-note").textContent = found.length ? `connected now: ${found.length}` : "not connected to any AP right now";
+  const cards = found.map((c) => {
+    const mine = moves ? moves.moves.filter((m) => m.type === "move" && m.mac === c.mac) : [];
+    const usteer = mine.filter((m) => m.trigger === "usteer").length;
+    const ft = mine.filter((m) => m.method === "ft").length;
+    return `<div class="card found">
+      <div class="card-head"><span class="dot on"></span><h3 class="mac">${esc(c.mac)}</h3>
+        <span class="muted">on <b>${esc(c.ap)}</b> (${esc(c.host)})</span></div>
+      <div class="found-grid">
+        <div><span>Network</span><b>${esc(c.ssid)}</b></div>
+        <div><span>Band / channel</span><b><span class="pill ${BAND_CLASS[c.band]}">${esc(c.band)}</span> ch ${esc(c.channel ?? "?")}</b></div>
+        <div><span>Moves, last 24 h</span><b>${moves ? `${mine.length} <span class="muted small">(${usteer} by usteer, ${ft} with 802.11r)</span>` : "…"}</b></div>
+      </div>
+      ${clientDetails(c)}
+      ${mine.length ? `<div class="small muted">Recent: ${mine.slice(0, 5).map((m) =>
+        `${fmtTime(m.ts)} ${esc(m.from.name)} ${esc(BAND_SHORT[m.from.band] || "")} → ${esc(m.to.name)} ${esc(BAND_SHORT[m.to.band] || "")}`).join(" · ")}</div>` : ""}
+      <button class="linkish small" data-hist="${esc(c.mac)}">show all its moves in History →</button>
+    </div>`;
+  }).join("");
+  let gone = "";
+  if (!found.length && moves && moves.moves.length) {
+    const last = moves.moves.find((m) => m.type === "move");
+    if (last) gone = `<p class="muted">Last seen moving to <b>${esc(last.to.name)}</b> (${esc(last.to.band)}) at ${fmtTime(last.ts)}.
+      <button class="linkish" data-hist="${esc(last.mac)}">History →</button></p>`;
+  }
+  box.innerHTML = cards || gone;
+}
+
+let ovTimer;
+$("#ov-mac").addEventListener("input", () => {
+  clearTimeout(ovTimer);
+  ovTimer = setTimeout(() => {
+    const q = macKey($("#ov-mac").value);
+    ovQuery = q.length >= 2 ? q : "";
+    ovHist = null;
+    if (lastStatus) renderStatus(lastStatus);
+    if (ovQuery) loadOvHistory();
+  }, 200);
+});
+async function loadOvHistory() {
+  if (!can("history")) return;   // the moves part of the search card needs it
+  const q = ovQuery;
+  try {
+    const data = await api("GET", `/api/history?${new URLSearchParams({ hours: 24, mac: q })}`);
+    if (q === ovQuery) { ovHist = { q, data }; if (lastStatus) renderStatus(lastStatus); }
+  } catch (e) { /* history is optional here */ }
+}
+setInterval(() => { if (ovQuery) loadOvHistory(); }, 30000);
+$("#ov-found").addEventListener("click", (ev) => {
+  const b = ev.target.closest("[data-hist]");
+  if (!b) return;
+  $("#hist-mac").value = b.dataset.hist;
+  saveHistFilters();
+  showTab("history");
+});
+const apTab = {};  // AP name -> selected SSID ("" = all), kept across refreshes
+const BAND_SHORT = { "2.4 GHz": "2.4G", "5 GHz": "5G", "6 GHz": "6G", unknown: "?" };
+const bandOrder = (r) => BANDS.indexOf(r.band);
+const clientCount = (radios) => radios.reduce((n, r) => n + r.clients.length, 0);
+
+// usteer should run on every AP when a wifi network uses it (network.json)
+function usteerWanted() {
+  return !!(saved && saved["wifi-networks"].some((w) => w.usteer === true));
+}
+const EXIT_TEXT = { 139: "it crashed (segmentation fault)", 134: "it crashed (abort)", 137: "it was killed" };
+function usteerWarning(d) {
+  const u = d.usteer;
+  if (!u || !usteerWanted() || u.running) return "";
+  let why;
+  if (!u.installed) why = "usteer is not installed on this AP";
+  else if (u.exit_code) why = `usteer is not running: ${EXIT_TEXT[u.exit_code] || `it stopped with exit code ${u.exit_code}`}`;
+  else if (!u.enabled) why = "usteer is not running and is disabled at boot";
+  else why = "usteer is not running";
+  return `<div class="ap-warn" title="No band steering or roaming help on this AP, and devices aren't asked for 802.11k signal reports. Restart it on the AP: /etc/init.d/usteer restart, or Apply &quot;usteer&quot;.">⚠ ${esc(why)}</div>`;
+}
+
+// the AP's /etc/ap-setup marker: "build c2637dfc894c" (the full ids on hover)
+function buildTag(s) {
+  if (s.build_id) {
+    return `<span class="build-tag" title="${esc(`build ${s.build_id}\nsetup ${s.setup_id || "?"}\n(from the AP's /etc/ap-setup)`)}">build <code>${esc(s.build_id.slice(0, 12))}</code></span>`;
+  }
+  if (s.setup_id) return `<span class="build-tag" title="${esc(`setup ${s.setup_id}\n(an older marker: no build id)`)}">setup <code>${esc(s.setup_id.slice(0, 12))}</code></span>`;
+  return `<span class="build-tag muted" title="no /etc/ap-setup on the AP: flashed before markers existed, or some other way">no build marker</span>`;
+}
+
+function renderAp(d) {
+  const head = `<div class="card-head"><span class="dot ${d.online ? "on" : ""}"></span>
+    <h3>${esc(d.name)}</h3><span class="muted">${esc(d.host)}</span>
+    ${d.online ? `<span class="count">${clientCount(d.radios)} clients</span>` : ""}</div>`;
+  if (!d.online) {
+    if (d.reflashing) {
+      return `<div class="card offline">${head}<div class="warn-text small" title="it comes back with a new SSH host key, which is accepted once">
+        reflashing: back in a few minutes (then use Apply changes)</div></div>`;
+    }
+    return `<div class="card offline">${head}<div class="error" title="${esc(d.error_detail || d.error || "")}">offline: ${esc(d.error)}</div></div>`;
+  }
+  const meta = `<div class="meta">${esc(d.model || "unknown model")} · up ${fmtDur(d.uptime)} · ${buildTag(d)}</div>${usteerWarning(d)}`;
+  if (!d.radios.length) return `<div class="card">${head}${meta}<p class="empty">No active wifi interfaces</p></div>`;
+
+  // one tab per SSID (both bands together), plus "All"
+  const bySsid = new Map();
+  for (const r of d.radios) {
+    if (!bySsid.has(r.ssid)) bySsid.set(r.ssid, []);
+    bySsid.get(r.ssid).push(r);
+  }
+  let sel = ovQuery ? "" : (apTab[d.name] ?? "");   // searching: all SSIDs
+  if (sel && !bySsid.has(sel)) sel = "";
+  const tabs = [["", "All", d.radios], ...[...bySsid.keys()].sort().map((s) => [s, s, bySsid.get(s)])]
+    .map(([value, label, radios]) => `<button class="ssid-tab${value === sel ? " active" : ""}"
+        data-ap="${esc(d.name)}" data-ssid="${esc(value)}">${esc(label)}<span class="n">${clientCount(radios)}</span></button>`)
+    .join("");
+
+  const radios = [...(sel ? bySsid.get(sel) : d.radios)].sort((a, b) => bandOrder(a) - bandOrder(b));
+  const channels = sel ? `<div class="radios">${radios.map((r) =>
+      `<span><span class="pill ${BAND_CLASS[r.band]}">${r.band}</span> ch ${esc(r.channel ?? "?")} · ${r.clients.length}</span>`).join("")}</div>` : "";
+
+  const clients = radios.flatMap((r) => r.clients.map((c) => ({ ...c, ssid: r.ssid, band: r.band, host: d.host, ap: d.name })))
+    .filter((c) => !ovQuery || macMatch(c.mac))
+    .sort((a, b) => (b.signal ?? -999) - (a.signal ?? -999));
+  const cols = sel ? 8 : 9;
+  const rows = clients.map((c) => {
+    const key = `${d.name}|${c.mac}`;
+    const open = openClients.has(key);
+    return `<tr class="client-row${open ? " open" : ""}" data-open="${esc(key)}" title="click for details">
+      <td class="mac"><button class="linkish mac" data-find="${esc(c.mac)}" title="find this client">${esc(c.mac)}</button></td>
+      ${sel ? "" : `<td>${esc(c.ssid)}</td>`}
+      <td><span class="pill ${BAND_CLASS[c.band]}">${BAND_SHORT[c.band]}</span></td>
+      <td>${signal(c.signal, c)}${clientSignal(c)}</td>
+      <td>${fmtBps(c.tx_bps)} / ${fmtBps(c.rx_bps)}</td>
+      <td>${fmtRate(c.tx_rate)} / ${fmtRate(c.rx_rate)}</td>
+      <td>${fmtBytes(c.tx_bytes)} / ${fmtBytes(c.rx_bytes)}</td>
+      <td>${fmtDur(c.connected_s)}</td>
+      <td class="muted">${open ? "▴" : "▾"}</td></tr>
+      ${open ? `<tr class="client-details"><td colspan="${cols}">${clientDetails(c)}</td></tr>` : ""}`;
+  }).join("");
+  const table = clients.length ? `<div class="clients-wrap"><table class="clients"><thead><tr>
+      <th>MAC</th>${sel ? "" : "<th>SSID</th>"}<th>Band</th><th title="first: how the AP hears the device (upload). With the device icon: what the device reports hearing (802.11k, download), when it supports it">Signal</th>
+      <th title="actual traffic right now (↓ to the client, ↑ from it)">Speed now ↓/↑</th>
+      <th title="the speed the radio link runs at (↓ to the client, ↑ from it)">Link ↓/↑</th>
+      <th>Data ↓/↑</th><th>Connected</th><th></th></tr></thead><tbody>${rows}</tbody></table></div>`
+    : `<p class="empty">No clients</p>`;
+
+  return `<div class="card">${head}${meta}<div class="ssid-tabs">${tabs}</div>${channels}${table}</div>`;
+}
+
+const openClients = new Set();   // "AP|mac" rows showing details (kept across updates)
+$("#aps").addEventListener("click", (ev) => {
+  const row = ev.target.closest("[data-open]");
+  if (row && !ev.target.closest("[data-find]")) {
+    const k = row.dataset.open;
+    openClients.has(k) ? openClients.delete(k) : openClients.add(k);
+    if (lastStatus) renderStatus(lastStatus);
+    return;
+  }
+  const find = ev.target.closest("[data-find]");
+  if (find) {
+    const box = $("#ov-mac");
+    box.value = macKey(box.value) === macKey(find.dataset.find) ? "" : find.dataset.find;  // click again to clear
+    box.dispatchEvent(new Event("input"));
+    return;
+  }
+  const tab = ev.target.closest(".ssid-tab");
+  if (!tab || !lastStatus) return;
+  apTab[tab.dataset.ap] = tab.dataset.ssid;
+  renderStatus(lastStatus);
+});
+
+async function loadStatus() {
+  if (!canStatus()) return;
+  try { renderStatus(await api("GET", "/api/status")); } catch (e) { /* server restarting */ }
+}
+
+// how often the overview updates: the "every …" select (remembered in this browser)
+let statusTimer = null;
+try {
+  const every = localStorage.getItem("ovEvery");
+  if (every && [...$("#ov-every").options].some((o) => o.value === every)) $("#ov-every").value = every;
+} catch (e) { /* default */ }
+function scheduleStatus() {
+  clearTimeout(statusTimer);
+  const ms = Number($("#ov-every").value);
+  if (!ms) return;  // paused
+  statusTimer = setTimeout(async () => {
+    // only while the page is visible: a background tab doesn't need updates
+    if (!document.hidden) await loadStatus();
+    scheduleStatus();
+  }, ms);
+}
+$("#ov-every").addEventListener("change", (ev) => {
+  try { localStorage.setItem("ovEvery", ev.target.value); } catch (e) { /* ignore */ }
+  loadStatus();
+  scheduleStatus();
+});
+document.addEventListener("visibilitychange", () => {
+  if (!document.hidden && Number($("#ov-every").value)) { loadStatus(); scheduleStatus(); }
+});
+$("#refresh").onclick = async (ev) => {
+  ev.target.disabled = true;
+  try { renderStatus(await api("POST", "/api/status/refresh")); }
+  catch (e) { toast(e.message, true); }
+  ev.target.disabled = false;
+};
+
+/* ---------------- config editing ---------------- */
+
+function deviceNames() { return draft["access-points"].map((d) => d.name); }
+
+function updateDirty() {
+  $("#savebar").hidden = JSON.stringify(draft) === JSON.stringify(saved);
+  updateQuickApply();
+}
+
+function options(list, value) {
+  return list.map(([v, l]) => `<option value="${esc(v)}"${String(v) === String(value) ? " selected" : ""}>${esc(l)}</option>`).join("");
+}
+
+// options from network.json that wifi.py sets; they can come from "wifi-defaults"
+const WIFI_OPTIONS = [
+  ["ieee80211r", "802.11r fast roaming", "bool"],
+  ["ft-over-ds", "FT over DS", "bool"],
+  ["ft-psk-generate-local", "Generate FT keys locally (PSK)", "bool"],
+  ["ieee80211k", "802.11k neighbor reports", "bool"],
+  ["bss-transition", "802.11v BSS transition", "bool"],
+  ["time-advertisement", "Time advertisement", "bool", "2"],
+  ["time-zone", "Time zone (POSIX, e.g. <+04>-4)", "text"],
+  ["mode", "Mode", [["ap", "Access point"]]],
+];
+const WIFI_OPTION_DEFAULTS = {
+  mode: "ap", ieee80211r: "1", "ft-over-ds": "0", "ft-psk-generate-local": "1", ieee80211k: "1",
+  "bss-transition": "1", "time-advertisement": "2", "time-zone": "<+04>-4",
+};
+const wifiOpen = new Set();  // indexes of networks with the options row open
+
+function optionFields(obj, attrs, disabled) {
+  const dis = disabled ? " disabled" : "";
+  return WIFI_OPTIONS.map(([k, label, type, on = "1"]) => {
+    const v = obj[k] ?? "";
+    if (type === "bool") {
+      return `<label><input type="checkbox" ${attrs} data-o="${k}" data-on="${on}"
+        ${String(v) !== "0" && v !== "" ? "checked" : ""}${dis}> ${esc(label)}</label>`;
+    }
+    if (type === "text") {
+      return `<label class="field"><span>${esc(label)}</span>
+        <input type="text" ${attrs} data-o="${k}" value="${esc(v)}"${dis}></label>`;
+    }
+    return `<label class="field"><span>${esc(label)}</span>
+      <select ${attrs} data-o="${k}"${dis}>${options(type, v)}</select></label>`;
+  }).join("");
+}
+
+function optionValue(el) {
+  return el.type === "checkbox" ? (el.checked ? el.dataset.on : "0") : el.value;
+}
+
+function wifiDefaults() {
+  if (!draft["wifi-defaults"]) draft["wifi-defaults"] = { ...WIFI_OPTION_DEFAULTS };
+  return draft["wifi-defaults"];
+}
+
+// copy the global values into the networks that use them (the scripts read
+// the values from each network)
+function syncDefaults() {
+  const d = wifiDefaults();
+  for (const w of draft["wifi-networks"]) {
+    if (w["use-defaults"]) for (const [k] of WIFI_OPTIONS) if (k in d) w[k] = d[k];
+  }
+}
+
+function renderWifiDefaults() {
+  $("#wifi-defaults").innerHTML = optionFields(wifiDefaults(), "data-g", false);
+}
+function onDefaultsEdit(ev) {
+  const el = ev.target;
+  if (!el.dataset.o) return;
+  wifiDefaults()[el.dataset.o] = optionValue(el);
+  syncDefaults();
+  renderWifi();
+  updateDirty();
+}
+$("#wifi-defaults").addEventListener("input", onDefaultsEdit);
+$("#wifi-defaults").addEventListener("change", onDefaultsEdit);
+
+// enabled networks with the same SSID on the same band of the same AP
+// (e.g. both halves of a 2.4 + 5 GHz pair switched to 2.4 GHz)
+function wifiClashes() {
+  const list = draft["wifi-networks"];
+  const bad = new Set(), msgs = [];
+  list.forEach((a, i) => list.forEach((b, j) => {
+    if (j <= i || a.disabled === "1" || b.disabled === "1") return;
+    if (a.ssid !== b.ssid || a.band !== b.band) return;
+    const da = a.devices || [], db = b.devices || [];
+    if (da.length && db.length && !da.some((d) => db.includes(d))) return;  // never on the same AP
+    bad.add(i); bad.add(j);
+    const band = (BAND_OPTS.find(([v]) => v === a.band) || [, a.band])[1];
+    msgs.push(`${a.name} and ${b.name} are both "${a.ssid}" on ${band} on the same AP`);
+  }));
+  return { bad, msgs };
+}
+function markWifiClashes() {
+  const { bad, msgs } = wifiClashes();
+  document.querySelectorAll('#wifi-table select[data-k="band"]').forEach((el) => {
+    const hit = bad.has(Number(el.dataset.i));
+    el.classList.toggle("bad", hit);
+    el.title = hit ? msgs.filter((m) => m.includes(draft["wifi-networks"][el.dataset.i].name)).join("\n")
+                     + ": give one of them another band" : "";
+  });
+  const box = $("#wifi-clash");
+  box.hidden = !msgs.length;
+  box.textContent = msgs.length ? `Same SSID on the same band: ${msgs.join("; ")}. Give one of them another band.` : "";
+}
+
+function renderWifi() {
+  const vlans = Object.entries(draft.vlans).map(([id, v]) => [id, `${id} · ${v.description || ""}`]);
+  const names = deviceNames();
+  $("#wifi-table tbody").innerHTML = draft["wifi-networks"].map((w, i) => {
+    const all = !w.devices || w.devices.length === 0;
+    const global = !!w["use-defaults"];
+    const open = wifiOpen.has(i);
+    const picks = names.map((n) => `<label><input type="checkbox" data-i="${i}" data-dev="${esc(n)}"
+        ${all || w.devices.includes(n) ? "checked" : ""}${all ? " disabled" : ""}> ${esc(n)}</label>`).join("");
+    const row = `<tr${open ? ' class="has-details"' : ""}>
+      <td><input type="text" data-i="${i}" data-k="name" value="${esc(w.name)}" pattern="[A-Za-z0-9_]+" title="letters, digits and _"></td>
+      <td><input type="text" data-i="${i}" data-k="ssid" value="${esc(w.ssid)}"></td>
+      <td><select data-i="${i}" data-k="band">${options(BAND_OPTS, w.band)}</select></td>
+      <td><select data-i="${i}" data-k="vlan">${options(vlans, w.vlan)}</select></td>
+      <td><select data-i="${i}" data-k="encryption">${options(SECURITY, w.encryption)}</select></td>
+      <td><div class="pw"><input type="password" data-i="${i}" data-k="key" value="${esc(w.key)}" autocomplete="off">
+        <button class="icon" data-show="${i}" title="show / hide">👁</button></div></td>
+      <td><input type="checkbox" data-i="${i}" data-k="enabled" ${w.disabled === "1" ? "" : "checked"}></td>
+      <td><input type="checkbox" data-i="${i}" data-usteer ${w.usteer === true ? "checked" : ""} title="roam / band steer this network"></td>
+      <td><input type="checkbox" data-i="${i}" data-k="isolate" ${w.isolate === "1" ? "checked" : ""} title="AP isolation: devices on this network can't reach each other through the AP"></td>
+      <td><div class="devpick"><label><b><input type="checkbox" data-i="${i}" data-all ${all ? "checked" : ""}> All</b></label>${picks}</div></td>
+      <td><div class="optcell">
+        <select data-i="${i}" data-use>${options([["1", "Global"], ["0", "Custom"]], global ? "1" : "0")}</select>
+        <button data-more="${i}">${open ? "Hide" : "More"} options</button></div></td>
+      <td><button class="icon" data-del="${i}" title="delete">✕</button></td>
+    </tr>`;
+    if (!open) return row;
+    return row + `<tr class="details"><td colspan="12">
+      <h4>${esc(w.name)}: ${global ? "using the global settings (pick Custom to change them here)" : "custom settings"}</h4>
+      <div class="opts">${optionFields(w, `data-i="${i}"`, global)}</div>
+      <div class="cron"><h4>Cron jobs on the APs that have this network (one line each)</h4>
+        <textarea data-i="${i}" data-cron spellcheck="false" placeholder="0 1 * * * wifi down ${esc(w.name)}">${esc((w.crontab || []).join("\n"))}</textarea></div>
+    </td></tr>`;
+  }).join("");
+  markWifiClashes();
+}
+
+function onWifiEdit(ev) {
+  const el = ev.target;
+  const i = el.dataset.i;
+  if (i === undefined) return;
+  const w = draft["wifi-networks"][i];
+  if (el.dataset.k === "enabled") w.disabled = el.checked ? "0" : "1";
+  else if (el.dataset.k === "isolate") w.isolate = el.checked ? "1" : "0";
+  else if (el.dataset.k === "name") {
+    // a fixed BSSID (device "macaddr") follows its network when renamed
+    for (const d of draft["access-points"]) {
+      if (d.macaddr && w.name in d.macaddr && el.value !== w.name) {
+        d.macaddr[el.value] = d.macaddr[w.name];
+        delete d.macaddr[w.name];
+      }
+    }
+    w.name = el.value;
+  } else if (el.dataset.k) w[el.dataset.k] = el.value;
+  else if (el.dataset.o) w[el.dataset.o] = optionValue(el);
+  else if (el.dataset.usteer !== undefined) w.usteer = el.checked;
+  else if (el.dataset.cron !== undefined) w.crontab = el.value ? el.value.split("\n") : [];
+  else if (el.dataset.use !== undefined) {
+    if (ev.type !== "change") return;
+    w["use-defaults"] = el.value === "1";
+    syncDefaults();
+    renderWifi();
+  } else if (el.dataset.all !== undefined) {
+    w.devices = el.checked ? [] : deviceNames();
+    renderWifi();
+  } else if (el.dataset.dev !== undefined) {
+    const set = new Set(w.devices);
+    el.checked ? set.add(el.dataset.dev) : set.delete(el.dataset.dev);
+    w.devices = deviceNames().filter((n) => set.has(n));
+  }
+  markWifiClashes();
+  updateDirty();
+}
+$("#wifi-table tbody").addEventListener("input", onWifiEdit);
+$("#wifi-table tbody").addEventListener("change", onWifiEdit);
+$("#wifi-table tbody").addEventListener("click", (ev) => {
+  const show = ev.target.closest("[data-show]");
+  if (show) {
+    const input = show.parentElement.querySelector("input");
+    input.type = input.type === "password" ? "text" : "password";
+  }
+  const more = ev.target.closest("[data-more]");
+  if (more) {
+    const i = Number(more.dataset.more);
+    wifiOpen.has(i) ? wifiOpen.delete(i) : wifiOpen.add(i);
+    renderWifi();
+  }
+  const del = ev.target.closest("[data-del]");
+  if (del) {
+    const w = draft["wifi-networks"][del.dataset.del];
+    if (confirm(`Delete wifi network "${w.name}" (${w.ssid})?`)) {
+      draft["wifi-networks"].splice(del.dataset.del, 1);
+      for (const d of draft["access-points"]) {
+        if (d.macaddr) { delete d.macaddr[w.name]; if (!Object.keys(d.macaddr).length) delete d.macaddr; }
+      }
+      wifiOpen.clear();
+      renderWifi();
+      updateDirty();
+    }
+  }
+});
+$("#wifi-add").onclick = () => {
+  const list = draft["wifi-networks"];
+  let n = 1;
+  while (list.some((w) => w.name === `new_wifi_${n}`)) n++;
+  list.push({ ...WIFI_OPTION_DEFAULTS, ...wifiDefaults(), "use-defaults": true,
+    name: `new_wifi_${n}`, ssid: "", encryption: "psk2", key: "", band: "2_4G",
+    vlan: Object.keys(draft.vlans)[0] || "1", disabled: "0", isolate: "0", usteer: false, devices: [], crontab: [] });
+  renderWifi();
+  updateDirty();
+};
+
+/* ---------------- VLANs ---------------- */
+
+const PROTO_OPTS = [["static", "static (own address)"], ["dhcp", "dhcp (from the router)"], ["none", "none (bridge only)"]];
+const IPV4 = /^(25[0-5]|2[0-4]\d|1?\d?\d)(\.(25[0-5]|2[0-4]\d|1?\d?\d)){3}$/;
+const vlanIds = () => Object.keys(draft.vlans).sort((a, b) => a - b);
+// what uses a VLAN, by kind: wifi networks and usteer keep it from being
+// deleted; APs with an address on it lose that address when it's deleted
+const vlanUsers = (id) => [
+  ...draft["wifi-networks"].filter((w) => String(w.vlan) === String(id)).map((w) => ({ kind: "Wi-Fi", name: w.name, blocks: true })),
+  ...((draft.usteer || {}).network === `vlan${id}` ? [{ kind: "usteer", name: "", blocks: true }] : []),
+  ...draft["access-points"].filter((d) => apAddress(d, id)).map((d) => ({ kind: "AP", name: d.name })),
+];
+const blockers = (id) => vlanUsers(id).filter((u) => u.blocks);
+// "Wi-Fi: home, home_5ghz" / "usteer" / "AP: ap-office, ap-hall"
+function usersByKind(users, html = true) {
+  const groups = new Map();
+  for (const u of users) groups.set(u.kind, [...(groups.get(u.kind) || []), u.name].filter(Boolean));
+  return [...groups].map(([kind, names]) => html
+    ? `<div><span class="kind">${esc(kind)}</span> ${esc(names.join(", "))}</div>`
+    : `${kind}${names.length ? `: ${names.join(", ")}` : ""}`).join(html ? "" : "; ");
+}
+
+const ip2n = (s) => s.split(".").reduce((a, x) => a * 256 + Number(x), 0);
+const n2ip = (n) => [24, 16, 8, 0].map((b) => Math.floor(n / 2 ** b) % 256).join(".");
+// "192.168.0.0/24" -> {net, bcast, cidr} as numbers, or an error string
+function vlanPrefix(v) {
+  const m = /^([\d.]+)\/(\d{1,2})$/.exec(v.network || "");
+  if (!m || !IPV4.test(m[1]) || Number(m[2]) > 32) return "its network needs the prefix length, e.g. 192.168.0.0/24";
+  const size = 2 ** (32 - Number(m[2]));
+  const net = ip2n(m[1]);
+  if (net % size) return `${v.network} is not a network: it would be ${n2ip(net - (net % size))}/${m[2]}`;
+  return { net, bcast: net + size - 1, cidr: v.network };
+}
+const inPrefix = (p, ip) => IPV4.test(ip || "") && ip2n(ip) > p.net && ip2n(ip) < p.bcast;
+
+// the control-plane VLAN ("control-vlan", 1 when not set): the APs' addresses are on it
+const controlVlan = () => String(draft["control-vlan"] ?? "1");
+
+// every AP's addresses ("addresses": VLAN id -> address): one on the control
+// plane (its "host", the server manages it there), and any on other static VLANs
+function hostProblems() {
+  const c = controlVlan();
+  const out = [];
+  for (const d of draft["access-points"]) {
+    const own = d.addresses || {};
+    if (!own[c]) out.push(`${d.name}: needs an address on VLAN ${c} (the control plane)`);
+    for (const [id, m] of Object.entries(d.proto || {})) {
+      const v = draft.vlans[id];
+      if (!v) out.push(`${d.name}: mode for VLAN ${id}, which doesn't exist`);
+      else if (!AP_PROTOS.includes(v.proto)) out.push(`${d.name}: VLAN ${id} is ${v.proto} (only bridged): no ${m} on it`);
+    }
+    for (const [id, a] of Object.entries(own)) {
+      const v = draft.vlans[id];
+      if (!v) { out.push(`${d.name}: address for VLAN ${id}, which doesn't exist`); continue; }
+      if (!AP_PROTOS.includes(v.proto)) { out.push(`${d.name}: VLAN ${id} is ${v.proto}: no addresses on it`); continue; }
+      if (apMode(d, id) === "dhcp") {
+        // its address from the router: only the control plane's is kept (reserve it there, the server connects to it)
+        if (id !== c) out.push(`${d.name}: VLAN ${id} is dhcp on this AP: no address of its own (pick static)`);
+        else if (!IPV4.test(a)) out.push(`${d.name}: ${a} is not an IPv4 address (VLAN ${id})`);
+        continue;
+      }
+      if (!hasPrefix(v)) { out.push(`${d.name}: a static address on VLAN ${id} needs the VLAN's network and gateway (VLANs page)`); continue; }
+      const p = vlanPrefix(v);
+      if (typeof p === "string") continue;
+      if (!inPrefix(p, a)) out.push(`${d.name}: ${a} is not an address in VLAN ${id} (${p.cidr})`);
+      else if (a === v.gateway) out.push(`${d.name}: ${a} is VLAN ${id}'s gateway`);
+    }
+  }
+  // two APs can't share an address on a VLAN
+  for (const id of vlanIds()) {
+    const seen = new Map();
+    for (const d of draft["access-points"]) {
+      const a = apAddress(d, id);
+      if (a && seen.has(a)) out.push(`VLAN ${id}: ${seen.get(a)} and ${d.name} both have ${a}`);
+      if (a) seen.set(a, d.name);
+    }
+  }
+  return out;
+}
+// the AP's address on a VLAN ("" = none: the AP only bridges it)
+const apAddress = (d, id) => (d.addresses || {})[id] || "";
+// what an AP can pick on a VLAN that isn't none: its own address, or one from the router
+const AP_PROTOS = ["static", "dhcp"];
+// the AP's mode on a VLAN: its own ("proto": {id: "dhcp"}), else the VLAN's; "none" on a none VLAN
+function apMode(d, id) {
+  const base = (draft.vlans[id] || {}).proto;
+  if (!AP_PROTOS.includes(base)) return "none";
+  const own = (d.proto || {})[id];
+  return AP_PROTOS.includes(own) ? own : base;
+}
+// set it: kept only when it differs from the VLAN's mode
+function setApMode(d, id, mode) {
+  d.proto = { ...(d.proto || {}), [id]: mode };
+  if (mode === (draft.vlans[id] || {}).proto) delete d.proto[id];
+  if (!Object.keys(d.proto).length) delete d.proto;
+}
+// a network and gateway: always on static, optional on dhcp (for APs that pick static there)
+const hasPrefix = (v) => v.proto === "static" || (v.proto === "dhcp" && !!(v.network || v.gateway));
+// "host" (what the server connects to) is the address on the control plane
+function syncHost(d) {
+  d.host = apAddress(d, controlVlan());
+}
+function markHosts() {
+  const probs = hostProblems();
+  document.querySelectorAll("#dev-table input[data-addr]").forEach((el) => {
+    const d = draft["access-points"][el.dataset.i];
+    const id = el.dataset.addr;
+    el.classList.toggle("bad", !!d && probs.some((m) => m.startsWith(`${d.name}:`) &&
+      (m.includes(`VLAN ${id} `) || m.includes(`VLAN ${id}'`) || m.includes(`VLAN ${id}:`) || m.includes(`VLAN ${id} (`) || m.includes(`VLAN ${id})`))));
+  });
+}
+
+// the same rules as network/vlans.py (the server checks them again)
+function vlanProblems() {
+  const out = [];
+  const c = controlVlan();
+  if (!draft.vlans[c]) out.push(`VLAN ${c} is the control plane: pick another one before removing it`);
+  for (const id of vlanIds()) {
+    const v = draft.vlans[id];
+    if (v.firewall && !zones()[v.firewall]) out.push(`VLAN ${id}: firewall zone ${v.firewall} doesn't exist`);
+    if (id === c && (!v.firewall || (zones()[v.firewall] || {}).input !== "ACCEPT"))
+      out.push(`VLAN ${id} is the control plane: its firewall zone must accept input (SSH)`);
+    if (id === c && v.proto === "none") out.push(`VLAN ${id} is the control plane: it needs an address (static or dhcp), not none`);
+    if (v.proto === "none" && (draft.usteer || {}).network === `vlan${id}`) out.push(`VLAN ${id}: usteer talks on it, so it needs static or dhcp (or pick another VLAN on the Roaming tab)`);
+    if (hasPrefix(v)) {
+      const p = vlanPrefix(v);
+      if (typeof p === "string") out.push(`VLAN ${id}: ${p}`);
+      else if (!inPrefix(p, v.gateway)) out.push(`VLAN ${id}: gateway ${v.gateway || "(empty)"} is not an address in ${p.cidr}`);
+    }
+    if (/\n/.test(v.description || "")) out.push(`VLAN ${id}: the description must be one line`);
+  }
+  return out;
+}
+
+function apAddressList(id) {
+  const list = draft["access-points"].map((d) => apAddress(d, id)).filter(Boolean);
+  return `<div class="muted small" title="${esc(draft["access-points"].map((d) => `${d.name}: ${apAddress(d, id) || "no address (bridge only)"}`).join("\n"))}">${
+    list.length ? `APs: ${esc(list.join(", "))}` : "no AP has an address here"}</div>`;
+}
+
+/* firewall zones: "firewall-zones" in network.json, the APs get exactly these */
+const POLICIES = ["ACCEPT", "REJECT", "DROP"];
+const zones = () => draft["firewall-zones"] || (draft["firewall-zones"] = {});
+const zoneUsers = (z) => vlanIds().filter((id) => (draft.vlans[id].firewall || "") === z);
+
+// the zone a VLAN's interface goes in; the control plane's must accept input (SSH)
+function zoneSelect(id, v, ctl, dis) {
+  const cur = v.firewall || "";
+  const opts = [...Object.keys(zones()).map((z) => [z, z]), ["", "none"]];
+  if (!opts.some(([z]) => z === cur)) opts.unshift([cur, `${cur} (missing)`]);
+  return `<select data-v="${id}" data-k="firewall"${dis} title="the firewall zone of this VLAN's interface on the APs${
+    ctl ? " (the control plane: its zone must accept input)" : ""}">${opts.map(([z, l]) => {
+      const off = ctl && (z === "" || (zones()[z] && zones()[z].input !== "ACCEPT"));
+      return `<option value="${esc(z)}"${z === cur ? " selected" : ""}${off ? " disabled" : ""}>${esc(l)}${off && z ? " (rejects input)" : ""}</option>`;
+    }).join("")}</select>`;
+}
+
+function renderZones() {
+  const edit = can("vlans");
+  const dis = edit ? "" : " disabled";
+  $("#zone-add").hidden = $("#zone-new").hidden = !edit;
+  const ctlZone = (draft.vlans[controlVlan()] || {}).firewall;
+  $("#zone-table tbody").innerHTML = Object.entries(zones()).map(([z, p]) => {
+    const used = zoneUsers(z);
+    const pol = (k) => `<select data-z="${esc(z)}" data-p="${k}"${dis}${z === ctlZone && k === "input" ? " disabled title=\"the control plane's zone must accept input\"" : ""}>${
+      options(POLICIES.map((x) => [x, x]), p[k])}</select>`;
+    return `<tr><td><b>${esc(z)}</b>${z === ctlZone ? ' <span class="ctl-tag">control</span>' : ""}</td>
+      <td>${pol("input")}</td><td>${pol("output")}</td><td>${pol("forward")}</td>
+      <td class="small">${used.length ? used.map((id) => `VLAN ${id}`).join(", ") : '<span class="muted">nothing</span>'}</td>
+      <td>${used.length ? `<button class="icon" disabled title="used by ${used.map((id) => `VLAN ${id}`).join(", ")}">✕</button>`
+        : `<button class="icon" data-zdel="${esc(z)}" title="delete"${dis}>✕</button>`}</td></tr>`;
+  }).join("") || '<tr><td colspan="6" class="muted">no zones: the APs get none</td></tr>';
+}
+$("#zone-table tbody").addEventListener("change", (ev) => {
+  const el = ev.target;
+  if (!el.dataset.z) return;
+  zones()[el.dataset.z][el.dataset.p] = el.value;
+  renderVlans();
+  updateDirty();
+});
+$("#zone-table tbody").addEventListener("click", (ev) => {
+  const b = ev.target.closest("[data-zdel]");
+  if (!b || zoneUsers(b.dataset.zdel).length) return;
+  if (!confirm(`Delete firewall zone ${b.dataset.zdel}? Apply removes it from the APs.`)) return;
+  delete zones()[b.dataset.zdel];
+  renderVlans(); updateDirty();
+});
+$("#zone-add").onclick = () => {
+  const z = $("#zone-new").value.trim();
+  if (!/^[A-Za-z][A-Za-z0-9_]{0,10}$/.test(z)) return toast("Zone name: a letter, then letters, digits or _ (up to 11)", true);
+  if (zones()[z]) return toast(`Zone ${z} already exists`, true);
+  // a new zone: the AP itself can't be reached from it, nothing is routed
+  zones()[z] = { input: "REJECT", output: "ACCEPT", forward: "REJECT" };
+  $("#zone-new").value = "";
+  renderVlans(); updateDirty();
+};
+
+function renderVlans() {
+  const edit = can("vlans");
+  const dis = edit ? "" : " disabled";
+  $("#vlan-add").hidden = $("#vlan-new-id").hidden = !edit;
+  $("#vlan-control").disabled = !edit;
+  $("#vlan-control").innerHTML = vlanIds().map((id) => {
+    const v = draft.vlans[id];
+    return `<option value="${id}"${id === controlVlan() ? " selected" : ""}>VLAN ${id}${v.description ? ` · ${esc(v.description)}` : ""}</option>`;
+  }).join("");
+  $("#vlan-table tbody").innerHTML = vlanIds().map((id) => {
+    const v = draft.vlans[id];
+    const users = vlanUsers(id);
+    const ip = AP_PROTOS.includes(v.proto);         // network / gateway: required on static, optional on dhcp
+    const chk = hasPrefix(v);
+    const opt = v.proto === "dhcp" ? "optional: for APs set to static · " : "";
+    const ctl = id === controlVlan();
+    const del = ctl ? `<span class="muted small" title="the control plane: pick another one to remove this">locked</span>`
+      : blockers(id).length ? `<button class="icon" disabled title="used by ${esc(usersByKind(blockers(id), false))}: move them to another VLAN first">✕</button>`
+      : `<button class="icon" data-vdel="${id}" title="delete"${dis}>✕</button>`;
+    return `<tr>
+      <td><b>${id}</b>${ctl ? ' <span class="ctl-tag" title="the control plane">control</span>' : ""}</td>
+      <td><input type="text" data-v="${id}" data-k="description" value="${esc(v.description || "")}"${dis}></td>
+      <td><select data-v="${id}" data-k="proto"${dis}>${options(PROTO_OPTS.filter(([p]) => !ctl || p !== "none"), v.proto)}</select></td>
+      <td><input type="text" data-v="${id}" data-k="network" value="${esc(v.network || "")}" placeholder="${opt ? "optional" : "192.168.x.0/24"}"
+        title="${opt}the network with its prefix, e.g. 192.168.x.0/24"${ip ? "" : " disabled"}${dis}
+        class="${chk && typeof vlanPrefix(v) === "string" ? "bad" : ""}">${ip ? apAddressList(id) : ""}</td>
+      <td><input type="text" data-v="${id}" data-k="gateway" value="${esc(v.gateway || "")}" placeholder="${opt ? "optional" : "192.168.x.1"}"
+        title="${opt}the router's address on it"${ip ? "" : " disabled"}${dis}
+        class="${chk && !IPV4.test(v.gateway || "") ? "bad" : ""}"></td>
+      <td>${zoneSelect(id, v, ctl, dis)}</td>
+      <td><input type="checkbox" data-v="${id}" data-k="lan-untagged" ${v["lan-untagged"] ? "checked" : ""}${dis}></td>
+      <td><input type="checkbox" data-v="${id}" data-k="wan-is-tagged" ${v["wan-is-tagged"] ? "checked" : ""}${dis}></td>
+      <td class="small used-by">${users.length ? usersByKind(users) : '<span class="muted">nothing</span>'}</td>
+      <td>${del}</td>
+    </tr>`;
+  }).join("");
+  renderZones();
+  showVlanProblems();
+}
+function showVlanProblems() {
+  const probs = [...vlanProblems(), ...hostProblems()];
+  $("#vlan-problems").hidden = !probs.length;
+  $("#vlan-problems").textContent = probs.join("; ");
+  markHosts();
+}
+
+// the control-plane VLAN: picked from the dropdown above the table, after a confirm
+$("#vlan-control").addEventListener("change", (ev) => {
+  const id = ev.target.value, v = draft.vlans[id];
+  if (!v || id === controlVlan()) return;
+  const ok = confirm(`Make VLAN ${id} the control plane?\n\nThe server then manages the APs by their address on VLAN ${id} ` +
+    `(Devices tab: every AP needs one), and must be able to reach them there, or they are cut off until reset.` +
+    `\n\nNew firmware images are then built for VLAN ${id}: rebuild before flashing.` +
+    (v.proto === "none" ? `\n\nIt is switched to dhcp (the APs get their address from the router).` : ""));
+  if (!ok) return renderVlans();          // back to the current one
+  if (v.proto === "none") v.proto = "dhcp";
+  if (!v.firewall || (zones()[v.firewall] || {}).input !== "ACCEPT") {
+    v.firewall = Object.keys(zones()).find((z) => zones()[z].input === "ACCEPT") || "";
+  }
+  draft["control-vlan"] = id;
+  for (const d of draft["access-points"]) syncHost(d);
+  renderVlans(); renderWifi(); renderSteer(); renderDevices(); updateDirty();
+});
+
+function onVlanEdit(ev) {
+  const el = ev.target;
+  const id = el.dataset.v;
+  if (!id || !el.dataset.k) return;
+  const v = draft.vlans[id];
+  const k = el.dataset.k;
+  if (k === "lan-untagged") {
+    // only one VLAN can be untagged on the LAN ports: the others become tagged
+    if (el.checked) for (const o of vlanIds()) draft.vlans[o]["lan-untagged"] = false;
+    v[k] = el.checked;
+  } else if (k === "wan-is-tagged") {
+    // only one VLAN can be untagged on the uplink: the others become tagged
+    if (!el.checked) for (const o of vlanIds()) draft.vlans[o]["wan-is-tagged"] = true;
+    v[k] = el.checked;
+  } else {
+    if (k === "proto" && el.value === "none" && v.proto !== "none") {
+      // only bridged from now on: no network, gateway, firewall zone, AP addresses or AP modes on it
+      // (the control plane can't be none)
+      const had = draft["access-points"].filter((d) => apAddress(d, id)).map((d) => `${d.name} ${apAddress(d, id)}`);
+      if (!confirm(`Switch VLAN ${id} to none (only bridged)?\n\nThis removes its network${v.network ? ` (${v.network})` : ""}, ` +
+                   `gateway${v.gateway ? ` (${v.gateway})` : ""} and firewall zone${v.firewall ? ` (${v.firewall})` : ""}` +
+                   (had.length ? `, and the APs' addresses on it:\n${had.join("\n")}` : "."))) return renderVlans();
+      delete v.network; delete v.gateway;
+      v.firewall = "";
+      for (const d of draft["access-points"]) {
+        if (d.addresses) delete d.addresses[id];
+        if (d.proto) { delete d.proto[id]; if (!Object.keys(d.proto).length) delete d.proto; }
+      }
+    } else if (k === "proto" && v.proto === "static" && el.value === "dhcp" && id !== controlVlan()) {
+      // the APs that follow the VLAN get their address from the router now: their own goes
+      // (the ones set to static on the Devices page keep theirs; the control plane keeps all: they're reservations)
+      const follow = draft["access-points"].filter((d) => apAddress(d, id) && !(d.proto || {})[id]);
+      if (follow.length && !confirm(`Switch VLAN ${id} to dhcp?\n\nThese APs then get their address from the router, ` +
+          `so their own is removed (set an AP to static on the Devices page to keep it):\n` +
+          follow.map((d) => `${d.name} ${apAddress(d, id)}`).join("\n"))) return renderVlans();
+      for (const d of follow) delete d.addresses[id];
+    }
+    v[k] = el.value.trim();
+    if (k === "proto") {
+      // an AP's own mode that is now the VLAN's anyway isn't kept
+      for (const d of draft["access-points"]) if (d.proto && d.proto[id]) setApMode(d, id, d.proto[id]);
+    }
+    // a gateway typed into an empty network: suggest its /24
+    if (k === "gateway" && !v.network && IPV4.test(v.gateway)) {
+      v.network = `${v.gateway.split(".").slice(0, 3).join(".")}.0/24`;
+      const n = $(`#vlan-table input[data-v="${id}"][data-k="network"]`);
+      if (n) n.value = v.network;
+    }
+  }
+  // re-render on change only (typing keeps the focus); the wifi VLAN lists use the descriptions
+  if (ev.type === "change") { renderVlans(); renderWifi(); renderSteer(); renderDevices(); }
+  else showVlanProblems();
+  updateDirty();
+}
+$("#vlan-table tbody").addEventListener("input", onVlanEdit);
+$("#vlan-table tbody").addEventListener("change", onVlanEdit);
+$("#vlan-table tbody").addEventListener("click", (ev) => {
+  const b = ev.target.closest("[data-vdel]");
+  if (!b) return;
+  const id = b.dataset.vdel;
+  if (id === controlVlan() || blockers(id).length) return;
+  if (!confirm(`Delete VLAN ${id} (${draft.vlans[id].description || "no description"})?`)) return;
+  delete draft.vlans[id];
+  for (const d of draft["access-points"]) {
+    if (d.addresses) delete d.addresses[id];
+    if (d.proto) { delete d.proto[id]; if (!Object.keys(d.proto).length) delete d.proto; }
+  }
+  renderVlans(); renderWifi(); renderSteer(); renderDevices(); updateDirty();
+});
+$("#vlan-add").onclick = () => {
+  const id = String(Number($("#vlan-new-id").value));
+  if (!/^\d+$/.test(id) || id < 2 || id > 4094) return toast("VLAN id must be a number from 2 to 4094", true);
+  if (draft.vlans[id]) return toast(`VLAN ${id} already exists`, true);
+  // a new VLAN: tagged everywhere, no address on the APs
+  draft.vlans[id] = { description: "", "wan-is-tagged": true, "lan-untagged": false, proto: "none", firewall: "",
+                      gateway: "", network: "" };
+  $("#vlan-new-id").value = "";
+  renderVlans(); renderWifi(); renderSteer(); updateDirty();
+};
+
+// per VLAN with an address (static or dhcp): the AP's mode there (the VLAN's
+// by default) and its address: static = its own (empty: the AP only bridges
+// that VLAN), dhcp = from the router (on the control plane: the address
+// reserved there, the server manages the AP on it)
+function devAddresses(d, i) {
+  const c = controlVlan();
+  const ids = vlanIds().filter((id) => AP_PROTOS.includes(draft.vlans[id].proto) || id === c || apAddress(d, id));
+  return `<div class="addr-list">${ids.map((id) => {
+    const ctl = id === c, v = draft.vlans[id];
+    const mode = apMode(d, id);
+    const hint = typeof vlanPrefix(v) === "object" ? v.network : "";
+    const pick = mode === "none" ? "" : `<select data-i="${i}" data-mode="${id}" title="how this AP gets its address on VLAN ${id} (default: the VLAN's mode, ${esc(v.proto)})">${
+      AP_PROTOS.map((p) => `<option value="${p}"${p === mode ? " selected" : ""}>${p}${p === v.proto ? " (default)" : ""}</option>`).join("")}</select>`;
+    let input;
+    if (mode === "dhcp" && !ctl && !apAddress(d, id)) {
+      input = `<input type="text" disabled placeholder="from the router" title="it gets its address on VLAN ${id} from the router (DHCP)">`;
+    } else {
+      const title = mode === "dhcp"
+        ? `the address the router gives it on VLAN ${id} (reserve it there): required, the server manages it here`
+        : `its address on VLAN ${id}${hint ? ` (${hint})` : ""}${ctl ? ": required, the server manages it here" : ": empty = no address, the AP only bridges it"}`;
+      input = `<input type="text" data-i="${i}" data-addr="${id}" value="${esc(apAddress(d, id))}"
+        placeholder="${ctl ? (mode === "dhcp" ? "required (reserved)" : "required") : "none (bridge only)"}" title="${esc(title)}">`;
+    }
+    return `<label><span${ctl ? ' class="ctl" title="the control plane: the server manages the AP on this address"' : ""}>VLAN ${id}${ctl ? " ★" : ""}</span>
+      ${pick}${input}</label>`;
+  }).join("")}</div>`;
+}
+
+function renderDevices() {
+  $("#dev-table tbody").innerHTML = draft["access-points"].map((d, i) => `<tr>
+    <td><input type="text" data-i="${i}" data-k="name" value="${esc(d.name)}" data-prev="${esc(d.name)}"></td>
+    <td>${devAddresses(d, i)}</td>
+    <td class="dev-type"><div class="type-cell">
+      <input type="text" data-i="${i}" data-k="type" value="${esc(d.type || "")}" list="profile-list"
+        placeholder="e.g. tplink_archer-c6-v2" spellcheck="false">
+      <span class="type-check" data-typecheck="${i}"></span>
+      <button data-detect="${i}" title="read the model from the AP">Detect</button></div></td>
+    <td class="dev-st" data-st="status" data-i="${i}"></td>
+    <td class="dev-st" data-st="model" data-i="${i}"></td>
+    <td class="dev-st" data-st="uptime" data-i="${i}"></td>
+    <td class="dev-st" data-st="storage" data-i="${i}"></td>
+    <td class="dev-actions"><button data-reboot="${i}" title="restart this AP">Reboot</button>
+      <button class="icon" data-del="${i}" title="stop managing this AP">✕</button></td></tr>`).join("");
+  updateDeviceStatus();
+  updateTypeChecks();
+  markHosts();
+}
+
+// ✓ / ✗ next to each AP type: is it a device in OpenWrt's list?
+let knownProfiles = null;   // Set of profile ids, once loaded
+function typeProblem(type) {
+  if (!type || !knownProfiles) return null;
+  return knownProfiles.has(type) ? null : `${type} is not an OpenWrt device`;
+}
+function updateTypeChecks() {
+  document.querySelectorAll("#dev-table [data-typecheck]").forEach((s) => {
+    const d = draft["access-points"][s.dataset.typecheck];
+    const t = d && d.type;
+    const bad = typeProblem(t);
+    s.textContent = !t || !knownProfiles ? "" : bad ? "✗" : "✓";
+    s.className = `type-check ${bad ? "bad-text" : "ok-text"}`;
+    s.title = bad ? `${bad}: pick one from the list, or use Detect` : t && knownProfiles ? "an OpenWrt device" : "";
+    s.previousElementSibling.classList.toggle("bad", !!bad);
+  });
+}
+function typeProblems() {
+  return draft["access-points"].map((d) => typeProblem(d.type) && `${d.name}: ${typeProblem(d.type)}`).filter(Boolean);
+}
+
+// live status cells (only these are redrawn, so typing in the name / IP isn't disturbed)
+const rebooting = {};   // host -> time the reboot was asked
+function updateDeviceStatus() {
+  if (!draft) return;
+  const byHost = new Map(((lastStatus && lastStatus.devices) || []).map((s) => [s.host, s]));
+  document.querySelectorAll("#dev-table .dev-st").forEach((td) => {
+    const d = draft["access-points"][td.dataset.i];
+    if (!d) return;
+    const s = byHost.get(d.host);
+    const since = rebooting[d.host];
+    if (since && s && s.online && s.uptime != null && s.uptime < (Date.now() - since) / 1000 + 5) delete rebooting[d.host];
+    let html = "";
+    switch (td.dataset.st) {
+      case "status":
+        if (rebooting[d.host]) html = `<span class="dot warn"></span> rebooting…`;
+        else if (s && !s.online && s.reflashing) {
+          html = `<span class="dot warn"></span> reflashing…<br><span class="muted small"
+            title="it was flashed: it comes back with a new SSH host key, which is accepted once">new SSH key will be accepted</span>`;
+        }
+        else if (!s) html = `<span class="muted">${d.host ? "not checked yet" : "no IP"}</span>`;
+        else if (s.online) html = `<span class="dot on"></span> online`;
+        else {
+          html = `<span class="dot"></span> offline<br><span class="muted small" title="${esc(s.error_detail || s.error || "")}">${esc(s.error || "")}</span>`;
+          if (s.host_key_changed && can("admin")) {
+            html += `<br><button class="small-btn" data-forgetkey="${esc(d.name)}"
+              title="only if you reflashed or reset this AP">Forget key</button>`;
+          }
+        }
+        break;
+      case "model":
+        html = s && s.online ? `${esc(s.model || "?")}<br><span class="muted small">${esc((s.release || "").replace(/^OpenWrt /, "OpenWrt "))}</span>
+          <br>${buildTag(s)}` : "–";
+        break;
+      case "uptime":
+        html = s && s.online ? fmtDur(s.uptime) : "–";
+        break;
+      case "storage":
+        if (!s || !s.online || !s.storage) html = "–";
+        else if (s.storage === "ram") html = `<span class="bad-text" title="the settings partition can't be used (usually: the image is too big for the flash). Every reboot loses the settings.">✗ RAM only, lost on reboot</span>`;
+        else html = `<span class="ok-text" title="filesystem: ${esc(s.storage)}">✓ flash</span>`;
+        break;
+    }
+    if (td.innerHTML !== html) td.innerHTML = html;
+  });
+  document.querySelectorAll("#dev-table [data-reboot]").forEach((b) => {
+    const d = draft["access-points"][b.dataset.reboot];
+    const s = d && byHost.get(d.host);
+    b.disabled = !s || !s.online || !!rebooting[d.host];
+  });
+}
+$("#dev-table tbody").addEventListener("input", (ev) => {
+  const el = ev.target;
+  if (el.dataset.i === undefined || el.dataset.mode !== undefined) return;   // the mode: on change
+  if (el.dataset.addr !== undefined) {
+    // its address on a VLAN; empty = none there (the AP only bridges it)
+    const d = draft["access-points"][el.dataset.i];
+    d.addresses = { ...(d.addresses || {}), [el.dataset.addr]: el.value.trim() };
+    if (!d.addresses[el.dataset.addr]) delete d.addresses[el.dataset.addr];
+    syncHost(d);
+    showVlanProblems();
+    updateDirty();
+    return;
+  }
+  draft["access-points"][el.dataset.i][el.dataset.k] = el.value.trim();
+  if (el.dataset.k === "type") updateTypeChecks();
+  if (el.dataset.k === "host" || el.dataset.k === "name") showVlanProblems();
+  updateDirty();
+});
+$("#dev-table tbody").addEventListener("change", (ev) => {
+  const el = ev.target;
+  if (el.dataset.mode !== undefined) {
+    // static / dhcp on a VLAN for this AP: by DHCP it has no address of its own
+    // (except on the control plane: the one reserved in the router, the server connects to it)
+    const d = draft["access-points"][el.dataset.i], id = el.dataset.mode;
+    setApMode(d, id, el.value);
+    if (el.value === "dhcp" && id !== controlVlan() && d.addresses) delete d.addresses[id];
+    renderDevices();
+    showVlanProblems();
+    renderVlans();
+    updateDirty();
+    return;
+  }
+  // keep wifi "devices" lists pointing at a renamed AP
+  if (el.dataset.k !== "name") return;
+  const prev = el.dataset.prev, now = el.value.trim();
+  if (prev && prev !== now) {
+    for (const w of draft["wifi-networks"]) w.devices = (w.devices || []).map((n) => (n === prev ? now : n));
+  }
+  el.dataset.prev = now;
+  renderWifi();
+  updateDirty();
+});
+$("#dev-table tbody").addEventListener("click", async (ev) => {
+  const fk = ev.target.closest("[data-forgetkey]");
+  if (fk) {
+    const name = fk.dataset.forgetkey;
+    if (!confirm(`Forget the SSH host key of ${name}?\n\nDo this only if you reflashed or reset it. ` +
+                 `Otherwise a changed key can mean something is pretending to be this AP.`)) return;
+    try {
+      await api("POST", "/api/devices/forget-key", { name });
+      toast(`${name}: old key forgotten, its new key is recorded on the next connection.`);
+      setTimeout(loadStatus, 1500);
+    } catch (e) { toast(e.message, true); }
+    return;
+  }
+  const det = ev.target.closest("[data-detect]");
+  if (det) {
+    const d = draft["access-points"][det.dataset.detect];
+    det.disabled = true;
+    try {
+      const r = await api("POST", "/api/firmware/detect", { name: d.name, host: d.host });
+      d.type = r.type;
+      renderDevices();
+      updateDirty();
+      toast(`${d.name}: ${r.model} (${r.type}). Save to keep it.`);
+    } catch (e) { toast(e.message, true); }
+    det.disabled = false;
+    return;
+  }
+  const rb = ev.target.closest("[data-reboot]");
+  if (rb) {
+    const d = draft["access-points"][rb.dataset.reboot];
+    const savedDev = saved["access-points"].find((x) => x.name === d.name && x.host === d.host);
+    if (!savedDev) return toast("Save this AP first, then reboot it.", true);
+    if (!confirm(`Reboot ${d.name} (${d.host})?\nIts wifi is off for about a minute.`)) return;
+    try {
+      await api("POST", "/api/devices/reboot", { name: d.name });
+      rebooting[d.host] = Date.now();
+      updateDeviceStatus();
+      toast(`${d.name} is rebooting.`);
+    } catch (e) {
+      toast(`Could not reboot ${d.name}: ${e.message}`, true);
+    }
+    return;
+  }
+  const del = ev.target.closest("[data-del]");
+  if (!del) return;
+  const d = draft["access-points"][del.dataset.del];
+  if (!confirm(`Stop managing ${d.name} (${d.host})?`)) return;
+  draft["access-points"].splice(del.dataset.del, 1);
+  for (const w of draft["wifi-networks"]) w.devices = (w.devices || []).filter((n) => n !== d.name);
+  renderDevices();
+  renderWifi();
+  updateDirty();
+});
+$("#dev-add").onclick = () => {
+  draft["access-points"].push({ name: `ap${draft["access-points"].length + 1}`, addresses: {}, host: "" });
+  renderDevices();
+  updateDirty();
+};
+
+/* ---------------- discovery: APs built here, found by multicast (mDNS) ---------------- */
+
+const discNames = {};          // address -> the name typed for it (kept across refreshes)
+let discLastEvent = 0;         // the newest event seen: a newer "moved" / "adopted" reloads the config
+const AP_NAME = /^[A-Za-z0-9][A-Za-z0-9_-]{0,62}$/;
+
+async function loadDiscovery() {
+  if (!can("access-points")) return;
+  let d;
+  try { d = await api("GET", "/api/discovery"); } catch (e) { return; }
+  renderDiscovery(d);
+  // an AP followed to its new DHCP address (or adopted elsewhere): show the saved config, unless edits are open
+  const fresh = d.events.filter((e) => e.time > discLastEvent);
+  if (discLastEvent && fresh.some((e) => / moved from | adopted at /.test(e.text)) && $("#savebar").hidden) {
+    try { saved = await api("GET", "/api/config"); draft = clone(saved); renderAll(); } catch (e) { /* next time */ }
+  }
+  if (d.events.length) discLastEvent = Math.max(discLastEvent || 0, d.events[0].time);
+  else if (!discLastEvent) discLastEvent = Date.now() / 1000;
+}
+
+function renderDiscovery(d) {
+  $("#disc-panel").hidden = false;
+  const c = controlVlan();
+  $("#disc-note").innerHTML = !d.enabled
+    ? `Discovery is off (Settings → <i>Find new APs on the network</i>).`
+    : `APs flashed with firmware built here announce themselves on the control plane (VLAN ${esc(c)}); ` +
+      `each one is checked over SSH with the server's key before it shows here. Adopting adds it on VLAN ${esc(c)} by DHCP ` +
+      `at the address it has now (reserve it in your router), and sets it up by itself.` +
+      (d.ignored ? ` <button class="link" id="disc-unignore">Show ${d.ignored} hidden</button>` : "") +
+      (d.foreign ? `<br>${d.foreign} AP${d.foreign > 1 ? "s" : ""} of another HomeSDN ${d.foreign > 1 ? "are" : "is"} ignored: ` +
+        `only APs flashed with firmware built here can be adopted.` : "") +
+      (d.listening ? `<br><span class="warn-text">⚠ ${esc(d.listening)}</span>` : "");
+  const edit = can("access-points");
+  $("#disc-table tbody").innerHTML = d.pending.map((e) => {
+    const a = esc(e.address);
+    const seen = e.seen ? fmtAge(Date.now() - e.seen * 1000) : "–";
+    const model = `${esc(e.model || "?")}<br><span class="muted small">${esc(e.release || "")}</span><br>${buildTag(e)}`;
+    if (e.known) {
+      return `<tr><td>${a}</td><td>${model}</td><td>${e.mac ? `<code>${esc(e.mac)}</code>` : '<span class="muted">–</span>'}</td><td>${fmtDur(e.uptime)}</td><td>${seen}</td>
+        <td colspan="2" class="small warn-text" title="its address on the control plane is static, so it isn't changed by itself">
+          this is <b>${esc(e.known)}</b> at another address, but its address on the control plane is static, so it isn't
+          followed: set it to dhcp below, or fix the address on the AP</td></tr>`;
+    }
+    const name = discNames[e.address] ?? e.name;
+    const bad = !AP_NAME.test(name) || deviceNames().includes(name);
+    return `<tr><td>${a}</td><td>${model}</td><td>${e.mac ? `<code>${esc(e.mac)}</code>` : '<span class="muted">–</span>'}</td><td>${fmtDur(e.uptime)}</td><td>${seen}</td>
+      <td><input type="text" data-discname="${a}" value="${esc(name)}" class="${bad ? "bad" : ""}" spellcheck="false"${edit ? "" : " disabled"}></td>
+      <td class="dev-actions"><button data-adopt="${a}"${edit ? "" : " disabled"}>Adopt</button>
+        <button class="icon" data-discignore="${a}" title="hide it (until the server restarts)"${edit ? "" : " disabled"}>✕</button></td></tr>`;
+  }).join("") || `<tr><td colspan="7" class="muted">${d.enabled ? "no new APs found" : "–"}</td></tr>`;
+  $("#disc-events ul").innerHTML = d.events.map((e) =>
+    `<li><span class="muted">${esc(new Date(e.time * 1000).toLocaleString())}</span> ${esc(e.text)}</li>`).join("") ||
+    `<li class="muted">nothing yet</li>`;
+}
+
+$("#disc-table tbody").addEventListener("input", (ev) => {
+  const el = ev.target;
+  if (el.dataset.discname === undefined) return;
+  discNames[el.dataset.discname] = el.value.trim();
+  el.classList.toggle("bad", !AP_NAME.test(el.value.trim()) || deviceNames().includes(el.value.trim()));
+});
+$("#disc-table tbody").addEventListener("click", async (ev) => {
+  const ig = ev.target.closest("[data-discignore]");
+  if (ig) {
+    try { await api("POST", "/api/discovery/ignore", { address: ig.dataset.discignore }); }
+    catch (e) { toast(e.message, true); }
+    return loadDiscovery();
+  }
+  const b = ev.target.closest("[data-adopt]");
+  if (!b) return;
+  const address = b.dataset.adopt;
+  const input = $(`#disc-table input[data-discname="${CSS.escape(address)}"]`);
+  const name = (input ? input.value : "").trim();
+  if (!AP_NAME.test(name)) return toast("Name: letters, digits, - and _ only (up to 63, no spaces)", true);
+  if (deviceNames().includes(name)) return toast(`There is an AP called ${name} already`, true);
+  if (!$("#savebar").hidden) return toast("Save or discard your edits first: adopting changes network.json", true);
+  if (!confirm(`Adopt the AP at ${address} as ${name}?\n\nIt's added to the APs on VLAN ${controlVlan()} by DHCP, at ${address}: ` +
+               `reserve that address for it in your router. Then all the settings are applied to it ` +
+               `(by itself when automatic setup is on, else with Apply changes).`)) return;
+  b.disabled = true;
+  try {
+    await api("POST", "/api/discovery/adopt", { address, name });
+    delete discNames[address];
+    saved = await api("GET", "/api/config");
+    draft = clone(saved);
+    renderAll();
+    loadStatus();
+    toast(`${name} adopted: it is set up in a minute.`);
+  } catch (e) { toast(`Not adopted: ${e.message}`, true); }
+  b.disabled = false;
+  loadDiscovery();
+});
+$("#disc-panel").addEventListener("click", async (ev) => {
+  if (ev.target.id !== "disc-unignore") return;
+  try { await api("POST", "/api/discovery/ignore", { reset: true }); } catch (e) { toast(e.message, true); }
+  loadDiscovery();
+});
+$("#disc-scan").onclick = async (ev) => {
+  ev.target.disabled = true;
+  try {
+    await api("POST", "/api/discovery/scan");
+    toast("Searching: APs that answer show up in a few seconds.");
+    setTimeout(loadDiscovery, 3000);
+    setTimeout(loadDiscovery, 8000);
+  } catch (e) { toast(e.message, true); }
+  ev.target.disabled = false;
+};
+// while the Devices page is open (and the browser tab visible): every 5 s
+setInterval(() => {
+  if (!document.hidden && me && $("#tab-devices").classList.contains("active")) loadDiscovery();
+}, 5000);
+
+/* ---------------- channels ---------------- */
+
+const RADIO_BANDS = [["2_4G", "2.4 GHz"], ["5G", "5 GHz"], ["6G", "6 GHz"]];
+
+// what each AP's radios can do, from /api/radios: {name: {caps: {band: ...}} | {error}}
+let radioCaps = null;
+let countries = [];
+
+async function loadRadioCaps(refresh = false) {
+  if (!can("channels")) return;
+  $("#caps-status").textContent = "reading the radios…";
+  try {
+    const r = await api("GET", `/api/radios${refresh ? "?refresh=1" : ""}`);
+    radioCaps = r.devices;
+    countries = r.countries || [];
+    const off = Object.entries(radioCaps).filter(([, v]) => !v.caps).map(([n]) => n);
+    $("#caps-status").textContent = off.length ? `not read (offline?): ${off.join(", ")}` : "";
+  } catch (e) {
+    $("#caps-status").textContent = `could not read the radios: ${e.message}`;
+  }
+  renderRadios();
+}
+$("#caps-refresh").onclick = () => loadRadioCaps(true);
+
+function capsFor(name, band) {
+  const c = radioCaps && radioCaps[name];
+  if (!c || !c.caps) return undefined;      // unknown (not read / offline)
+  return c.caps[band] || null;              // null = this AP has no such radio
+}
+
+function validChannels(caps, width) {
+  const w = Number(width || (caps.current && caps.current.width) || 20);
+  const ok = caps.widths.filter((x) => x <= w);
+  const use = ok.length ? Math.max(...ok) : caps.widths[0];
+  return { width: use, list: caps.valid[String(use)] || caps.allowed };
+}
+
+// most power allowed for these settings: depends on the channel (country
+// limit for that part of the band, and the hardware's limit)
+function maxPower(caps, r) {
+  const { width } = validChannels(caps, r.width);
+  const table = (caps.power || {})[String(width)] || {};
+  let ch = r.channel;
+  if (!ch) ch = caps.current && caps.current.channel;      // as is: the channel it is on
+  if (ch && ch !== "auto" && table[String(ch)] != null) return { max: table[String(ch)], channel: ch };
+  const all = Object.values(table).filter((v) => v != null);
+  return { max: all.length ? Math.max(...all) : caps.max_txpower, channel: null };
+}
+
+// problems with one AP band's settings (empty = fine or can't tell)
+function radioRowProblems(d, band, label) {
+  const r = (d.radios || {})[band];
+  const caps = capsFor(d.name, band);
+  if (!r || caps === undefined) return [];
+  if (caps === null) return [`${label} settings, but this AP has no ${label} radio`];
+  const out = [];
+  if (r.width && !caps.widths.includes(Number(r.width))) {
+    out.push(`width ${r.width} MHz not supported (max ${Math.max(...caps.widths)} MHz)`);
+  }
+  if (r.channel && r.channel !== "auto") {
+    const { width, list } = validChannels(caps, r.width);
+    if (!list.includes(Number(r.channel))) out.push(`channel ${r.channel} can't be used at ${width} MHz`);
+  }
+  const { max, channel } = maxPower(caps, r);
+  if (r.txpower && max != null && Number(r.txpower) > max) {
+    out.push(`power ${r.txpower} dBm is above the maximum ${max} dBm${channel ? ` on channel ${channel}` : ""}`);
+  }
+  return out;
+}
+
+function radioProblems() {
+  const out = [];
+  const c = draft["wireless-country"];
+  if (c && countries.length && !countries.some(([code]) => code === c)) out.push(`wireless country ${c} is not known to OpenWrt`);
+  for (const d of draft["access-points"]) {
+    for (const [band, label] of RADIO_BANDS) {
+      for (const p of radioRowProblems(d, band, label)) out.push(`${d.name} ${label}: ${p}`);
+    }
+  }
+  return out;
+}
+
+function renderCountry() {
+  const cur = draft["wireless-country"] || "";
+  const list = countries.length ? countries : (cur ? [[cur, ""]] : []);
+  const opts = [["", "– not set (leave as is)"], ...list.map(([c, n]) => [c, n ? `${c} – ${n}` : c])];
+  if (cur && !list.some(([c]) => c === cur)) opts.push([cur, `${cur} (unknown)`]);
+  $("#ch-country").innerHTML = options(opts, cur);
+}
+
+function renderRadios() {
+  if (!draft) return;   // config not loaded yet
+  renderCountry();
+  const has6 = draft["access-points"].some((d) => (d.radios && d.radios["6G"]) || capsFor(d.name, "6G"));
+  if (has6) $("#show-6g").checked = true;
+  const bands = RADIO_BANDS.filter(([b]) => b !== "6G" || $("#show-6g").checked);
+  $("#radio-table tbody").innerHTML = draft["access-points"].map((d, i) => bands.map(([b, label], j) => {
+    const r = (d.radios || {})[b] || {};
+    const caps = capsFor(d.name, b);
+    const at = `data-i="${i}" data-band="${b}"`;
+    const head = `<tr${j === 0 ? ' class="first"' : ""}>
+      <td>${j === 0 ? `<b>${esc(d.name)}</b>` : ""}</td>
+      <td><span class="pill ${BAND_CLASS[label] || "unknown"}">${label}</span></td>`;
+    if (caps === null) {
+      const bad = Object.keys(r).length;
+      return `${head}<td class="muted" colspan="4">no ${label} radio</td>
+        <td class="chk">${bad ? `has settings for a radio it doesn't have <button class="icon" data-clear="${i}" data-band="${b}">clear</button>` : ""}</td></tr>`;
+    }
+    const probs = radioRowProblems(d, b, label);
+    const has = (word) => probs.some((p) => p.startsWith(word));
+    let chCell, wCell, now = "–", pCell;
+    if (caps) {
+      const cur = caps.current || {};
+      now = `ch ${cur.channel ?? "?"} · ${cur.width ?? "?"} MHz · ${cur.txpower ?? "?"} dBm`;
+      const { width, list } = validChannels(caps, r.width);
+      const pw = (caps.power || {})[String(width)] || {};
+      const radarSeen = caps.radar_seen || [];
+      const chOpts = [["", "– as is"], ["auto", "auto"], ...list.map((c) => {
+        const notes = [];
+        if (radarSeen.includes(c)) notes.push("⚠ radar detected here");
+        else if (caps.weather.includes(c)) notes.push("weather radar, 10 min wait");
+        else if (caps.dfs.includes(c)) notes.push("radar, 1 min wait");
+        if (pw[String(c)] != null) notes.push(`max ${pw[String(c)]} dBm`);
+        return [String(c), notes.length ? `${c} (${notes.join(", ")})` : String(c)];
+      })];
+      if (r.channel && !chOpts.some(([v]) => v === String(r.channel))) chOpts.push([String(r.channel), `${r.channel} (not valid at ${width} MHz)`]);
+      chCell = `<select ${at} data-f="channel" class="${has("channel") ? "bad" : ""}">${options(chOpts, r.channel ?? "")}</select>`;
+      const wOpts = [["", "– as is"], ...caps.widths.map((w) => [String(w), `${w} MHz`])];
+      if (r.width && !caps.widths.includes(Number(r.width))) wOpts.push([String(r.width), `${r.width} MHz (not supported)`]);
+      wCell = `<select ${at} data-f="width" class="${has("width") ? "bad" : ""}">${options(wOpts, r.width ?? "")}</select>`;
+      const { max, channel } = maxPower(caps, r);
+      pCell = `<input type="number" ${at} data-f="txpower" value="${esc(r.txpower ?? "")}" placeholder="as is" min="0"
+        ${max != null ? `max="${max}"` : ""} class="${has("power") ? "bad" : ""}">
+        <span class="muted small" title="the country's limit for this channel, or the radio's own limit if lower">${
+          max != null ? `max ${max}${channel ? ` on ch ${channel}` : " (depends on channel)"}` : ""}</span>`;
+    } else {
+      chCell = `<input type="text" ${at} data-f="channel" value="${esc(r.channel ?? "")}" placeholder="as is" title="number or auto">`;
+      wCell = `<select ${at} data-f="width">${options([["", "– as is"], ["20", "20 MHz"], ["40", "40 MHz"], ["80", "80 MHz"],
+        ["160", "160 MHz"], ["320", "320 MHz"]], r.width ?? "")}</select>`;
+      pCell = `<input type="number" ${at} data-f="txpower" value="${esc(r.txpower ?? "")}" placeholder="as is" min="0">`;
+      now = radioCaps ? "AP not reachable, can't check" : "reading…";
+    }
+    const chk = !caps ? "" : probs.length ? probs.map(esc).join("<br>") : Object.keys(r).length ? "✓" : "";
+    return `${head}<td class="muted small">${esc(now)}</td><td>${chCell}</td><td>${wCell}</td><td>${pCell}</td>
+      <td class="chk${probs.length ? "" : " ok"}">${chk}</td></tr>`;
+  }).join("")).join("");
+  const probs = radioProblems();
+  $("#radio-problems").textContent = probs.length ? `Fix before saving: ${probs.join(" · ")}` : "";
+}
+
+function onRadioEdit(ev) {
+  const el = ev.target;
+  if (el.dataset.f === undefined) return;
+  const d = draft["access-points"][el.dataset.i];
+  const radios = (d.radios = d.radios || {});
+  const r = (radios[el.dataset.band] = radios[el.dataset.band] || {});
+  const v = el.value.trim();
+  if (v === "") delete r[el.dataset.f];
+  else r[el.dataset.f] = el.dataset.f === "channel" ? v.toLowerCase() : v;
+  if (!Object.keys(r).length) delete radios[el.dataset.band];
+  if (!Object.keys(radios).length) delete d.radios;
+  updateDirty();
+  if (ev.type === "change") renderRadios();  // re-check (a new width changes the valid channels)
+}
+$("#radio-table tbody").addEventListener("input", onRadioEdit);
+$("#radio-table tbody").addEventListener("change", onRadioEdit);
+$("#radio-table tbody").addEventListener("click", (ev) => {
+  const b = ev.target.closest("[data-clear]");
+  if (!b) return;
+  const d = draft["access-points"][b.dataset.clear];
+  delete d.radios[b.dataset.band];
+  if (!Object.keys(d.radios).length) delete d.radios;
+  renderRadios();
+  updateDirty();
+});
+$("#show-6g").onchange = renderRadios;
+$("#ch-country").addEventListener("change", (ev) => {
+  const v = ev.target.value;
+  if (v) draft["wireless-country"] = v; else delete draft["wireless-country"];
+  renderRadios();
+  updateDirty();
+});
+
+let planResult = null;
+["#plan-2g", "#plan-5g", "#plan-6g"].forEach((id) => $(id).addEventListener("change", (ev) => {
+  $(`#${ev.target.dataset.custom}`).hidden = ev.target.value !== "custom";
+}));
+$("#plan-run").onclick = async () => {
+  const samples = Number($("#plan-samples").value);
+  const btn = $("#plan-run");
+  btn.disabled = true;
+  $("#plan-busy").textContent = `Measuring for about ${samples} s…`;
+  try {
+    const pick = (id) => {
+      const sel = $(id);
+      if (sel.value !== "custom") return sel.value;
+      const v = $(`#${sel.dataset.custom}`).value.trim();
+      if (!/^\d+(\s*,\s*\d+)*$/.test(v)) throw new Error(`enter the ${sel.previousSibling.textContent.trim()} channels as numbers with commas`);
+      return v;
+    };
+    planResult = await api("POST", "/api/channels/plan", {
+      samples, channels_2g: pick("#plan-2g"), channels_5g: pick("#plan-5g"), channels_6g: pick("#plan-6g"),
+      own_only: $("#plan-own").checked, keep_width: $("#plan-keepw").checked,
+      ignore_radar: $("#plan-radar").checked,
+    });
+    planResult.keep_width = $("#plan-keepw").checked;
+    renderPlan();
+  } catch (e) {
+    toast(`Planning failed: ${e.message}`, true);
+  } finally {
+    btn.disabled = false;
+    $("#plan-busy").textContent = "";
+  }
+};
+
+function renderPlan() {
+  const box = $("#plan-result");
+  if (!planResult) { box.innerHTML = ""; return; }
+  const p = planResult;
+  let html = `<p class="muted small">${p.aps} AP(s) measured${p.missing.length ? `, offline and left out: ${esc(p.missing.join(", "))}` : ""}.</p>`;
+  for (const [band, label] of RADIO_BANDS) {
+    const b = p.bands[band];
+    if (!b) continue;
+    const gain = b.current_score ? Math.round((b.score / b.current_score - 1) * 100) : null;
+    html += `<div class="plan-band"><h3><span class="pill ${BAND_CLASS[label]}">${label}</span>
+      ${b.width ? ` width ${b.width} MHz` : ""}${gain != null ? ` · estimated capacity ${gain >= 0 ? "+" : ""}${gain}%` : ""}</h3>
+      <div class="table-wrap"><table class="edit hist"><thead><tr><th>AP</th><th>Channel now → plan</th><th>Width now → plan</th>
+        <th>Clients</th><th>Shares with</th><th>Notes</th></tr></thead><tbody>
+      ${b.rows.map((r) => {
+        const ch = r.plan == null ? "no usable channel" :
+          `${r.current ?? "?"} → <b${r.current !== r.plan ? ' class="changed"' : ""}>${r.plan}</b>`;
+        const w = `${r.current_width ?? "?"} → <b${r.current_width !== r.width ? ' class="changed"' : ""}>${r.width}</b> MHz`;
+        const share = r.shares_with.map((s) => `${esc(s.name)} (${Math.round(s.overlap * 100)}%)`).join(", ") || "–";
+        const notes = [r.weather ? "weather radar: 10 min wait at boot" : r.dfs ? "radar channel: 1 min wait at boot" : "",
+          r.max_txpower != null ? `max ${r.max_txpower} dBm here` : ""].filter(Boolean).join(" · ");
+        return `<tr><td>${esc(r.name)}</td><td>${ch}</td><td>${w}</td><td>${r.clients}</td><td>${share}</td>
+          <td class="muted small">${esc(notes)}</td></tr>`;
+      }).join("")}</tbody></table></div>
+      ${b.radar.length ? `<p class="small">⚠ Radar was detected on channels ${b.radar.join(", ")} (by ${esc(b.radar_by.join(", "))}); the plan avoids them.</p>` : ""}
+      ${b.trials.length > 1 ? `<p class="muted small">Widths tried (capacity): ${b.trials.map((t) =>
+        `${t.width} MHz ${t.score}${t.width === b.width ? " ✓" : ""}`).join(", ")}</p>` : ""}
+      <p class="muted small">${b.conflicts.length ? `Still sharing: ${b.conflicts.map((c) => `${esc(c.a)}–${esc(c.b)} (${c.weight})`).join(", ")}`
+        : "No neighbours share a channel."}</p>
+      <details><summary>Neighbour table (how much two APs hear the same devices; higher = closer)</summary>
+        <div class="table-wrap"><table class="matrix"><thead><tr><th></th>${b.names.map((n) => `<th>${esc(n)}</th>`).join("")}</tr></thead>
+        <tbody>${b.weights.map((row, i) => `<tr><th>${esc(b.names[i])}</th>${row.map((v) => `<td>${v == null ? "–" : v}</td>`).join("")}</tr>`).join("")}</tbody></table></div>
+      </details></div>`;
+  }
+  if (p.changes.length) html += `<details><summary>${p.changes.length} field(s) that would be filled in</summary>
+    <ul class="small">${p.changes.map((c) => `<li>${esc(c)}</li>`).join("")}</ul></details>`;
+  html += `<div class="toolbar" style="margin-top:10px">
+    <button id="plan-save" class="primary">Save plan</button>
+    <button id="plan-use">Only fill in the table</button>
+    <span class="muted small">Save plan writes it to network.json. Then Apply "Channels and transmit power" to push it to the APs.</span></div>`;
+  box.innerHTML = html;
+  $("#plan-use").onclick = () => {
+    usePlan();
+    toast("Plan put in the table below. Check it, then Save.");
+  };
+  $("#plan-save").onclick = async () => {
+    const otherEdits = !$("#savebar").hidden;
+    if (otherEdits && !confirm("You have other unsaved changes. Save them together with the plan?")) return;
+    usePlan();
+    try {
+      await save();
+      toast('Plan saved to network.json. Apply "Channels and transmit power" to push it to the APs.');
+    } catch (e) {
+      toast(`Not saved: ${e.message}`, true);
+    }
+  };
+}
+
+function usePlan() {
+  const sug = Object.fromEntries(planResult.suggested["access-points"].map((d) => [d.name, d.radios || {}]));
+  for (const d of draft["access-points"]) {
+    const s = sug[d.name];
+    if (!s) continue;
+    d.radios = d.radios || {};
+    for (const [band, cfg] of Object.entries(s)) {
+      const r = (d.radios[band] = d.radios[band] || {});
+      if (cfg.channel != null) r.channel = cfg.channel;
+      if (cfg.width != null && (!planResult.keep_width || r.width == null)) r.width = cfg.width;
+      // the planner fills in a missing power, or lowers it to what the new
+      // channel allows (AE 5 GHz 36-48: 17 dBm); it never raises it
+      if (cfg.txpower != null && (r.txpower == null || Number(r.txpower) > Number(cfg.txpower))) {
+        r.txpower = cfg.txpower;
+      }
+      // and in case the table holds something the planner didn't see
+      const caps = capsFor(d.name, band);
+      if (caps && r.txpower != null) {
+        const { max } = maxPower(caps, r);
+        if (max != null && Number(r.txpower) > max) r.txpower = String(max);
+      }
+    }
+  }
+  renderRadios();
+  updateDirty();
+}
+
+/* ---------------- usteer (roaming) ---------------- */
+
+const STEER_FIELDS = [
+  ["roam_scan_snr", "Look for a better AP below", "dBm: the client is asked to scan when its signal drops under this", "num"],
+  ["roam_trigger_snr", "Move to a better AP below", "dBm: under this the client is moved if another AP is better", "num"],
+  ["signal_diff_threshold", "Other AP must be better by", "dB: avoids clients bouncing between two APs", "num"],
+  ["roam_trigger_interval", "Roaming check interval", "ms", "num"],
+  ["band_steering_min_snr", "Move to 5 GHz when 2.4 GHz is above", "dBm: only clients this strong on 2.4 GHz are moved to 5 GHz", "num"],
+  ["band_steering_interval", "Band steering interval", "ms", "num"],
+  ["link_measurement_interval", "Link measurement interval", "ms", "num"],
+  ["network", "Network the APs talk on", "the VLAN usteer uses to find the other APs (it needs an address there: static or dhcp)", "vlan"],
+  ["syslog", "Log to syslog", "", "bool"],
+  ["local_mode", "Local mode", "on = don't talk to the other APs (no roaming between them)", "bool"],
+  ["ipv6", "Use IPv6", "", "bool"],
+];
+
+function steerShow(v, type) {
+  if (v == null || v === "") return "–";
+  if (Array.isArray(v)) return v.join(", ") || "–";
+  if (type === "bool") return String(v) === "1" ? "on" : "off";
+  if (type === "vlan") {
+    const id = String(v).replace(/^vlan/, ""), d = draft.vlans[id];
+    return d ? `VLAN ${id}${d.description ? ` · ${d.description}` : ""}` : String(v);
+  }
+  return String(v);
+}
+
+function renderSteer() {
+  const u = draft.usteer || {};
+  const defs = steerDefaults || {};
+  const known = new Set(STEER_FIELDS.map((f) => f[0]));
+  const extra = Object.keys(u).filter((k) => !known.has(k)).map((k) => [k, k, "", Array.isArray(u[k]) ? "list" : "text"]);
+  $("#steer-table tbody").innerHTML = [...STEER_FIELDS, ...extra].map(([k, label, help, type]) => {
+    const v = u[k];
+    let input;
+    if (type === "bool") input = `<input type="checkbox" data-s="${k}" data-type="bool" ${v === "1" ? "checked" : ""}>`;
+    else if (type === "vlan") {
+      // VLANs without an address (mode none) can't carry usteer's messages
+      const opts = vlanIds().map((id) => {
+        const d = draft.vlans[id], off = d.proto === "none";
+        return `<option value="vlan${id}"${v === `vlan${id}` ? " selected" : ""}${off ? " disabled" : ""}>VLAN ${id}${d.description ? ` · ${esc(d.description)}` : ""}${off ? " (no address)" : ""}</option>`;
+      });
+      if (v && !vlanIds().some((id) => v === `vlan${id}`)) opts.unshift(`<option value="${esc(v)}" selected>${esc(v)} (not a VLAN)</option>`);
+      input = `<select data-s="${k}">${opts.join("")}</select>`;
+    } else if (type === "list") input = `<input type="text" data-s="${k}" data-type="list" value="${esc((v || []).join(", "))}">`;
+    else input = `<input type="${type === "num" ? "number" : "text"}" data-s="${k}" value="${esc(v ?? "")}">`;
+    const differs = k in defs && JSON.stringify(defs[k]) !== JSON.stringify(v);
+    return `<tr><td class="steer-label">${esc(label)}${help ? `<small>${esc(help)}</small>` : ""}</td>
+      <td>${input}</td><td class="def${differs ? " differs" : ""}">${esc(steerShow(defs[k], type))}</td></tr>`;
+  }).join("");
+}
+
+function onSteerEdit(ev) {
+  const el = ev.target;
+  const k = el.dataset.s;
+  if (!k) return;
+  draft.usteer = draft.usteer || {};
+  if (el.dataset.type === "bool") draft.usteer[k] = el.checked ? "1" : "0";
+  else if (el.dataset.type === "list") draft.usteer[k] = el.value.split(",").map((x) => x.trim()).filter(Boolean);
+  else if (el.value === "") delete draft.usteer[k];
+  else draft.usteer[k] = el.value;
+  if (ev.type === "change") { renderSteer(); renderVlans(); }  // "differs" marks; VLAN "used by"
+  updateDirty();
+}
+$("#steer-table tbody").addEventListener("input", onSteerEdit);
+$("#steer-table tbody").addEventListener("change", onSteerEdit);
+
+$("#steer-reset").onclick = () => {
+  if (!steerDefaults) return toast("The defaults haven't loaded yet.", true);
+  if (!confirm("Replace the usteer values with the defaults?")) return;
+  draft.usteer = clone(steerDefaults);
+  renderSteer();
+  updateDirty();
+};
+
+let tuneResult = null;
+$("#tune-run").onclick = async () => {
+  const samples = Number($("#tune-samples").value);
+  const btn = $("#tune-run");
+  btn.disabled = true;
+  $("#tune-busy").textContent = `Sampling for about ${samples} s…`;
+  try {
+    tuneResult = await api("POST", "/api/usteer/tune", { samples });
+    renderTune();
+  } catch (e) {
+    toast(`Calculation failed: ${e.message}`, true);
+  } finally {
+    btn.disabled = false;
+    $("#tune-busy").textContent = "";
+  }
+};
+
+function renderTune() {
+  const box = $("#tune-result");
+  if (!tuneResult) { box.innerHTML = ""; return; }
+  const { suggested, report: r } = tuneResult;
+  const cur = draft.usteer || {};
+  const lines = [`${r.aps} AP(s) read, ${r.clients} connected client(s) seen`];
+  if (r.boundary != null) lines.push(`Cell boundary (where two APs hear a client equally): <b>${r.boundary} dBm</b> from ${r.boundary_clients} clients`);
+  if (r.band_diff != null) lines.push(`2.4 GHz is <b>${r.band_diff} dB</b> stronger than 5 GHz (${r.band_clients} clients)`);
+  if (r.connected_median != null) lines.push(`Connected clients: median ${r.connected_median} dBm, ${r.below_trigger_pct}% below the suggested roam trigger`);
+  for (const n of r.notes || []) lines.push(`<span class="muted">${esc(n)}</span>`);
+  const keys = Object.keys(suggested).filter((k) => JSON.stringify(suggested[k]) !== JSON.stringify(cur[k]));
+  const label = (k) => (STEER_FIELDS.find((f) => f[0] === k) || [k, k])[1];
+  box.innerHTML = `<ul class="tune-report">${lines.map((l) => `<li>${l}</li>`).join("")}</ul>` + (keys.length
+    ? `<div class="table-wrap"><table class="edit"><thead><tr><th>Setting</th><th>Now</th><th>Suggested</th></tr></thead><tbody>
+        ${keys.map((k) => `<tr><td>${esc(label(k))}</td><td>${esc(steerShow(cur[k]))}</td>
+          <td class="changed">${esc(steerShow(suggested[k]))}</td></tr>`).join("")}
+       </tbody></table></div>
+       <div class="toolbar" style="margin-top:10px">
+         <button id="tune-save" class="primary">Save suggested values</button>
+         <button id="tune-use">Only fill in the table</button>
+         <span class="muted small">Save writes them to network.json. Then Apply "usteer" to push them to the APs.</span></div>`
+    : `<p class="muted">The current values already match.</p>`);
+  const useSuggested = () => {
+    draft.usteer = { ...(draft.usteer || {}), ...suggested };
+    renderSteer();
+    renderTune();
+    updateDirty();
+  };
+  const use = $("#tune-use");
+  if (use) use.onclick = () => {
+    useSuggested();
+    toast("Suggested values put in the table below. Check them, then Save.");
+  };
+  const saveBtn = $("#tune-save");
+  if (saveBtn) saveBtn.onclick = async () => {
+    if (!$("#savebar").hidden && !confirm("You have other unsaved changes. Save them together with the suggested values?")) return;
+    useSuggested();
+    try {
+      await save();
+      toast('Saved to network.json. Apply "usteer" to push it to the APs.');
+    } catch (e) {
+      toast(`Not saved: ${e.message}`, true);
+    }
+  };
+}
+
+// network.json as it is on disk: an AP's "host" is only worked out from its control-plane address
+// (not saved), so it isn't shown (or editable) in the raw JSON
+const rawJson = (cfg) => JSON.stringify(cfg, (k, v) => (k === "host" && v !== null && typeof v !== "object" ? undefined : v), 4);
+
+function renderAll() {
+  renderRadios();
+  renderSteer();
+  renderTune();
+  renderWifiDefaults();
+  renderWifi();
+  renderVlans();
+  renderDevices();
+  renderApplyDevices();
+  if ($("#tab-advanced").classList.contains("active")) $("#raw").value = rawJson(draft);
+  updateDirty();
+}
+
+async function save(config = draft) {
+  if (config === draft) {
+    const probs = radioProblems();
+    if (probs.length) throw new Error(`fix the Channels tab first: ${probs.join("; ")}`);
+    const types = typeProblems();
+    if (types.length) throw new Error(`fix the AP types on the Devices tab: ${types.join("; ")}`);
+    const vp = vlanProblems();
+    if (vp.length) throw new Error(`fix the VLANs tab first: ${vp.join("; ")}`);
+    const hp = hostProblems();
+    if (hp.length) throw new Error(`fix the AP addresses on the Devices tab: ${hp.join("; ")}`);
+    const clash = wifiClashes().msgs;
+    if (clash.length) throw new Error(`fix the Wi-Fi tab first: ${clash.join("; ")}: give one of them another band`);
+  }
+  await api("PUT", "/api/config", config);
+  saved = clone(config);
+  draft = clone(config);
+  renderAll();
+  loadChanges();
+  refreshPending();
+}
+
+$("#save").onclick = async () => {
+  try { await save(); toast("Saved to network.json. Use Apply to push it to the APs."); }
+  catch (e) { toast(`Not saved: ${e.message}`, true); }
+};
+$("#discard").onclick = () => { draft = clone(saved); renderAll(); };
+$("#raw-save").onclick = async () => {
+  let parsed;
+  try { parsed = JSON.parse($("#raw").value); }
+  catch (e) { return toast(`Invalid JSON: ${e.message}`, true); }
+  // each AP's "host" (not in the raw JSON): its control-plane address, as the server works it out
+  for (const d of (parsed && parsed["access-points"]) || []) {
+    if (d && typeof d === "object") d.host = ((d.addresses || {})[String(parsed["control-vlan"] ?? "1")]) || "";
+  }
+  try { await save(parsed); toast("Saved to network.json."); }
+  catch (e) { toast(`Not saved: ${e.message}`, true); }
+};
+window.addEventListener("beforeunload", (ev) => { if (!$("#savebar").hidden) ev.preventDefault(); });
+
+/* ---------------- apply ---------------- */
+
+function renderApplyDevices() {
+  if (!draft) return;
+  const all = $("#all-devices").checked;
+  const checked = new Set([...document.querySelectorAll("#apply-devices input:checked")].map((i) => i.value));
+  $("#apply-devices").innerHTML = all ? "" : deviceNames().map((n) =>
+    `<label class="check"><input type="checkbox" value="${esc(n)}" ${checked.has(n) ? "checked" : ""}> ${esc(n)}</label>`).join("");
+}
+$("#all-devices").onchange = renderApplyDevices;
+
+function setJobStatus(status) {
+  const b = $("#job-status");
+  b.className = `badge ${status || ""}`;
+  b.textContent = status || "";
+  $("#run").disabled = status === "running";
+  $("#run-changed").disabled = status === "running";
+  jobRunning = status === "running";
+  updateQuickApply();
+  if (status && status !== "running") refreshPending();   // a job ended: what's left
+}
+
+/* ---- the navbar's "Apply changes" button: shown when something is waiting ---- */
+async function refreshPending() {
+  clearTimeout(pendingTimer);
+  if (!can("apply")) return;
+  try { const r = await api("GET", "/api/changes"); setPending(r.changes, r.auto_setup); } catch (e) { /* keep the last one */ }
+  pendingTimer = setTimeout(refreshPending, 15000);
+}
+function setPending(changes, auto) {
+  pending = changes || {};
+  autoPending = (auto || []).filter((a) => a.state !== "off");   // flashed APs the server sets up by itself
+  updateQuickApply();
+}
+function updateQuickApply() {
+  const b = $("#quick-apply");
+  if (!b) return;
+  const aps = Object.keys(pending).length;
+  const unsaved = !$("#savebar").hidden;
+  // flashed APs: the server applies everything to them by itself once they're back
+  const auto = new Set(autoPending.map((a) => a.name));
+  const byHand = Object.keys(pending).filter((n) => !auto.has(n));
+  const onlyAuto = !unsaved && aps > 0 && !byHand.length;
+  b.hidden = !can("apply") || (!aps && !unsaved);
+  b.disabled = jobRunning;
+  b.classList.toggle("primary", !onlyAuto);          // grey while the server will do it anyway
+  $("#quick-apply-n").textContent = jobRunning ? "…" : aps ? `${aps} AP${aps === 1 ? "" : "s"}` : "";
+  b.title = jobRunning ? "a job is running"
+    : onlyAuto ? "the server applies these by itself once the flashed APs are back (you can still apply now)"
+    : unsaved && !aps ? "save your edits and apply what they change"
+    : `${aps} AP${aps === 1 ? "" : "s"} with changes: ${Object.keys(pending).join(", ")}`;
+  // the note next to it: which flashed APs will be set up automatically, and how far they are
+  const note = $("#auto-note");
+  note.hidden = !can("apply") || !autoPending.length;
+  if (autoPending.length) {
+    const states = [...new Set(autoPending.map((a) => a.state))];
+    note.textContent = `⚙ auto setup: ${autoPending.map((a) => a.name).join(", ")}`;
+    note.title = autoPending.map((a) => `${a.name}: ${a.state} (${a.detail})`).join("\n") +
+      "\n\nAfter flashing, the server applies all the settings by itself once each AP is back.";
+    note.classList.toggle("busy", states.includes("applying"));
+    note.classList.toggle("bad", states.includes("gave up"));
+  }
+}
+$("#quick-apply").onclick = async () => {
+  const lines = Object.entries(pending).map(([ap, steps]) => `  ${ap}: ${Object.keys(steps).join(", ")}`);
+  const unsaved = !$("#savebar").hidden;
+  const msg = (lines.length ? `Apply the changes?\n\n${lines.join("\n")}` : "Apply the changes?") +
+    (unsaved ? "\n\nYour unsaved edits are saved first (and applied too)." : "") +
+    (autoPending.length ? `\n\n${autoPending.map((a) => a.name).join(", ")} ${autoPending.length === 1 ? "was" : "were"} flashed: ` +
+      "the server sets them up by itself once they're back, so you don't have to apply for them." : "") +
+    "\n\nOffline APs are skipped and stay pending. Some steps restart wifi or the network on those APs.";
+  if (!confirm(msg)) return;
+  try {
+    if (unsaved) await save();
+    const job = await api("POST", "/api/jobs", { changed: true });
+    showTab("apply");
+    $("#log").textContent = "";
+    followJob(job.id);
+  } catch (e) {
+    toast(e.message, true);
+    refreshPending();
+  }
+};
+
+// ---- what changed since the last apply (worked out on the server) ----
+let changesTimer = null;
+async function loadChanges() {
+  clearTimeout(changesTimer);
+  if (!can("apply") || !$("#tab-apply").classList.contains("active")) return;
+  try {
+    const { changes, auto_setup } = await api("GET", "/api/changes");
+    renderChanges(changes);
+    setPending(changes, auto_setup);
+    renderAutoSetup(auto_setup || []);
+  } catch (e) {
+    $("#changes").innerHTML = `<p class="error">could not check: ${esc(e.message)}</p>`;
+  }
+  changesTimer = setTimeout(loadChanges, 10000);
+}
+// flashed APs the server sets up by itself once they're back
+const AUTO_ICON = { waiting: "⏳", settling: "⏳", queued: "🕒", applying: "⚙", retry: "↻", "gave up": "⚠", off: "–" };
+function renderAutoSetup(list) {
+  const box = $("#auto-setup");
+  box.hidden = !list.length;
+  box.innerHTML = list.length ? `<h2>After flashing</h2>` + list.map((a) => `<div class="change-row">
+      <b>${esc(a.name)}</b> <span class="tag${a.state === "gave up" ? " bad" : ""}">${AUTO_ICON[a.state] || ""} ${esc(a.state)}</span>
+      <span class="muted small">${esc(a.detail)} · flashed ${esc(new Date(a.flashed * 1000).toLocaleTimeString())}</span>
+      ${a.job ? `<button class="link" data-autojob="${a.job}">log</button>` : ""}</div>`).join("") : "";
+}
+$("#auto-setup").addEventListener("click", (ev) => {
+  const b = ev.target.closest("[data-autojob]");
+  if (b) { $("#log").textContent = ""; followJob(Number(b.dataset.autojob)); }
+});
+
+function renderChanges(changes) {
+  const names = Object.keys(changes);
+  const unsaved = !$("#savebar").hidden
+    ? `<p class="muted small">⚠ You have unsaved edits: they're saved, and included, when you press Apply changes.</p>` : "";
+  if (!names.length) {
+    $("#changes").innerHTML = `<p class="ok-text">✓ Everything is applied.</p>${unsaved}`;
+    return;
+  }
+  $("#changes").innerHTML = names.map((n) => `<div class="change-row"><b>${esc(n)}</b>
+    ${Object.entries(changes[n]).map(([step, why]) =>
+      `<span class="tag" title="${esc(why)}">${esc(step)}</span>`).join("")}
+    <span class="muted small">${esc([...new Set(Object.values(changes[n]))].join(" · "))}</span></div>`).join("") + unsaved;
+}
+$("#run-changed").onclick = async () => {
+  try {
+    if (!$("#savebar").hidden) await save();
+    const job = await api("POST", "/api/jobs", { changed: true, skip_unreachable: !$("#need-all").checked });
+    $("#log").textContent = "";
+    followJob(job.id);
+  } catch (e) {
+    toast(e.message, true);
+    loadChanges();
+  }
+};
+
+async function followJob(id, offset = 0) {
+  setJobStatus("running");
+  while (true) {
+    let job;
+    try { job = await api("GET", `/api/jobs/${id}?offset=${offset}`); }
+    catch (e) { await new Promise((r) => setTimeout(r, 2000)); continue; }
+    if (job.log) {
+      const log = $("#log");
+      log.textContent += job.log;
+      log.scrollTop = log.scrollHeight;
+    }
+    offset = job.offset;
+    if (job.status !== "running") {
+      setJobStatus(job.status);
+      loadStatus();
+      loadChanges();
+      return;
+    }
+    await new Promise((r) => setTimeout(r, 700));
+  }
+}
+
+$("#run").onclick = async () => {
+  const steps = [...document.querySelectorAll("#steps input:checked")].map((i) => i.value);
+  if (!steps.length) return toast("Pick at least one thing to apply.", true);
+  const devices = $("#all-devices").checked ? [] :
+    [...document.querySelectorAll("#apply-devices input:checked")].map((i) => i.value);
+  if (!$("#all-devices").checked && !devices.length) return toast("Pick at least one AP.", true);
+  try {
+    if (!$("#savebar").hidden) await save();
+    const job = await api("POST", "/api/jobs", { steps, devices, skip_unreachable: !$("#need-all").checked });
+    $("#log").textContent = "";
+    followJob(job.id);
+  } catch (e) {
+    toast(e.message, true);
+  }
+};
+
+/* ---------------- server settings (admin) ---------------- */
+
+// the Settings page, in groups (only how it's shown: settings.json keeps its own layout).
+// A field's 5th value names the setting it belongs to: it's shown under it, greyed
+// out while that one is off (a switch) or 0 (a number)
+const SETTINGS_GROUPS = [
+  ["Web interface", "where the page can be opened", [
+    ["listen.ipv4", "IPv4 addresses to listen on", "list", "one per line, ADDR:PORT (e.g. 0.0.0.0:8080)"],
+    ["listen.ipv6", "IPv6 addresses to listen on", "list", "one per line, [ADDR]:PORT (e.g. [::1]:8080)"],
+  ]],
+  ["Logins", "sessions and wrong passwords", [
+    ["sessions.idle_hours", "Log out when idle for", "num", "hours without using the page. 0 = never: you stay logged in until you log out"],
+    ["sessions.max_days", "Log out in any case after", "num", "days since logging in, even while you're using it. 0 = no limit: only being idle logs you out. Not used when idle logout is 0 (never)", "sessions.idle_hours"],
+    ["login.max_fails", "Wrong passwords before a lockout", "int", "per address"],
+    ["login.lock_seconds", "The lockout lasts", "int", "seconds", "login.max_fails"],
+    ["login.min_password", "Shortest password", "int", "characters"],
+  ]],
+  ["AP status", "reading the APs", [
+    ["status_interval_s", "Read the APs' status every", "num", "seconds"],
+    ["offline_retry_s", "Try an offline AP again after", "num", "seconds"],
+    ["radio_info_cache_s", "Reuse the radio info for", "num", "seconds (Channels tab)"],
+  ]],
+  ["History and roaming", "the client move history, what devices hear", [
+    ["history.keep_days", "Keep the client move history for", "int", "days"],
+    ["beacon_requests.enabled", "802.11k beacon requests", "bool", "ask devices without link measurement what they hear"],
+    ["beacon_requests.interval_s", "Ask every", "num", "seconds", "beacon_requests.enabled"],
+  ]],
+  ["Firmware builds", "building and keeping images", [
+    ["firmware.keep_days", "Delete built firmware images after", "num", "days (e.g. 1, or 0.5 for 12 hours)"],
+    ["firmware.downloads_url", "OpenWrt downloads server", "text", "versions and device lists (a mirror works)"],
+    ["firmware.build_url", "Image build server", "text", "the ASU server that builds the images (OpenWrt's, or your own)"],
+  ]],
+  ["After flashing", "setting a flashed (or adopted) AP up again", [
+    ["firmware.auto_apply", "Set up flashed APs by themselves", "bool", "once a flashed (or adopted) AP is back, apply all the settings to it as a job"],
+    ["firmware.setup_wait_s", "Once it has been up for", "num", "seconds (its first-boot setup finishing; 0 = as soon as it answers)", "firmware.auto_apply"],
+    ["firmware.setup_batch_s", "Wait for other APs almost ready", "num", "seconds at most, to set up APs back at about the same time in one job", "firmware.auto_apply"],
+    ["firmware.setup_retry_s", "Try a failed setup again after", "num", "seconds", "firmware.auto_apply"],
+    ["firmware.setup_tries", "Give up after", "int", "tries (then use Apply changes)", "firmware.auto_apply"],
+    ["firmware.new_key_hours", "Accept a flashed AP's new SSH key for", "num", "hours after the flash (once). Later, its new key is refused: Devices → Forget key"],
+  ]],
+  ["Discovery", "finding new APs by multicast", [
+    ["discovery.enabled", "Find new APs on the network", "bool", "APs flashed with firmware built here announce themselves by multicast (mDNS): Devices lists them to adopt, and adopted ones on DHCP are followed to a new address"],
+    ["discovery.query_interval_s", "Search every", "num", "seconds (they also announce themselves when they start)", "discovery.enabled"],
+    ["server_id", "This server's id", "readonly", "made once, can't be changed: images built here announce it, so APs of another HomeSDN are told apart"],
+  ]],
+  ["SSH", "logging in to the APs", [
+    ["ssh.use_system_keys", "Also use this PC's SSH keys", "bool", "after the server's key: the SSH agent and ~/.ssh (reaches APs that don't have the server key yet, which then get it)"],
+  ]],
+];
+const SETTINGS_FIELDS = SETTINGS_GROUPS.flatMap(([, , fields]) => fields);
+const getPath = (o, p) => p.split(".").reduce((x, k) => (x == null ? x : x[k]), o);
+function setPath(o, p, v) { const ks = p.split("."); const last = ks.pop(); ks.reduce((x, k) => (x[k] = x[k] || {}), o)[last] = v; }
+
+let srvSettings = null;
+async function loadSettings() {
+  if (!can("admin")) return;
+  try {
+    srvSettings = await api("GET", "/api/settings");
+    renderSettings();
+  } catch (e) { toast(e.message, true); }
+}
+function renderSettings() {
+  const s = srvSettings;
+  const row = ([path, label, type, help, parent]) => {
+    const v = getPath(s.settings, path), d = getPath(s.defaults, path);
+    const lim = s.limits[path];
+    // a restart-only setting: its status cell says "Restart required" once it differs from what runs
+    const restartKey = (s.restart_needed || []).find((r) => path === r || path.startsWith(r + "."));
+    let input;
+    if (type === "readonly") input = `<code class="set-readonly">${esc(v ?? "–")}</code>`;   // not sent back as a setting
+    else if (type === "bool") input = `<input type="checkbox" data-set="${path}" data-type="bool" ${v ? "checked" : ""}>`;
+    else if (type === "list") input = `<textarea data-set="${path}" data-type="list" rows="2" spellcheck="false">${esc((v || []).join("\n"))}</textarea>`;
+    else if (type === "text") input = `<input type="text" data-set="${path}" data-type="text" value="${esc(v ?? "")}" spellcheck="false" style="min-width:280px">`;
+    else input = `<input type="number" data-set="${path}" data-type="${type}" value="${esc(v)}" step="${type === "int" ? 1 : "any"}"
+      ${lim ? `min="${lim[0]}" max="${lim[1]}"` : ""}>`;
+    const show = (x) => (Array.isArray(x) ? x.join(", ") || "–" : typeof x === "boolean" ? (x ? "on" : "off") : x);
+    return `<tr${parent ? ` class="set-child" data-parent="${esc(parent)}"` : ""}><td>${esc(label)}<br><span class="muted small">${esc(help)}${lim ? ` · ${lim[0]}–${lim[1]}` : ""}</span></td>
+      <td>${input}</td><td class="muted small set-def" title="the default">${esc(show(d))}</td>
+      <td${restartKey ? ` data-restart="${esc(path)}"` : ""}></td></tr>`;
+  };
+  $("#set-table tbody").innerHTML = SETTINGS_GROUPS.map(([title, note, fields]) =>
+    `<tr class="set-group"><th colspan="4">${esc(title)} <span class="muted small">${esc(note)}</span></th></tr>` +
+    fields.map(row).join("")).join("");
+  syncSettingChildren();
+  $("#set-save").disabled = true;
+  syncRestartStatus();
+  $("#srv-fp").textContent = s.server_key.fingerprint || "– (created when the server starts)";
+  $("#srv-pub").value = s.server_key.public || "";
+  $("#srv-install").disabled = !s.server_key.public;
+  showImportPending(s.import_pending || []);
+}
+// the settings that belong to another one: greyed out while it's off / 0 (their values are kept and saved)
+function syncSettingChildren() {
+  document.querySelectorAll("#set-table tr.set-child").forEach((tr) => {
+    const p = $(`#set-table [data-set="${CSS.escape(tr.dataset.parent)}"]`);
+    const on = !p || (p.dataset.type === "bool" ? p.checked : Number(p.value) !== 0);
+    tr.classList.toggle("off", !on);
+  });
+}
+// the restart-only settings (listen addresses): "Restart required" while the value shown (typed or
+// saved) isn't the one the running server uses
+function syncRestartStatus() {
+  if (!srvSettings) return;
+  document.querySelectorAll("#set-table [data-restart]").forEach((td) => {
+    const path = td.dataset.restart;
+    const el = $(`#set-table [data-set="${CSS.escape(path)}"]`);
+    const shown = el.dataset.type === "bool" ? el.checked : el.dataset.type === "list" ? el.value.split(/\s+/).filter(Boolean)
+      : el.dataset.type === "text" ? el.value.trim() : Number(el.value);
+    const running = getPath(srvSettings.running || {}, path);      // running: {"listen": {...}}
+    const differs = JSON.stringify(shown) !== JSON.stringify(running);
+    td.innerHTML = differs ? `<span class="tag restart-pending" title="the server uses ${esc(JSON.stringify(running))} until it restarts${
+      $("#set-save").disabled ? "" : " (save first)"}">Restart required</span>` : "";
+  });
+}
+$("#set-table").addEventListener("input", () => { $("#set-save").disabled = false; syncSettingChildren(); syncRestartStatus(); });
+$("#set-table").addEventListener("change", () => { $("#set-save").disabled = false; syncSettingChildren(); syncRestartStatus(); });
+$("#set-save").onclick = async () => {
+  const out = JSON.parse(JSON.stringify(srvSettings.settings));
+  document.querySelectorAll("#set-table [data-set]").forEach((el) => {
+    const t = el.dataset.type;
+    const v = t === "bool" ? el.checked : t === "list" ? el.value.split(/\s+/).filter(Boolean)
+      : t === "text" ? el.value.trim() : Number(el.value);
+    setPath(out, el.dataset.set, v);
+  });
+  try {
+    const r = await api("PUT", "/api/settings", { settings: out });
+    loadSettings();
+    if (r.restart.length) offerRestart(`Saved. ${r.restart.join(", ")} only change${r.restart.length === 1 ? "s" : ""} after a restart.`);
+    else toast("Saved and in use.");
+  } catch (e) { toast(`Not saved: ${e.message}`, true); }
+};
+$("#set-reset").onclick = async () => {
+  if (!confirm("Reset all server settings to the defaults?\n\nThe default listen address is only 127.0.0.1:8080: " +
+               "after a restart, the GUI is no longer reachable from other devices.")) return;
+  try {
+    const r = await api("DELETE", "/api/settings");
+    loadSettings();
+    if (r.restart.length) offerRestart(`Reset. ${r.restart.join(", ")} only change${r.restart.length === 1 ? "s" : ""} after a restart.`);
+    else toast("Reset to the defaults.");
+  } catch (e) { toast(e.message, true); }
+};
+$("#srv-install").onclick = async () => {
+  const log = $("#srv-log"), badge = $("#srv-status");
+  log.hidden = false; log.textContent = "";
+  try {
+    const job = await api("POST", "/api/ssh/install-server-key");
+    badge.className = "badge running"; badge.textContent = "running";
+    let offset = 0;
+    while (true) {
+      const j = await api("GET", `/api/jobs/${job.id}?offset=${offset}`);
+      log.textContent += j.log; offset = j.offset;
+      if (j.status !== "running") { badge.className = `badge ${j.status}`; badge.textContent = j.status; break; }
+      await new Promise((r) => setTimeout(r, 800));
+    }
+  } catch (e) { toast(e.message, true); badge.textContent = ""; }
+};
+
+/* ---------------- firmware ---------------- */
+
+// OpenWrt's device list, as suggestions for the AP type (loaded once)
+let profilesLoaded = false;
+async function loadProfiles() {
+  if (profilesLoaded || !(can("firmware") || can("access-points"))) return;
+  profilesLoaded = true;
+  try {
+    const r = await api("GET", "/api/firmware/profiles");
+    $("#profile-list").innerHTML = r.profiles.map((p) => `<option value="${esc(p.id)}">${esc(p.title)}</option>`).join("");
+    knownProfiles = new Set(r.profiles.map((p) => p.id));
+    profileTitles = new Map(r.profiles.map((p) => [p.id, p.title]));
+    updateTypeChecks();
+    fwOtherCheck();
+  } catch (e) { profilesLoaded = false; }
+}
+
+let fw = null;
+async function loadFirmware() {
+  if (!can("firmware")) return;
+  try {
+    fw = await api("GET", `/api/firmware?${new URLSearchParams({ groups: fwGroups().join(",") })}`);
+    $("#fw-error").textContent = fw.error ? `OpenWrt servers: ${fw.error}` : "";
+    renderFirmware();
+    renderKeys(fw.ssh_keys, fw.server_key);
+    if (fw.current_job && fwFollowing !== fw.current_job) followFwJob(fw.current_job);
+    if (!pkgDirty) loadPackageEditor();
+  } catch (e) { $("#fw-error").textContent = e.message; }
+}
+
+function fwVersion() { return $("#fw-version").value || (fw && fw.stable) || ""; }
+function fwGroups() { return [...document.querySelectorAll("#fw-groups input:checked:not(:disabled)")].map((i) => i.value); }
+
+function renderFirmware() {
+  if (!fw) return;
+  // version list (keep the choice); without the OpenWrt servers, the versions of built images
+  const versions = fw.versions.length ? fw.versions : [...new Set(fw.images.map((i) => i.version))];
+  const keep = $("#fw-version").value || fw.stable || versions[0] || "";
+  $("#fw-version").innerHTML = versions.map((v) =>
+    `<option value="${esc(v)}" ${v === keep ? "selected" : ""}>${esc(v)}${v === fw.stable ? " (stable)" : ""}</option>`).join("");
+  {
+    const ticked = new Set(fwGroups());
+    $("#fw-groups").innerHTML = Object.entries(fw.groups).map(([g, info]) =>
+      `<label class="perm" title="${esc(`${info.description ? info.description + ": " : ""}${info.packages.join(" ")}`)}"><input type="checkbox" value="${esc(g)}"
+        ${info.required ? 'checked disabled title="required: always included"' : ticked.has(g) ? "checked" : ""}> ${esc(g)}${info.required ? " *" : ""}</label>`).join("");
+  }
+  renderFwTable();
+  renderDownloads();
+}
+
+// which APs are online / reflashing: the table is redrawn when that changes
+// (the status can arrive after the tab, e.g. when the page opens on /firmware)
+let fwStatusSeen = "";
+const fwStatusKey = () => (((lastStatus && lastStatus.devices) || []).map((s) => `${s.host}:${s.online ? 1 : 0}${s.reflashing ? "r" : ""}:${s.release || ""}:${s.setup_id || ""}:${s.build_id || ""}`).join(","));
+function fwStatusChanged() {
+  if (!fw || !$("#tab-firmware").classList.contains("active")) return;
+  if (fwStatusKey() !== fwStatusSeen) renderFwTable();
+}
+
+function renderFwTable() {
+  fwStatusSeen = fwStatusKey();
+  const ver = fwVersion();
+  const running = new Map(((lastStatus && lastStatus.devices) || []).map((s) => [s.host, s]));
+  $("#fw-table tbody").innerHTML = fw.access_points.map((a) => {
+    const img = fw.images.find((i) => i.profile === a.type && i.version === ver && i.file && i.matches);
+    const other = !img && fw.images.find((i) => i.profile === a.type && i.version === ver && i.file);
+    const st = running.get(a.host);
+    const type = !a.type ? `<span class="bad-text">not set</span> <span class="muted small">(Devices tab → Detect)</span>`
+      : `${esc(a.type)}${a.type_ok === false ? ' <span class="bad-text" title="not a device of the stable OpenWrt">⚠ unknown</span>' : ""}`;
+    const imgTxt = img ? `<span class="ok-text">✓</span> <code>${esc(img.id.slice(0, 12))}</code> ${new Date(img.built * 1000).toLocaleString()}
+        <span class="muted small">${esc((img.groups || []).join(", "))}</span>`
+      : other ? `<span class="warn-text" title="${esc(other.mismatch.join("\n"))}">⚠ outdated: ${esc(other.mismatch[0] || "other settings")}</span>
+        <br><span class="muted small">Flash builds a matching one first</span>`
+      : '<span class="muted">none yet</span>';
+    // what the AP itself says (its /etc/ap-setup marker: build id + setup), and its last flash from here
+    const f = a.flashed;
+    const when = f ? `flashed ${new Date(f.flashed * 1000).toLocaleString()}` : "";
+    const sub = (t) => (t ? `<br><span class="muted small">${t}</span>` : "");
+    const short = (id) => `<code>${esc(id.slice(0, 12))}</code>`;
+    let flashedTxt;
+    if (!st || !st.online) flashedTxt = f ? `<span class="muted">${esc(when)}</span>` : '<span class="muted">—</span>';
+    else if (!st.build_id && !st.setup_id) {
+      flashedTxt = `<span class="muted" title="no /etc/ap-setup on the AP: flashed before markers existed, or some other way">no marker</span>${sub(esc(when))}`;
+    } else if (!st.build_id) {   // a marker from before build ids: only the setup
+      flashedTxt = st.setup_id === fw.setup_id
+        ? `<span class="ok-text">✓ current setup</span>${sub("no build id (an older marker)")}`
+        : `<span class="warn-text">⚠ older setup</span>${sub("no build id (an older marker)")}`;
+    } else {
+      const from = fw.images.find((i) => i.id === st.build_id);
+      flashedTxt = img && st.build_id === img.id
+        ? `<span class="ok-text">✓ latest build</span> ${short(st.build_id)}${sub(esc(when))}`
+        : `<span class="warn-text" title="${esc(st.build_id)}">⚠ ${from ? "older build" : "build no longer here"}</span> ${short(st.build_id)}${
+            sub(from ? `built ${esc(new Date(from.built * 1000).toLocaleString())}` : esc(when))}`;
+    }
+    return `<tr><td><b>${esc(a.name)}</b><br><span class="muted small">${esc(a.host)}</span></td>
+      <td>${type}</td>
+      <td class="small">${st && st.online ? esc(st.release || "?")
+        : st && st.reflashing ? '<span class="warn-text">reflashing…</span>'
+        : st ? '<span class="muted">offline</span>' : '<span class="muted">checking…</span>'}</td>
+      <td class="small">${flashedTxt}</td>
+      <td class="small">${imgTxt}</td>
+      <td style="white-space:nowrap">
+        <button data-fw-build="${esc(a.type)}" ${a.type ? "" : "disabled"}>Build</button>
+        <button data-fw-flash="${esc(a.name)}" class="danger" ${a.type && st && st.online ? "" : "disabled"}
+          title="${!st ? "waiting for the AP's status" : !st.online ? "the AP is offline" : img ? "flash the image above" : "builds an image first"}; wipes the AP">Flash…</button></td></tr>`;
+  }).join("");
+}
+
+function fmtSize(n) { return n >= 1048576 ? `${(n / 1048576).toFixed(1)} MB` : `${Math.max(1, Math.round(n / 1024))} KB`; }
+function fmtLeft(s) {
+  if (s <= 0) return "soon";
+  const h = Math.floor(s / 3600), m = Math.floor((s % 3600) / 60);
+  return h >= 48 ? `in ${Math.round(h / 24)} days` : h ? `in ${h} h ${m} min` : `in ${m} min`;
+}
+function renderDownloads() {
+  const days = fw.keep_days;
+  $("#fw-keep").textContent = days >= 1 ? `${+days.toFixed(2)} day${days === 1 ? "" : "s"}` : `${+(days * 24).toFixed(1)} hours`;
+  const now = Date.now() / 1000;
+  const rows = fw.images.filter((i) => i.files && i.files.length);
+  $("#dl-table tbody").innerHTML = rows.length ? rows.map((i) => {
+    const link = (f) => `<a href="/api/firmware/download?${new URLSearchParams({ profile: i.profile, id: i.id, file: f.name })}"
+      download="${esc(f.name)}">${esc(f.name)}</a> <span class="muted small">${fmtSize(f.size)}${
+      f.type ? ` · ${esc(f.type)}${f.filesystem ? ` (${esc(f.filesystem)})` : ""}` : ""}${
+      f.flash ? " · <b>what Flash uploads</b>" : f.type === "factory" ? " · install from stock firmware" : ""}</span>`;
+    return `<tr><td><b>${esc(i.profile)}</b>${i.matches ? ' <span class="ok-text" title="matches the current packages, SSH keys and setup">✓</span>'
+      : ` <br><span class="warn-text small">⚠ outdated: ${esc(i.mismatch.join("; ") || "other settings")}</span>`}</td>
+      <td>${esc(i.version)}<br><span class="muted small" title="${esc(`build ${i.id}${i.setup_id ? `\nsetup ${i.setup_id}` : ""}\n(APs flashed with it have this in /etc/ap-setup)`)}"><code>${esc(i.id.slice(0, 12))}</code></span></td>
+      <td class="small">${new Date(i.built * 1000).toLocaleString()}</td>
+      <td class="small">${fmtLeft(i.built + days * 86400 - now)}</td>
+      <td class="small">${esc((i.groups || []).join(", "))}</td>
+      <td class="small">${i.files.map(link).join("<br>")}</td></tr>`;
+  }).join("") : '<tr><td colspan="6" class="muted">No images built yet.</td></tr>';
+}
+$("#fw-version").addEventListener("change", renderFirmware);
+// another choice of groups: which images match changes
+$("#fw-groups").addEventListener("change", () => loadFirmware());
+$("#fw-flash-all").onclick = () => {
+  const n = fw.access_points.filter((a) => a.type).length;
+  const typed = prompt(`Flash ALL ${n} APs with OpenWrt ${fwVersion()}, one after the other?\n\n` +
+    `This WIPES every AP: all wifi goes down while they reflash. Afterwards use Apply changes.\n\n` +
+    `Type "flash all" to go ahead:`);
+  if (typed === null) return;
+  if (typed.trim().toLowerCase() !== "flash all") return toast('Not flashed: you have to type "flash all".', true);
+  fwStart("/api/firmware/flash-all", { confirm: "flash all" });
+};
+
+async function fwStart(path, body) {
+  try {
+    const job = await api("POST", path, { version: fwVersion(), groups: fwGroups(), ...body });
+    $("#fw-log").textContent = "";
+    followFwJob(job.id);
+  } catch (e) { toast(e.message, true); }
+}
+// a device that isn't one of our APs: any OpenWrt device type
+let profileTitles = new Map();
+function fwOtherCheck() {
+  const t = $("#fw-other").value.trim(), title = profileTitles.get(t);
+  $("#fw-other-title").textContent = !t ? "" : title ? `✓ ${title}` : knownProfiles ? "✗ not a device of the stable OpenWrt" : "";
+  $("#fw-other-title").className = `small ${title ? "ok-text" : "bad-text"}`;
+  $("#fw-other-build").disabled = !t;
+}
+$("#fw-other").addEventListener("input", fwOtherCheck);
+$("#fw-other-form").addEventListener("submit", (ev) => {
+  ev.preventDefault();
+  const t = $("#fw-other").value.trim();
+  if (t) fwStart("/api/firmware/build", { profiles: [t] });
+});
+$("#fw-build-all").onclick = () => {
+  const types = [...new Set(fw.access_points.map((a) => a.type).filter(Boolean))];
+  if (!types.length) return toast("No AP has a type yet (Devices tab → Detect).", true);
+  fwStart("/api/firmware/build", { profiles: types });
+};
+$("#fw-table").addEventListener("click", (ev) => {
+  const b = ev.target.closest("[data-fw-build]");
+  if (b) return fwStart("/api/firmware/build", { profiles: [b.dataset.fwBuild] });
+  const f = ev.target.closest("[data-fw-flash]");
+  if (!f) return;
+  const name = f.dataset.fwFlash;
+  if (!confirm(`Flash ${name} with OpenWrt ${fwVersion()}?\n\nThis WIPES all its settings. It reboots, its wifi is off ` +
+               `for a few minutes, and it gets its address by DHCP again. Afterwards use Apply changes to set it up.`)) return;
+  fwStart("/api/firmware/flash", { name });
+});
+
+function fwProgress(job) {
+  const box = $("#fw-progress"), p = job.progress;
+  box.hidden = !p;
+  if (!p) return;
+  const pct = Math.round(p.value * 100);
+  box.className = `progress ${job.status}${p.busy && job.status === "running" ? " busy" : ""}`;
+  box.querySelector(".progress-fill").style.width = `${pct}%`;
+  box.querySelector(".progress-label").textContent = p.label;
+  box.querySelector(".progress-pct").textContent = `${pct} %`;
+}
+
+let fwFollowing = null;
+async function followFwJob(id, offset = 0) {
+  fwFollowing = id;
+  const badge = $("#fw-job-status");
+  badge.className = "badge running"; badge.textContent = "running";
+  $("#fw-build-all").disabled = true;
+  $("#fw-flash-all").disabled = true;
+  $("#fw-other-build").disabled = true;
+  while (true) {
+    let job;
+    try { job = await api("GET", `/api/jobs/${id}?offset=${offset}`); }
+    catch (e) { await new Promise((r) => setTimeout(r, 2000)); continue; }
+    if (job.log) { const log = $("#fw-log"); log.textContent += job.log; log.scrollTop = log.scrollHeight; }
+    fwProgress(job);
+    offset = job.offset;
+    if (job.status !== "running") {
+      badge.className = `badge ${job.status}`; badge.textContent = job.status;
+      $("#fw-build-all").disabled = false;
+      $("#fw-flash-all").disabled = false;
+      fwOtherCheck();
+      loadFirmware();
+      loadStatus();
+      return;
+    }
+    await new Promise((r) => setTimeout(r, 500));
+  }
+}
+
+// ---- package groups editor (saved to data/build-packages-AP.json) ----
+let pkgDraft = [];       // [{name, description, required, packages: "text"}]
+let pkgDirty = false;
+function loadPackageEditor() {
+  pkgDraft = Object.entries(fw.groups).map(([name, g]) =>
+    ({ name, description: g.description || "", required: !!g.required, packages: g.packages.join(" ") }));
+  pkgDirty = false;
+  renderPackageEditor();
+}
+function renderPackageEditor() {
+  $("#pkg-source").textContent = fw.groups_custom ? "edited (data/build-packages-AP.json)" : "the default list";
+  $("#pkg-reset").disabled = !fw.groups_custom;
+  $("#pkg-save").disabled = !pkgDirty;
+  $("#pkg-table tbody").innerHTML = pkgDraft.map((g, i) => `<tr>
+    <td><input type="text" data-pi="${i}" data-pk="name" value="${esc(g.name)}" pattern="[A-Za-z0-9_\-]{1,32}" spellcheck="false"></td>
+    <td><input type="text" data-pi="${i}" data-pk="description" value="${esc(g.description)}"></td>
+    <td style="text-align:center"><input type="checkbox" data-pi="${i}" data-pk="required" ${g.required ? "checked" : ""}></td>
+    <td><textarea data-pi="${i}" data-pk="packages" rows="2" spellcheck="false">${esc(g.packages)}</textarea></td>
+    <td><button class="icon" data-pdel="${i}" title="delete this group">✕</button></td></tr>`).join("");
+}
+function pkgChanged() { pkgDirty = true; $("#pkg-save").disabled = false; }
+$("#pkg-table").addEventListener("input", (ev) => {
+  const el = ev.target;
+  if (el.dataset.pi === undefined) return;
+  const g = pkgDraft[el.dataset.pi];
+  g[el.dataset.pk] = el.type === "checkbox" ? el.checked : el.value;
+  pkgChanged();
+});
+$("#pkg-table").addEventListener("click", (ev) => {
+  const b = ev.target.closest("[data-pdel]");
+  if (!b) return;
+  const g = pkgDraft[b.dataset.pdel];
+  if (!confirm(`Delete the package group ${g.name || "(no name)"}?`)) return;
+  pkgDraft.splice(b.dataset.pdel, 1);
+  renderPackageEditor();
+  pkgChanged();
+});
+$("#pkg-add").onclick = () => {
+  let n = 1;
+  while (pkgDraft.some((g) => g.name === `group${n}`)) n++;
+  pkgDraft.push({ name: `group${n}`, description: "", required: false, packages: "" });
+  renderPackageEditor();
+  pkgChanged();
+};
+$("#pkg-save").onclick = async () => {
+  const names = pkgDraft.map((g) => g.name.trim());
+  const dup = names.find((n, i) => names.indexOf(n) !== i);
+  if (dup) return toast(`Two groups are called ${dup}.`, true);
+  const groups = Object.fromEntries(pkgDraft.map((g) => [g.name.trim(),
+    { description: g.description.trim(), required: g.required, packages: g.packages.split(/\s+/).filter(Boolean) }]));
+  try {
+    await api("PUT", "/api/firmware/packages", { groups });
+    toast("Package groups saved (data/build-packages-AP.json). Builds use them from now on.");
+    pkgDirty = false;
+    loadFirmware();
+  } catch (e) { toast(`Not saved: ${e.message}`, true); }
+};
+$("#pkg-reset").onclick = async () => {
+  if (!confirm("Delete your edited package groups and use the default list again?")) return;
+  try {
+    await api("DELETE", "/api/firmware/packages");
+    toast("Back to the default package groups.");
+    pkgDirty = false;
+    loadFirmware();
+  } catch (e) { toast(e.message, true); }
+};
+
+// ---- SSH keys (adding / deleting: admin) ----
+function renderKeys(keys, server) {
+  const ok = keys.filter((k) => !k.error);   // your keys (the server's own is always in the images)
+  $("#fw-no-keys").hidden = ok.length > 0;
+  const admin = can("admin");
+  $("#key-add").hidden = !admin;
+  const serverRow = server ? `<tr class="server-key">
+    <td class="mac">data/ssh/id_ed25519.pub</td><td>${esc(server.type)}</td>
+    <td>${esc(server.comment)} <span class="tag" title="the server's own key: always in every image and on every AP">server, always included</span></td>
+    <td class="mac small">${esc(server.fingerprint || "")}</td><td></td></tr>` : "";
+  $("#key-table tbody").innerHTML = serverRow + (keys.length ? keys.map((k) => `<tr>
+    <td class="mac">${esc(k.file)}</td>
+    ${k.error ? `<td colspan="3" class="bad-text">${esc(k.error)}</td>`
+      : `<td>${esc(k.type)}</td><td>${esc(k.comment) || '<span class="muted">–</span>'}</td><td class="mac small">${esc(k.fingerprint)}</td>`}
+    <td>${admin ? `<button class="icon" data-delkey="${esc(k.file)}" title="delete this key">✕</button>` : ""}</td></tr>`).join("")
+    : `<tr><td colspan="5" class="muted">none of your own keys yet</td></tr>`);
+}
+$("#key-table").addEventListener("click", async (ev) => {
+  const b = ev.target.closest("[data-delkey]");
+  if (!b) return;
+  const others = (fw.ssh_keys || []).filter((k) => !k.error && k.file !== b.dataset.delkey).length;
+  if (!confirm(`Delete the key ${b.dataset.delkey}?` + (others ? "" : "\n\nIt's the last one: no images can be built until a key is added."))) return;
+  try {
+    await api("DELETE", `/api/ssh-keys/${encodeURIComponent(b.dataset.delkey)}`);
+    toast(`${b.dataset.delkey} deleted.`);
+  } catch (e) { toast(e.message, true); }
+  loadFirmware();
+});
+$("#key-add").addEventListener("submit", async (ev) => {
+  ev.preventDefault();
+  try {
+    const r = await api("POST", "/api/ssh-keys", { name: $("#key-name").value.trim(), key: $("#key-text").value });
+    toast(`Key saved as ${r.file}. It goes into images built from now on.`);
+    ev.target.reset();
+  } catch (e) { toast(e.message, true); }
+  loadFirmware();
+});
+
+/* ---------------- history ---------------- */
+
+const KIND = { ap: "AP change", band: "band change", ssid: "network change" };
+const fmtTime = (ts) => {
+  const d = new Date(ts * 1000);
+  const today = new Date().toDateString() === d.toDateString();
+  return today ? d.toLocaleTimeString() : d.toLocaleString();
+};
+const where = (p) => (p ? `${esc(p.name)} <span class="pill ${BAND_CLASS[p.band] || "unknown"}">${esc(p.band)}</span>` : "–");
+
+// filters are remembered in this browser (best effort)
+const HIST_FILTERS = ["#hist-hours", "#hist-by", "#hist-mac"];
+try {
+  const saved = JSON.parse(localStorage.getItem("histFilters") || "{}");
+  for (const id of HIST_FILTERS) if (saved[id] != null) $(id).value = saved[id];
+} catch (e) { /* storage blocked: defaults */ }
+function saveHistFilters() {
+  try { localStorage.setItem("histFilters", JSON.stringify(Object.fromEntries(HIST_FILTERS.map((id) => [id, $(id).value])))); }
+  catch (e) { /* ignore */ }
+}
+
+function matchBy(m, by) {
+  if (by === "usteer") return m.type === "move" && m.trigger === "usteer";
+  if (by === "client") return m.type === "move" && m.trigger === "client";
+  if (by === "ignored") return m.type === "request";
+  return true;
+}
+
+// Live updates: the first load (or a filter change) gets the whole period;
+// after that only what happened since the last update is fetched and added.
+// how often live mode asks for new moves: the "every …" select (remembered)
+const liveMs = () => Number($("#hist-every").value) || 3000;
+const FULL_EVERY_MS = 5 * 60000;   // full reload now and then (old moves drop out of the period)
+const OVERLAP_S = 30;              // ask a bit back: some entries (usteer requests a client
+                                   // ignored) only appear ~15 s after their time
+let hist = null;                   // {sig, moves, keys, summary, clients, trackers, now, fullAt}
+let histTimer = null;
+let histSeq = 0;
+
+try {
+  $("#hist-live").checked = localStorage.getItem("histLive") !== "0";
+  const every = localStorage.getItem("histEvery");
+  if (every && [...$("#hist-every").options].some((o) => o.value === every)) $("#hist-every").value = every;
+} catch (e) { /* defaults */ }
+$("#hist-every").disabled = !$("#hist-live").checked;
+
+function histParams() {
+  return { hours: $("#hist-hours").value, mac: $("#hist-mac").value.trim(), by: $("#hist-by").value };
+}
+
+function addToCounts(m) {
+  const s = hist.summary;
+  if (m.type !== "move") { s.ignored++; return; }
+  s.moves++;
+  s[m.trigger === "usteer" ? "usteer" : "client"]++;
+  s[m.method === "ft" ? "ft" : "full"]++;
+  if (m.kind === "ap" || m.kind === "band") s[m.kind]++;
+  const c = hist.clients.get(m.mac) || { mac: m.mac, moves: 0, usteer: 0, ft: 0, last: 0 };
+  c.moves++;
+  c.usteer += m.trigger === "usteer" ? 1 : 0;
+  c.ft += m.method === "ft" ? 1 : 0;
+  c.last = Math.max(c.last, m.ts);
+  hist.clients.set(m.mac, c);
+}
+
+async function loadHistory(full = false) {
+  clearTimeout(histTimer);
+  if (!$("#tab-history").classList.contains("active")) return;
+  const params = histParams();
+  const sig = JSON.stringify(params);
+  const seq = ++histSeq;
+  try {
+    let added = new Set();
+    if (full || !hist || hist.sig !== sig || Date.now() - hist.fullAt > FULL_EVERY_MS) {
+      const data = await api("GET", `/api/history?${new URLSearchParams(params)}`);
+      if (seq !== histSeq) return;  // an answer for older filters
+      hist = { sig, moves: data.moves, keys: new Set(data.moves.map((m) => m.key)), summary: { ...data.summary },
+        clients: new Map(data.clients.map((c) => [c.mac, c])), trackers: data.trackers, now: data.now, fullAt: Date.now() };
+    } else {
+      const q = new URLSearchParams({ ...params, since: String(hist.now - OVERLAP_S) });
+      const data = await api("GET", `/api/history?${q}`);
+      if (seq !== histSeq) return;
+      for (const m of data.moves) {
+        if (hist.keys.has(m.key)) continue;
+        hist.keys.add(m.key);
+        added.add(m.key);
+        addToCounts(m);
+        hist.moves.push(m);
+      }
+      const cutoff = data.now - Number(params.hours) * 3600;
+      hist.moves = hist.moves.filter((m) => m.ts >= cutoff).sort((a, b) => b.ts - a.ts).slice(0, 1000);
+      hist.now = data.now;
+      hist.trackers = data.trackers;
+    }
+    renderHistory({ summary: hist.summary, trackers: hist.trackers, moves: hist.moves,
+      clients: [...hist.clients.values()].sort((a, b) => b.moves - a.moves) }, added);
+    $("#hist-updated").textContent = `updated ${new Date().toLocaleTimeString()}` +
+      (added.size ? ` · ${added.size} new` : "");
+  } catch (e) {
+    $("#hist-updated").textContent = `could not update: ${e.message}`;
+  } finally {
+    if (seq === histSeq && $("#hist-live").checked) histTimer = setTimeout(loadHistory, liveMs());
+  }
+}
+
+$("#hist-live").addEventListener("change", (ev) => {
+  try { localStorage.setItem("histLive", ev.target.checked ? "1" : "0"); } catch (e) { /* ignore */ }
+  $("#hist-every").disabled = !ev.target.checked;
+  if (ev.target.checked) loadHistory(); else clearTimeout(histTimer);
+});
+$("#hist-every").addEventListener("change", (ev) => {
+  try { localStorage.setItem("histEvery", ev.target.value); } catch (e) { /* ignore */ }
+  if ($("#hist-live").checked) loadHistory();  // check now, then at the new pace
+});
+$("#hist-reload").onclick = () => loadHistory(true);
+
+function renderHistory(h, fresh = new Set()) {
+  const s = h.summary;
+  const tile = (n, label) => `<div class="tile"><b>${n}</b><span>${label}</span></div>`;
+  $("#hist-summary").innerHTML = tile(s.moves, "moves") + tile(s.usteer, "started by usteer") +
+    tile(s.client, "by the client") + tile(s.ft, "with 802.11r") + tile(s.full, "full reconnect") +
+    tile(s.ap, "AP changes") + tile(s.band, "band changes") + tile(s.ignored, "usteer requests not followed");
+  const live = h.trackers.filter((t) => t.connected).length;
+  const down = h.trackers.filter((t) => !t.connected).map((t) => t.name);
+  $("#hist-trackers").textContent = `recording from ${live}/${h.trackers.length} APs` + (down.length ? ` (not: ${down.join(", ")})` : "");
+  // filter here too, so the table always matches the select
+  const by = $("#hist-by").value;
+  const mac = macKey($("#hist-mac").value);
+  const rows = h.moves.filter((m) => matchBy(m, by) && (!mac || macKey(m.mac).includes(mac)));
+  $("#hist-table tbody").innerHTML = rows.length ? rows.map((m) => {
+    const mac = `<button class="linkish mac" data-mac="${esc(m.mac)}" title="show only this client">${esc(m.mac)}</button>`;
+    const isNew = fresh.has(m.key) ? " new" : "";
+    if (m.type === "request") {
+      return `<tr class="req${isNew}"><td>${fmtTime(m.ts)}</td><td>${mac}</td><td>${where(m.from)}</td><td>→</td><td>${where(m.to)}</td>
+        <td>usteer request</td><td><span class="tag usteer">usteer</span></td><td><span class="tag bad">${esc(m.result)}</span></td></tr>`;
+    }
+    const by = m.trigger === "usteer"
+      ? `<span class="tag usteer">usteer</span>${m.followed === false ? ' <span class="muted small">(went elsewhere)</span>' : ""}`
+      : `<span class="tag">client</span>`;
+    const how = m.method === "ft" ? `<span class="tag ft">802.11r</span>`
+      : `<span class="tag">full reconnect</span>${m.gap ? ` <span class="muted small">${m.gap}s offline</span>` : ""}`;
+    return `<tr class="${isNew.trim()}"><td>${fmtTime(m.ts)}</td><td>${mac}</td><td>${where(m.from)}</td><td>→</td><td>${where(m.to)}</td>
+      <td>${esc(KIND[m.kind] || m.kind)}</td><td>${by}</td><td>${how}</td></tr>`;
+  }).join("") : `<tr><td colspan="8" class="muted">No moves in this period${h.trackers.length ? "" : " (recording not started yet)"}.</td></tr>`;
+  $("#hist-clients tbody").innerHTML = h.clients.length ? h.clients.map((c) => `<tr>
+    <td><button class="linkish mac" data-mac="${esc(c.mac)}">${esc(c.mac)}</button></td>
+    <td>${c.moves}</td><td>${c.usteer}</td><td>${c.ft}</td><td>${fmtTime(c.last)}</td></tr>`).join("")
+    : `<tr><td colspan="5" class="muted">–</td></tr>`;
+}
+
+["#hist-hours", "#hist-by"].forEach((id) => $(id).addEventListener("change", () => { saveHistFilters(); loadHistory(); }));
+let macTimer;
+$("#hist-mac").addEventListener("input", () => { saveHistFilters(); clearTimeout(macTimer); macTimer = setTimeout(loadHistory, 300); });
+$("#tab-history").addEventListener("click", (ev) => {
+  const b = ev.target.closest("[data-mac]");
+  if (!b) return;
+  $("#hist-mac").value = $("#hist-mac").value === b.dataset.mac ? "" : b.dataset.mac;
+  saveHistFilters();
+  loadHistory();
+});
+
+/* ---------------- Overview: tree view ----------------
+   A diagram, live from /api/status: the network block on top, linked to
+   each AP's block, each linked to its SSIDs, each linked to the devices on it. A device that moves
+   slides over to its new AP (its link follows); one that disconnects fades
+   out, after a grace period (during a full reconnect a device is briefly on
+   no AP: it should move, not vanish and come back). */
+
+let ovView = "cards";
+try { if (localStorage.getItem("ovView") === "tree") ovView = "tree"; } catch (e) { /* default */ }
+const TREE_GRACE_MS = 8000;          // gone this long before its block is removed
+const DEV_W = 88, DEV_H = 40, DEV_GAP = 8, AP_H = 46, ROOT_H = 38;
+// block size (the Size menu above the tree), remembered in this browser
+const TREE_SIZES = { small: 0.85, medium: 1, large: 1.25 };
+let treeSize = "medium";
+// "fit": the biggest size that shows the whole tree in the window (see renderTree)
+try { const v = localStorage.getItem("treeSize"); if (v in TREE_SIZES || v === "fit") treeSize = v; } catch (e) { /* default */ }
+const tree = { devs: new Map(), aps: new Map(), root: null, links: new Map(), last: null,
+  first: true, raf: null, rafUntil: 0, seq: 0 };
+const reduceMotion = () => window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+
+function setOvView(v) {
+  ovView = v;
+  try { localStorage.setItem("ovView", v); } catch (e) { /* ignore */ }
+  document.querySelectorAll("#ov-view button").forEach((b) => b.classList.toggle("active", b.dataset.view === v));
+  $("#tab-overview").classList.toggle("tree-mode", v === "tree");
+  $("#ov-tree-view").hidden = v !== "tree";
+  treeShow();
+}
+$("#ov-view").addEventListener("click", (ev) => {
+  const b = ev.target.closest("[data-view]");
+  if (b && b.dataset.view !== ovView) setOvView(b.dataset.view);
+});
+// the tree is drawn from the Overview's status updates, while it's on screen
+const treeVisible = () => ovView === "tree" && $("#tab-overview").classList.contains("active");
+function treeShow() {
+  // back on screen: draw what is now without animating what happened meanwhile
+  tree.quiet = true;
+  if (treeVisible() && lastStatus) renderTree(lastStatus);
+}
+// click a device: find it (the Overview's MAC search; click again to clear)
+$("#tree-stage").addEventListener("click", (ev) => {
+  const b = ev.target.closest(".t-dev[data-mac]");
+  if (!b) return;
+  // its details card (the MAC search's) shows below the diagram; click again to close it
+  const box = $("#ov-mac");
+  const open = macKey(box.value) !== macKey(b.dataset.mac);
+  box.value = open ? b.dataset.mac : "";
+  box.dispatchEvent(new Event("input"));
+  if (open) setTimeout(() => $("#ov-found .card.found")?.scrollIntoView({
+    behavior: reduceMotion() ? "auto" : "smooth", block: "nearest" }), 300);   // after the search (200 ms)
+});
+
+$("#tree-size").value = treeSize;
+$("#tree-size").addEventListener("change", (ev) => {
+  treeSize = ev.target.value;
+  try { localStorage.setItem("treeSize", treeSize); } catch (e) { /* ignore */ }
+  if (treeVisible() && tree.last) renderTree(tree.last);
+});
+
+const bandClass = (band) => ({ "2.4 GHz": "b24", "5 GHz": "b5", "6 GHz": "b6" })[band] || "";
+
+function treeBlock(cls) {
+  const el = document.createElement("div");
+  el.className = cls;
+  $("#tree-stage").appendChild(el);
+  return el;
+}
+function place(el, x, y, w, h) {
+  el.style.left = `${x}px`; el.style.top = `${y}px`;
+  if (w != null) el.style.width = `${w}px`;
+  if (h != null) el.style.height = `${h}px`;
+}
+
+// links: SVG curves from the bottom of a block to the top of another,
+// redrawn every frame while blocks move
+function link(key, from, to, cls, route = null) {
+  let l = tree.links.get(key);
+  if (!l) {
+    const path = document.createElementNS("http://www.w3.org/2000/svg", "path");
+    $("#tree-links").appendChild(path);
+    l = { path };
+    tree.links.set(key, l);
+  }
+  Object.assign(l, { from, to, route });
+  l.path.setAttribute("class", cls);
+  return l;
+}
+function dropLink(key) {
+  const l = tree.links.get(key);
+  if (l) { l.path.remove(); tree.links.delete(key); }
+}
+function drawLinks() {
+  const base = $("#tree-stage").getBoundingClientRect();
+  for (const l of tree.links.values()) {
+    const a = l.from.getBoundingClientRect(), b = l.to.getBoundingClientRect();
+    const x1 = a.left + a.width / 2 - base.left, y1 = a.bottom - base.top;
+    const x2 = b.left + b.width / 2 - base.left, y2 = b.top - base.top;
+    const my = (y1 + y2) / 2;
+    l.path.setAttribute("d", l.route ? l.route(x1, y1, x2, y2)
+      : `M${x1},${y1} C${x1},${my} ${x2},${my} ${x2},${y2}`);
+  }
+}
+function animateLinks(ms = 1400) {
+  tree.rafUntil = Math.max(tree.rafUntil, performance.now() + ms);
+  if (tree.raf) return;
+  const step = () => {
+    drawLinks();
+    tree.raf = performance.now() < tree.rafUntil ? requestAnimationFrame(step) : null;
+  };
+  tree.raf = requestAnimationFrame(step);
+}
+
+function renderTree(st) {
+  tree.last = st;
+  const stage = $("#tree-stage");
+  if (!$("#tree-links")) stage.innerHTML = '<svg id="tree-links" class="tree-links"></svg>';
+  const devs = st.devices || [];
+  const animate = !tree.first && !tree.quiet && !reduceMotion();
+  tree.quiet = false;
+  const now = Date.now();
+
+  // where each device is now (the strongest AP, if it shows up on two while moving)
+  const here = new Map();
+  for (const d of devs) {
+    if (!d.online) continue;
+    for (const r of d.radios) for (const c of r.clients) {
+      const prev = here.get(c.mac);
+      if (!prev || (c.signal ?? -999) > (prev.signal ?? -999))
+        here.set(c.mac, { ...c, host: d.host, ap: d.name, band: r.band, ssid: r.ssid || "?" });
+    }
+  }
+  // each AP's SSIDs (all it broadcasts, also without devices) and the devices on each:
+  // "host|ssid" -> [mac]; devices gone for less than the grace period stay (faded)
+  const groups = new Map();
+  const ssidsOf = new Map(devs.map((d) => [d.host, []]));
+  const addSsid = (host, ssid) => {
+    const list = ssidsOf.get(host);
+    if (list && !list.includes(ssid)) list.push(ssid);
+    if (!groups.has(`${host}|${ssid}`)) groups.set(`${host}|${ssid}`, []);
+  };
+  for (const d of devs) for (const r of d.radios || []) addSsid(d.host, r.ssid || "?");
+  for (const [mac, c] of here) { addSsid(c.host, c.ssid); groups.get(`${c.host}|${c.ssid}`).push(mac); }
+  for (const [mac, b] of tree.devs) {
+    if (here.has(mac)) continue;
+    b.goneSince = b.goneSince || now;
+    if (now - b.goneSince < TREE_GRACE_MS && ssidsOf.has(b.host)) {
+      addSsid(b.host, b.ssid);
+      groups.get(`${b.host}|${b.ssid}`).push(mac);
+    }
+  }
+  // keep each device's place: newcomers (and arrivals) at the end, sorting would shuffle them all
+  const order = (mac) => {
+    const b = tree.devs.get(mac), c = here.get(mac);
+    return b && (!c || (b.host === c.host && b.ssid === c.ssid)) ? b.order : Infinity;
+  };
+  for (const list of groups.values()) list.sort((a, b) => order(a) - order(b) || (a < b ? -1 : 1));
+
+  // layout for a block size k: each AP is a group (its SSIDs side by side, their
+  // devices in columns under them), the groups in rows, centred; wider than the
+  // screen: it scrolls sideways. Fit: the biggest k that shows it all at once.
+  const W = $("#tree-scroll").clientWidth || 800;
+  const layout = (k) => {
+    const DW = Math.round(DEV_W * k), DH = Math.round(DEV_H * k), GAP = Math.round(DEV_GAP * k);
+    const APW = Math.round(160 * k), APH = Math.round(AP_H * k), SW = Math.round(110 * k), SH = Math.round(36 * k);
+    const RH = Math.round(ROOT_H * k);
+    // layout: each AP is a group (its SSIDs side by side, their devices in columns under them),
+    // the groups in rows, centred; wider than the screen: it scrolls sideways
+    const shape = devs.map((d) => {
+      const ssids = ssidsOf.get(d.host);
+      const cols = ssids.map((ss) => {
+        const n = groups.get(`${d.host}|${ss}`).length;
+        const c = ssids.length === 1 ? (n > 8 ? 3 : n > 2 ? 2 : 1) : (n > 4 ? 2 : 1);
+        return { ssid: ss, c, n, w: Math.max(SW, c * DW + (c - 1) * GAP) };
+      });
+      const inner = cols.reduce((t, x) => t + x.w, 0) + Math.max(0, cols.length - 1) * GAP * 2;
+      return { d, cols, w: Math.max(APW, inner) };
+    });
+    const rows = [];
+    for (const g of shape) {
+      const row = rows[rows.length - 1];
+      if (row && row.w + GAP * 3 + g.w <= W - 16) { row.items.push(g); row.w += GAP * 3 + g.w; }
+      else rows.push({ items: [g], w: g.w });
+    }
+    const GUTTER = rows.length > 1 ? 28 : 0;   // the links to the APs of lower rows run down here
+    const widest = Math.max(W, ...rows.map((r) => r.w + 16 + GUTTER));
+    const pos = new Map();          // host -> {cx, top}; "host|ssid" -> {cx, top, x0, c}
+    let top = 16 + RH + Math.round(46 * k);
+    rows.forEach((row, ri) => {
+      let x = GUTTER + (widest - GUTTER - row.w) / 2;
+      const ssidTop = top + APH + Math.round(28 * k), devTop = ssidTop + SH + Math.round(24 * k);
+      let deepest = 0;
+      for (const g of row.items) {
+        pos.set(g.d.host, { cx: x + g.w / 2, top, row: ri });
+        const inner = g.cols.reduce((t, c) => t + c.w, 0) + Math.max(0, g.cols.length - 1) * GAP * 2;
+        let sx = x + (g.w - inner) / 2;
+        for (const c of g.cols) {
+          pos.set(`${g.d.host}|${c.ssid}`, { cx: sx + c.w / 2, top: ssidTop, devTop, c: c.c });
+          deepest = Math.max(deepest, Math.ceil(c.n / c.c));
+          sx += c.w + GAP * 2;
+        }
+        x += g.w + GAP * 3;
+      }
+      top = devTop + deepest * (DH + GAP) + Math.round(36 * k);
+    });
+    return { k, DW, DH, GAP, APW, APH, SW, SH, RH, widest, pos, height: Math.max(240, top) };
+  };
+  let L;
+  const fit = treeSize === "fit";
+  $("#tree-scroll").classList.toggle("fit", fit);
+  if (fit) {
+    // the room on screen: from the tree's top (on the page, not the scrolled view) to the
+    // window's bottom, less what the page keeps below it (its bottom padding: the footer's room)
+    const box = $("#tree-scroll");
+    const pageTop = box.getBoundingClientRect().top + window.scrollY;
+    const below = parseFloat(getComputedStyle($("main")).paddingBottom) || 0;
+    const borders = box.offsetHeight - box.clientHeight;
+    const avail = Math.max(240, window.innerHeight - pageTop - below - borders - 4);
+    for (let k = 1.3; k >= 0.3; k = Math.round((k - 0.05) * 100) / 100) {
+      L = layout(k);
+      if (L.height <= avail && L.widest <= W) break;
+    }
+  } else {
+    L = layout(TREE_SIZES[treeSize] || 1);
+  }
+  const { k, DW, DH, GAP, APW, APH, SW, SH, RH, widest, pos } = L;
+  stage.style.setProperty("--ts", k);
+  stage.style.width = `${widest}px`;
+  stage.style.height = `${L.height}px`;
+  const devPos = (key, i) => {
+    const p = pos.get(key), n = Math.min(p.c, groups.get(key).length);
+    const col = i % p.c, row = Math.floor(i / p.c);
+    const rowW = n * DW + (n - 1) * GAP;
+    return { x: p.cx - rowW / 2 + col * (DW + GAP), y: p.devTop + row * (DH + GAP) };
+  };
+
+  // the network block
+  if (!tree.root) tree.root = treeBlock("t-node t-root");
+  const total = here.size, online = devs.filter((d) => d.online).length;
+  tree.root.innerHTML = `<b>Network</b><span>${online}/${devs.length} APs · ${total} device${total === 1 ? "" : "s"}</span>`;
+  place(tree.root, widest / 2 - 90 * k, 16, 180 * k, RH);
+
+  // the APs
+  for (const [host, el] of tree.aps) {
+    if (!pos.has(host)) { el.remove(); tree.aps.delete(host); dropLink(`ap|${host}`); }
+  }
+  for (const d of devs) {
+    let el = tree.aps.get(d.host);
+    if (!el) { el = treeBlock("t-node t-ap"); tree.aps.set(d.host, el); }
+    const p = pos.get(d.host);
+    const n = [...groups].filter(([key]) => key.startsWith(`${d.host}|`)).flatMap(([, m]) => m).filter((m) => here.has(m)).length;
+    place(el, p.cx - APW / 2, p.top, APW, APH);
+    el.classList.toggle("off", !d.online);
+    el.title = `${d.name} (${d.host})`;
+    el.innerHTML = `<b>${esc(d.name)}</b><span>${d.online ? `${n} device${n === 1 ? "" : "s"}`
+      : d.reflashing ? "reflashing…" : "offline"}</span>`;
+    // first row: a curve straight down; lower rows: down the left gutter and along the gap
+    // above their row, so the link doesn't cross the devices of the rows above
+    const bus = (x1, y1, x2, y2) => {
+      const g = 12, y = y2 - Math.round(16 * k), r = 6;
+      return `M${x1},${y1} V${y1 + 12 - r} Q${x1},${y1 + 12} ${x1 - r},${y1 + 12} H${g + r} Q${g},${y1 + 12} ${g},${y1 + 12 + r} ` +
+        `V${y - r} Q${g},${y} ${g + r},${y} H${x2 - r} Q${x2},${y} ${x2},${y + r} V${y2}`;
+    };
+    link(`ap|${d.host}`, tree.root, el, `t-link${d.online ? "" : " off"}`, p.row ? bus : null);
+  }
+
+  // the SSIDs of each AP, with the bands each is on there
+  tree.ssids = tree.ssids || new Map();
+  for (const [key, el] of tree.ssids) {
+    if (!pos.has(key)) { el.remove(); tree.ssids.delete(key); dropLink(`ssid|${key}`); }
+  }
+  for (const [key, macs] of groups) {
+    const [host, ssid] = [key.slice(0, key.indexOf("|")), key.slice(key.indexOf("|") + 1)];
+    const d = devs.find((x) => x.host === host);
+    let el = tree.ssids.get(key);
+    if (!el) {
+      el = treeBlock("t-node t-ssid");
+      tree.ssids.set(key, el);
+      if (animate) el.animate([{ opacity: 0 }, { opacity: 1 }], { duration: 500 });
+    }
+    const p = pos.get(key);
+    place(el, p.cx - SW / 2, p.top, SW, SH);
+    const bands = [...new Set((d?.radios || []).filter((r) => (r.ssid || "?") === ssid).map((r) => r.band))]
+      .sort((a, b) => BANDS.indexOf(a) - BANDS.indexOf(b));
+    const n = macs.filter((m) => here.has(m)).length;
+    el.title = `${ssid} on ${d?.name || host}: ${bands.join(", ") || "not broadcast now"}`;
+    el.innerHTML = `<b>${esc(ssid)}</b><span>${bands.map((b) => `<i class="band-dot ${bandClass(b)}"></i>`).join("")} ${n}</span>`;
+    el.classList.toggle("off", !bands.length);
+    link(`ssid|${key}`, tree.aps.get(host), el, `t-link ssid${d?.online ? "" : " off"}`);
+  }
+
+  // the devices
+  const q = ovQuery;
+  for (const [key, macs] of groups) {
+    macs.forEach((mac, i) => {
+      const { x, y } = devPos(key, i);
+      const c = here.get(mac);
+      let b = tree.devs.get(mac);
+      if (!b) {
+        const el = treeBlock("t-node t-dev");
+        el.dataset.mac = mac;
+        b = { el, host: c.host, ssid: c.ssid, band: c.band, order: ++tree.seq };
+        tree.devs.set(mac, b);
+        place(el, x, y, DW, DH);
+        if (animate) {
+          el.animate([{ transform: "scale(.3)", opacity: 0 }, { transform: "scale(1.1)", opacity: 1, offset: 0.6 },
+            { transform: "scale(1)" }], { duration: 600, easing: "ease-out" });
+        }
+      } else if (c && (c.host !== b.host || c.ssid !== b.ssid)) {
+        if (animate) {
+          b.el.animate([{ boxShadow: "0 0 0 0 var(--accent)" }, { boxShadow: "0 0 0 6px transparent" }],
+            { duration: 900, iterations: 2 });
+        }
+        b.host = c.host; b.ssid = c.ssid;
+        b.order = ++tree.seq;               // at the end of its new SSID's devices
+        place(b.el, x, y, DW, DH);
+      } else {
+        place(b.el, x, y, DW, DH);
+      }
+      if (c) { b.band = c.band; b.goneSince = null; }
+      b.el.className = `t-node t-dev ${bandClass(b.band)}` + (c ? "" : " gone") +
+        (q ? (macKey(mac).includes(q) ? " hit" : " dim") : "");
+      // the same signal bars as the Overview: how the AP hears the device, and (with the
+      // device icon) what the device reports hearing, when it supports 802.11k
+      if (c) b.el.innerHTML = `<div class="t-dev-top"><b>${esc(mac.slice(-8))}</b>` +
+        `<span class="pill ${BAND_CLASS[c.band] || "unknown"}">${BAND_SHORT[c.band] || "?"}</span></div>` +
+        `<div class="t-dev-sig">${signal(c.signal, c)}${clientSignal(c)}</div>`;
+      b.el.title = c ? `${mac}\n${c.ap} · ${c.ssid} · ${c.band}${c.signal != null ? ` · ${c.signal} dBm` : ""}\nclick: its details`
+        : `${mac}\nnot connected right now…`;
+      link(`dev|${mac}`, tree.ssids.get(`${b.host}|${b.ssid}`), b.el, `t-link dev ${bandClass(b.band)}${c ? "" : " gone"}` +
+        (q && !macKey(mac).includes(q) ? " dim" : ""));
+    });
+  }
+  // gone for longer than the grace period: fades out
+  for (const [mac, b] of tree.devs) {
+    if (here.has(mac) || (b.goneSince && now - b.goneSince < TREE_GRACE_MS && pos.has(`${b.host}|${b.ssid}`))) continue;
+    tree.devs.delete(mac);
+    const l = tree.links.get(`dev|${mac}`);
+    tree.links.delete(`dev|${mac}`);
+    if (!animate) { b.el.remove(); l?.path.remove(); continue; }
+    l?.path.classList.add("leaving");
+    b.el.animate([{ transform: "translateY(0)", opacity: 1 }, { transform: "translateY(24px)", opacity: 0 }],
+      { duration: 900, easing: "ease-in" }).onfinish = () => { b.el.remove(); l?.path.remove(); };
+  }
+  tree.first = false;
+  drawLinks();
+  animateLinks(animate ? 1400 : 1000);     // also after a size change: the blocks glide to their new places
+}
+
+let treeResize;
+window.addEventListener("resize", () => {
+  clearTimeout(treeResize);
+  treeResize = setTimeout(() => { if (treeVisible() && tree.last) renderTree(tree.last); }, 200);
+});
+
+/* ---------------- hide the navbar ---------------- */
+// one button on the Overview toggles it; only the Overview hides it (every other
+// page shows the navbar, or there'd be no way back)
+function applyNav() {
+  const hide = navHidden && $("#tab-overview").classList.contains("active");
+  document.body.classList.toggle("nav-hidden", hide);
+  $("#nav-toggle").textContent = navHidden ? "Show navbar" : "Hide navbar";
+  $("#nav-toggle").title = navHidden ? "show the navigation bar again"
+    : "hide the navigation bar (e.g. for a screen on the wall)";
+}
+function setNavHidden(hide) {
+  navHidden = hide;
+  try { localStorage.setItem("navHidden", hide ? "1" : "0"); } catch (e) { /* ignore */ }
+  applyNav();
+  if (treeVisible() && tree.last) renderTree(tree.last);
+}
+$("#nav-toggle").onclick = () => setNavHidden(!navHidden);
+try { navHidden = localStorage.getItem("navHidden") === "1"; } catch (e) { /* default */ }
+applyNav();
+setOvView(ovView);
+
+/* ---------------- start ---------------- */
+
+// the page waits (a "Loading" message, the pages hidden) until the config and the
+// APs' first status are in, so it never shows half-filled fields
+function setLoading(text) {
+  $("main").classList.toggle("loading", !!text);
+  if (text) $("#loading-text").textContent = text;
+}
+
+async function init() {
+  setLoading("Loading your network…");
+  await showUser();
+  if (!me || !me.permissions.length) return setLoading(null);   // nothing to load: the "no permission" page shows
+  try {
+    saved = await api("GET", "/api/config");
+    draft = clone(saved);
+    if (can("roaming")) steerDefaults = await api("GET", "/api/usteer/defaults").catch(() => null);
+    renderAll();
+  } catch (e) {
+    toast(`Could not load config: ${e.message}`, true);
+  }
+  if (canStatus()) {
+    setLoading("Reading the APs' status…");
+    await loadStatus();
+  }
+  setLoading(null);
+  if (can("apply")) {
+    try {
+      const { steps, current_job } = await api("GET", "/api/steps");
+      $("#steps").innerHTML = steps.map((s) =>
+        `<label class="check"><input type="checkbox" value="${esc(s)}" checked> ${esc(STEP_LABELS[s] || s)}</label>`).join("");
+      if (current_job) followJob(current_job);
+    } catch (e) { /* no apply permission */ }
+  }
+  scheduleStatus();
+}
+init();
+
+/* ---------------- light / dark (theme.js keeps it in this browser) ---------------- */
+function showThemeButton() {
+  const dark = document.documentElement.dataset.theme !== "light";
+  $("#theme-toggle").textContent = dark ? "☀" : "☾";
+  $("#theme-toggle").title = dark ? "switch to light mode" : "switch to dark mode";
+}
+$("#theme-toggle").onclick = () => {
+  setTheme(document.documentElement.dataset.theme === "light" ? "dark" : "light");
+  showThemeButton();
+};
+showThemeButton();
+
+/* ---------------- footer: about ---------------- */
+async function loadAbout() {
+  let a;
+  try { a = await api("GET", "/api/about"); } catch (e) { return; }
+  const commit = a.commit
+    ? `<span title="${esc(`git commit ${a.commit}${a.branch ? ` on ${a.branch}` : ""}${a.date ? `, ${a.date}` : ""}${a.modified ? "\nwith local changes not committed" : ""}`)}">` +
+      `${a.branch ? `${esc(a.branch)} ` : ""}commit <code>${esc(a.commit)}</code>${a.modified ? ' <span class="warn-text">(modified)</span>' : ""}</span>`
+    : "";
+  const who = a.authors && a.authors.length ? ` (${a.authors.map(esc).join(", ")})` : "";
+  setProjectName(a.name);
+  const source = a.source_url
+    ? ` <span class="sep">·</span> <a href="${esc(a.source_url)}" target="_blank" rel="noopener">source code</a>` : "";
+  $("#about").innerHTML = `<b>${esc(a.name)}</b> <span>version ${esc(a.version)}</span>
+${commit ? ` <span class="sep">·</span> ${commit}` : ""}
+    <span class="sep">·</span> <span>Python ${esc(a.python)}</span>
+    <span class="sep">·</span> <span title="${esc(`the copyright holders${who}`)}">${esc(a.copyright)}</span>
+    <span class="sep">·</span> <a href="/license" target="_blank" rel="noopener" title="${esc(a.license_name)}">${esc(a.license)}</a>${source}`;
+  $("#about").hidden = false;
+}
+// the project's name (server/project.toml) in the tab title and the heading
+function setProjectName(name) {
+  if (!name) return;
+  document.querySelectorAll("h1").forEach((h) => (h.textContent = name));
+  document.title = name;
+}
+
+/* ---------------- Help: the documentation site (docs/, at /docs/) ---------------- */
+// the viewer in a frame; its page follows the Help page's address (/help#firmware,
+// /help#configuration/vlans) and the other way round
+function loadHelp() {
+  const frame = $("#help-frame");
+  const win = frame.src && frame.contentWindow;
+  if (win && win.location.pathname === "/docs/") {       // already open: just another page
+    if (win.location.hash !== location.hash) win.location.hash = location.hash;
+  } else {
+    frame.src = `/docs/?embed${location.hash}`;
+  }
+}
+$("#help-frame").addEventListener("load", () => {
+  const win = $("#help-frame").contentWindow;
+  const follow = () => {
+    if (tabFromPath() === "help" && win.location.hash !== location.hash) {
+      history.replaceState(null, "", `/help${win.location.hash}`);
+    }
+  };
+  win.addEventListener("hashchange", follow);
+  follow();
+});
+window.addEventListener("hashchange", () => { if (tabFromPath() === "help") loadHelp(); });
+
+/* ---------------- Settings: backup and restore (data/ as a .tar.gz) ---------------- */
+function showImportPending(files) {
+  $("#import-pending").hidden = !files.length;
+  $("#import-pending").textContent = files.length
+    ? `An import is waiting (${files.length} file${files.length === 1 ? "" : "s"}): restart the server to apply it.` : "";
+}
+$("#data-file").addEventListener("change", () => ($("#data-import").disabled = !$("#data-file").files.length));
+$("#data-import").onclick = async () => {
+  const file = $("#data-file").files[0];
+  if (!file) return;
+  if (!confirm(`Import ${file.name}?\n\nIts files replace the ones in data/ (your network, settings, users, keys, ` +
+               `history, built firmware: whatever it has), and the server restarts with them right away ` +
+               `(the page is unavailable for a few seconds).`)) return;
+  try {
+    const r = await fetch("/api/data/import", { method: "POST", headers: { "Content-Type": "application/gzip" }, body: file });
+    const out = await r.json().catch(() => ({}));
+    if (!r.ok) throw new Error(out.error || r.statusText);
+    $("#data-file").value = ""; $("#data-import").disabled = true;
+    if (out.restarting) return waitForRestart(`Imported ${out.files.length} file(s): the server is starting again with them…`);
+    showImportPending(out.files);
+    toast(`Imported ${out.files.length} file(s), but ${out.why}. They're applied when it restarts (Settings → Server).`, true);
+  } catch (e) { toast(`Not imported: ${e.message}`, true); }
+};
+
+/* ---------------- restarting the server ---------------- */
+// the server starts again (same program, same options); the page waits for it,
+// then loads again (logins are kept)
+async function restartServer() {
+  try {
+    await api("POST", "/api/server/restart");
+  } catch (e) { return toast(`Not restarted: ${e.message}`, true); }
+  waitForRestart("Restarting the server…");
+}
+// the "loading" screen until the server answers again, then the page loads again
+async function waitForRestart(message) {
+  setLoading(message);
+  window.scrollTo(0, 0);
+  await new Promise((r) => setTimeout(r, 1500));        // let the old one go
+  for (let i = 0; i < 120; i++) {                       // up to about 2 minutes
+    try {
+      const r = await fetch("/api/me", { cache: "no-store" });
+      if (r.ok) return location.reload();
+    } catch (e) { /* not back yet */ }
+    await new Promise((r) => setTimeout(r, 1000));
+  }
+  setLoading("The server hasn't come back: check its terminal (or the service's log), then reload this page.");
+}
+function offerRestart(message) {
+  if (confirm(`${message}\n\nRestart the server now?`)) restartServer();
+  else toast(`${message} Restart the server when it suits you (Settings → Server).`);
+}
+$("#srv-restart").onclick = () => {
+  if (confirm("Restart the server now?\n\nThe page is unavailable for a few seconds; a waiting import and settings " +
+              "that need a restart are applied. Nothing runs on the APs meanwhile.")) restartServer();
+};
+

@@ -1,0 +1,471 @@
+# Configuration reference
+
+Two files in `data/` hold your configuration. HomeSDN creates both on its first
+start; the web UI edits them.
+
+| File | What | Edited in the web UI |
+|---|---|---|
+| `data/network.json` | your network: APs, VLANs, firewall zones, wifi networks, radios, roaming | the Network pages, Network → Advanced (the whole file) |
+| `data/settings.json` | the server: where it listens, timings, logins, firmware, SSH | Settings → Server |
+
+Both are JSON. Edit them in the web UI when you can: it checks everything before
+saving. If you edit them by hand, see [Editing by hand](#editing-by-hand).
+
+---
+
+## data/network.json
+
+### The whole file
+
+What HomeSDN writes on its first start (no APs or wifi networks yet; VLAN 1, the
+control plane, by DHCP); you add the rest in the web UI:
+
+```json
+{
+    "wireless-country": "AE",
+    "access-points": [],
+    "control-vlan": "1",
+    "vlans": {
+        "1": {
+            "description": "main-vlan",
+            "wan-is-tagged": false,
+            "lan-untagged": true,
+            "firewall": "lan",
+            "proto": "dhcp"
+        }
+    },
+    "firewall-zones": {
+        "lan": {
+            "input": "ACCEPT",
+            "output": "ACCEPT",
+            "forward": "ACCEPT"
+        }
+    },
+    "wifi-networks": [],
+    "usteer": {
+        "network": "vlan1",
+        "syslog": "1",
+        "local_mode": "0",
+        "ipv6": "0",
+        "roam_scan_snr": "-65",
+        "roam_trigger_snr": "-70",
+        "roam_trigger_interval": "10000",
+        "signal_diff_threshold": "8",
+        "band_steering_interval": "15000",
+        "band_steering_min_snr": "-60",
+        "link_measurement_interval": "10000"
+    },
+    "wifi-defaults": {
+        "mode": "ap",
+        "ieee80211r": "1",
+        "ft-over-ds": "0",
+        "ft-psk-generate-local": "1",
+        "ieee80211k": "1",
+        "bss-transition": "1",
+        "time-advertisement": "2",
+        "time-zone": "<+04>-4"
+    }
+}
+```
+
+The sections below describe every field, with examples of the parts that start
+empty (`access-points`, `wifi-networks`, more VLANs and zones).
+
+| Key | Required | What |
+|---|---|---|
+| `wireless-country` | no | the country of every radio |
+| `control-vlan` | no (`"1"`) | the VLAN the APs are managed on |
+| `access-points` | yes | the APs |
+| `vlans` | yes | the VLANs |
+| `firewall-zones` | no | the APs' firewall zones |
+| `wifi-networks` | yes | the wifi networks |
+| `wifi-defaults` | no | the global wifi options |
+| `usteer` | yes | roaming and band steering |
+
+What each Apply step uses is described in [How it works](how-it-works.md#applying).
+
+### wireless-country
+
+The ISO 3166 country code (two capital letters: `"AE"`, `"DE"`, `"US"`), set on
+every radio of every AP. It decides which channels may be used and how much
+transmit power: get it right, it's the law where you are.
+
+### control-vlan
+
+The id of the **control-plane** VLAN (a key of `vlans`, as a string). It's where
+every AP has the address HomeSDN connects to, and where new APs come up after a
+flash. Rules:
+
+- it must exist in `vlans` (and can't be removed while it's the control plane),
+- its `proto` is `static` or `dhcp`, never `none`,
+- its firewall zone must accept input (or HomeSDN couldn't reach the APs),
+- every AP needs an address on it.
+
+Changing it moves the APs' management to another VLAN: every AP needs an
+address there first, and firmware is built for it from then on. See
+[How it works](how-it-works.md#the-control-plane).
+
+### access-points
+
+A list, one object per AP. The order is the order on the pages.
+
+```json
+"access-points": [
+    {
+        "name": "ap-hall",
+        "type": "tplink_archer-c6-v2",
+        "addresses": { "1": "192.168.0.6" },
+        "radios": {
+            "2_4G": { "channel": "6", "width": "20", "txpower": "17" },
+            "5G":   { "channel": "auto", "width": "80" }
+        }
+    }
+]
+```
+
+| Field | Required | What |
+|---|---|---|
+| `name` | yes | a letter or digit, then letters, digits, `-`, `_`; up to 63; unique. It becomes the AP's hostname |
+| `addresses` | yes | VLAN id → the AP's IPv4 address on that VLAN (see below) |
+| `proto` | no | VLAN id → `static` or `dhcp`: this AP's own mode on that VLAN, instead of the VLAN's `proto` (see below) |
+| `type` | no | its OpenWrt device id (profile), e.g. `tplink_archer-c6-v2`, for firmware builds; `""` when unknown. A new value must be in OpenWrt's device list (checked when OpenWrt's servers can be reached) |
+| `radios` | no | channel, width and power per radio (see below) |
+| `macaddr` | no | fixed BSSIDs (see below) |
+| `mac` | no | the AP's own MAC address (lower case), set when it's adopted: finds it again after a flash ([Discovery](firmware.md#discovery)) |
+
+**`addresses`**: `{ "1": "192.168.0.6", "3": "10.0.3.6" }`
+
+- The **control plane's address is required**: HomeSDN connects to it (it's the
+  AP's *host*). No two APs may have the same one.
+- Where the AP is **static** (its mode, see `proto`): an address inside the VLAN's
+  `network`, not its gateway, network or broadcast address. Only VLANs where the
+  AP needs an address of its own; without one, the AP only bridges that VLAN.
+- Where the AP is **dhcp** on the control plane: the address the router gives
+  it (reserve it there); only its form is checked.
+- Not allowed where the AP is dhcp on another VLAN, on `none` VLANs, or on VLANs
+  that don't exist.
+- No two APs may share an address on a VLAN.
+
+**`proto`**: `{ "1": "dhcp", "5": "static" }`. By default an AP uses the VLAN's
+`proto`; here it picks its own, `static` or `dhcp`, on a VLAN whose `proto` is
+static or dhcp (not on `none` VLANs). Static on a dhcp VLAN needs that VLAN's
+`network` and `gateway`. Only the VLANs where it differs are kept.
+
+**`radios`**: one entry per band, `2_4G`, `5G`, `6G`:
+
+| Field | What |
+|---|---|
+| `channel` | a channel number, or `"auto"` |
+| `width` | `"20"`, `"40"`, `"80"`, `"160"` or `"320"` (MHz). HomeSDN picks the best mode the radio has (HT, VHT, HE, EHT) for it, or the widest below it if it can't do that width |
+| `txpower` | dBm; `""` = the radio's maximum. The country and the channel limit it (the Channels page shows the limit) |
+
+A band or a field that isn't there is left as it is on the AP. A band the AP
+doesn't have is ignored.
+
+**`macaddr`**: wifi network name → a fixed BSSID (MAC address) for it on this AP:
+`{ "iot": "02:00:00:00:00:2f" }`. Only for radios whose automatic addresses
+collide (e.g. the Archer C50's 2.4 GHz radio). The network must exist; the
+address must be `aa:bb:cc:dd:ee:ff` and not a multicast one (the first byte even).
+Remove it to go back to the automatic address.
+
+The AP's `host` (the address HomeSDN connects to) isn't stored: it's always its
+control-plane address.
+
+### vlans
+
+VLAN id (`"1"` to `"4094"`, as strings) → its settings.
+
+```json
+"vlans": {
+    "1": {
+        "description": "main-vlan",
+        "proto": "static",
+        "network": "192.168.0.0/24",
+        "gateway": "192.168.0.1",
+        "firewall": "lan",
+        "lan-untagged": true,
+        "wan-is-tagged": false
+    },
+    "3": {
+        "description": "iot",
+        "proto": "none",
+        "firewall": "",
+        "lan-untagged": false,
+        "wan-is-tagged": true
+    }
+}
+```
+
+| Field | Required | What |
+|---|---|---|
+| `proto` | yes | the APs' mode on it, unless an AP picks its own (its `proto`). `static`: the APs can have addresses on it (`network`, `gateway`). `dhcp`: they get one from the router. `none`: every AP only bridges it, with no address |
+| `network` | static | the network with its prefix length: `192.168.0.0/24` (its first address, not a host's). Optional on dhcp: needed there only for APs set to static |
+| `gateway` | static | the router's address, inside `network` (optional on dhcp, like `network`) |
+| `description` | no | one line; shown in the lists of VLANs |
+| `firewall` | no | the name of a zone in `firewall-zones`, or `""` for none |
+| `lan-untagged` | yes | `true`: the AP's LAN ports carry this VLAN untagged (for devices plugged into the AP). At most one VLAN |
+| `wan-is-tagged` | yes | `false`: the uplink (WAN) port carries it untagged; `true`: tagged. At most one VLAN untagged on the uplink |
+
+How the ports carry each VLAN must match your switch or router: a VLAN your
+switch sends tagged must be `wan-is-tagged: true` here.
+
+On the APs, each VLAN becomes a bridge with an interface named `vlan<id>`
+(that's what wifi networks, usteer and the firewall zones refer to).
+
+### firewall-zones
+
+Zone name → its policies. **The APs get exactly these zones**: OpenWrt's own
+`lan` / `wan` zones, and forwardings and rules for zones that aren't here, are
+removed when the VLANs are applied.
+
+```json
+"firewall-zones": {
+    "lan":   { "input": "ACCEPT", "output": "ACCEPT", "forward": "ACCEPT" },
+    "guest": { "input": "REJECT", "output": "ACCEPT", "forward": "REJECT" }
+}
+```
+
+| Field | What |
+|---|---|
+| name | a letter, then letters, digits, `_`; up to 11 characters |
+| `input` | traffic to the AP itself: SSH, ping, usteer |
+| `output` | traffic from the AP |
+| `forward` | traffic routed between zones (wifi clients are bridged, not routed: this rarely matters on an AP) |
+
+Each policy is `ACCEPT`, `REJECT` or `DROP`. A VLAN joins a zone with its
+`firewall` field; the control plane's zone must have `input: ACCEPT`.
+
+### wifi-networks
+
+A list, one object per wifi network (per band: one SSID on 2.4 and 5 GHz is two
+entries with the same `ssid`).
+
+```json
+"wifi-networks": [
+    {
+        "name": "home",
+        "ssid": "MyWiFi",
+        "band": "2_4G",
+        "vlan": "1",
+        "encryption": "sae-mixed",
+        "key": "a long password",
+        "disabled": "0",
+        "isolate": "0",
+        "usteer": true,
+        "devices": [],
+        "use-defaults": true,
+        "crontab": ["0 1 * * * wifi down home", "0 7 * * * wifi up home"]
+    }
+]
+```
+
+(With `"use-defaults": true` the 802.11 options below are copied in from
+`wifi-defaults` when it's saved.)
+
+| Field | Required | What |
+|---|---|---|
+| `name` | yes | letters, digits, `_`; unique. Also the interface's name on the AP (e.g. `wifi down home` in a cron job) |
+| `ssid` | yes | the network's name, as devices see it |
+| `band` | yes | `2_4G`, `5G` or `6G` |
+| `vlan` | yes | the VLAN it's bridged to (an id from `vlans`) |
+| `encryption` | yes | `psk2` (WPA2), `sae-mixed` (WPA2/WPA3), `sae` (WPA3), `psk-mixed` (WPA/WPA2), `none` (open), or another OpenWrt value. 6 GHz: only `sae` or `owe` |
+| `key` | for PSK / SAE | the password |
+| `disabled` | no | `"1"`: configured but off; `"0"`: on |
+| `isolate` | no | `"1"`: clients can't reach each other through the AP |
+| `usteer` | no | `true`: usteer steers it (between bands and APs) |
+| `devices` | no | the AP names that get it; `[]` = every AP |
+| `crontab` | no | cron lines (`"0 1 * * * wifi down home"`) installed on every AP that has this network |
+| `use-defaults` | no | `true`: the options below come from `wifi-defaults` (they're copied in when it's saved) |
+| `mode` | no | `"ap"` |
+| `ieee80211r` | no | `"1"`: 802.11r fast roaming (fast transition) |
+| `ft-over-ds` | no | `"1"`: fast transition over the wired network; `"0"`: over the air |
+| `ft-psk-generate-local` | no | `"1"`: each AP works out the fast-transition keys itself (PSK networks) |
+| `ieee80211k` | no | `"1"`: 802.11k neighbour reports |
+| `bss-transition` | no | `"1"`: 802.11v BSS transition (lets usteer ask clients to move) |
+| `time-advertisement` | no | `"2"`: tell clients the time and time zone; `"0"`: don't |
+| `time-zone` | no | the time zone as a POSIX TZ string, e.g. `<+04>-4` |
+
+Two enabled networks with the **same SSID on the same band on the same AP** are
+refused: give one of them another band or other APs.
+
+### wifi-defaults
+
+The options every network with `"use-defaults": true` gets: `mode`, `ieee80211r`,
+`ft-over-ds`, `ft-psk-generate-local`, `ieee80211k`, `bss-transition`,
+`time-advertisement`, `time-zone` (as in [wifi-networks](#wifi-networks)).
+
+### usteer
+
+usteer's settings, the same on every AP. Values are strings, as in OpenWrt's
+usteer config. The defaults are built into HomeSDN (`server/network/usteer.py`):
+a new `network.json` starts with them, and the Roaming page shows them in its
+*Default* column (*Reset to defaults* puts them back), with `network` set to
+the control plane.
+
+| Field | What |
+|---|---|
+| `network` | `vlan<id>`: the VLAN usteer talks on to find the other APs. It must exist and give the APs an address (`static` or `dhcp`) |
+| `roam_scan_snr` | dBm: a client weaker than this is asked to scan for a better AP |
+| `roam_trigger_snr` | dBm: a client weaker than this is moved if another AP is better |
+| `signal_diff_threshold` | dB: how much better the other AP must be (avoids clients bouncing) |
+| `roam_trigger_interval` | ms between roaming checks |
+| `band_steering_min_snr` | dBm: 2.4 GHz clients stronger than this are moved to 5 GHz |
+| `band_steering_interval` | ms between band steering checks |
+| `link_measurement_interval` | ms between 802.11k link measurements |
+| `syslog` | `"1"`: log to the AP's syslog |
+| `local_mode` | `"1"`: don't talk to the other APs (no roaming between them) |
+| `ipv6` | `"1"`: talk over IPv6 |
+
+Other keys are passed to usteer as they are. The networks usteer steers are the
+wifi networks with `"usteer": true`; with none, usteer is stopped.
+
+### What saving checks
+
+The web UI and the server refuse a `network.json` that breaks any of these, and
+say which:
+
+- the required keys are there; every AP has a name and a control-plane address;
+- AP names, wifi names and hosts are unique; names have the allowed characters;
+- `wireless-country` is two capital letters; radio bands, channels, widths and
+  powers are valid; fixed BSSIDs are MAC addresses for existing networks;
+- VLAN ids are 1–4094; `proto` is static, dhcp or none; static VLANs (and dhcp
+  ones that have one) have a valid network (with its prefix) and a gateway inside
+  it; an AP's own `proto` is static or dhcp, on an existing VLAN that isn't none; at most one VLAN is LAN
+  untagged and at most one WAN untagged;
+- the control plane exists, isn't `none`, is in a zone that accepts input, and
+  every AP has an address on it; addresses are inside their VLAN, not its gateway,
+  not shared;
+- firewall zones have valid names and policies, and the VLANs' zones exist;
+- wifi networks use existing VLANs and APs; 6 GHz uses WPA3 or OWE; no same
+  SSID on the same band on the same AP;
+- usteer talks on an existing VLAN with an address;
+- a changed AP type is an OpenWrt device.
+
+---
+
+## data/settings.json
+
+The server settings. Missing options use their default; every option is written
+to the file when it's created, so you can see them all.
+
+```json
+{
+    "listen": {
+        "ipv4": [
+            "127.0.0.1:8080"
+        ],
+        "ipv6": [
+            "[::1]:8080"
+        ]
+    },
+    "status_interval_s": 1.0,
+    "offline_retry_s": 15,
+    "sessions": {
+        "idle_hours": 24,
+        "max_days": 7
+    },
+    "login": {
+        "max_fails": 5,
+        "lock_seconds": 60,
+        "min_password": 8
+    },
+    "history": {
+        "keep_days": 90
+    },
+    "beacon_requests": {
+        "enabled": true,
+        "interval_s": 45
+    },
+    "radio_info_cache_s": 600,
+    "firmware": {
+        "keep_days": 1,
+        "auto_apply": true,
+        "downloads_url": "https://downloads.openwrt.org",
+        "build_url": "https://sysupgrade.openwrt.org"
+    },
+    "ssh": {
+        "use_system_keys": false
+    }
+}
+```
+
+### listen
+
+| Option | Default | What |
+|---|---|---|
+| `listen.ipv4` | `["127.0.0.1:8080"]` | IPv4 addresses the web UI listens on, `ADDR:PORT` (`0.0.0.0:8080`: all) |
+| `listen.ipv6` | `["[::1]:8080"]` | IPv6 addresses, `[ADDR]:PORT` (`[::]:8080`: all). The default, `[::1]`, is this machine only, like `127.0.0.1`; it's left out (with a note) where the machine has no IPv6. `[]`: no IPv6 |
+
+Saved from Settings it needs at least one address; empty by hand means
+`127.0.0.1:8080`. Takes effect after a **restart**. The default is this
+machine only, because the web UI can show wifi passwords. Options of `./start`
+(`--ip4`, `--ip6`, `--host`, `--port`) win over these.
+
+### The APs' status
+
+| Option | Default | Allowed | What |
+|---|---|---|---|
+| `status_interval_s` | `1` | 0.2–3600 | seconds between reading every AP's status (`./start --interval` wins) |
+| `offline_retry_s` | `15` | 1–3600 | an AP that didn't answer is tried again after this, so it doesn't slow the others down |
+| `radio_info_cache_s` | `600` | 0–86400 | how long the Channels page reuses each AP's radio capabilities (*Re-read radios* reads them again) |
+| `beacon_requests.enabled` | `true` | | ask devices that don't report what they hear (802.11k link measurement) for beacon reports, so *also hears* is complete |
+| `beacon_requests.interval_s` | `45` | 10–86400 | how often |
+
+### Logins
+
+| Option | Default | Allowed | What |
+|---|---|---|---|
+| `sessions.idle_hours` | `24` | 0, or 0.1–8760 | *Log out when idle for*: a login ends after this many hours without using the page. **0**: never: a login lasts until you log out (or its password changes, or the user is removed), and `max_days` doesn't apply |
+| `sessions.max_days` | `7` | 0, or 0.1–3650 | *Log out in any case after*: a login ends this many days after logging in, even while it's in use. **0**: no limit: only being idle logs out. (Not used when `idle_hours` is 0.) |
+| `login.max_fails` | `5` | 1–1000 (whole) | wrong passwords from one address before it's locked out |
+| `login.lock_seconds` | `60` | 0–86400 (whole) | how long that lockout lasts |
+| `login.min_password` | `8` | 6–128 (whole) | the shortest password allowed (for new passwords) |
+
+### History
+
+| Option | Default | Allowed | What |
+|---|---|---|---|
+| `history.keep_days` | `90` | 1–3650 (whole) | client moves older than this are deleted |
+
+### Firmware
+
+| Option | Default | Allowed | What |
+|---|---|---|---|
+| `firmware.keep_days` | `1` | 0.04–3650 | built images are deleted after this (`0.5` = 12 hours) |
+| `firmware.auto_apply` | `true` | | set flashed APs up again by themselves once they're back ([Firmware](firmware.md#the-automatic-setup)) |
+| `firmware.setup_wait_s` | `60` | 0–3600 | ... once the AP has been up this long (its first-boot setup finishing); `0`: as soon as it answers |
+| `firmware.setup_batch_s` | `30` | 0–600 | ... waiting this long at most for other flashed APs that are almost ready, to set them up in one job |
+| `firmware.setup_retry_s` | `300` | 10–86400 | ... trying a failed setup again after this |
+| `firmware.setup_tries` | `3` | 1–100 (whole) | ... this many times at most (then use Apply changes) |
+| `firmware.new_key_hours` | `1` | 0.05–168 | after a flash, the AP's new SSH host key is accepted once within this many hours; later it's refused (Devices → **Forget key**) |
+| `firmware.downloads_url` | `https://downloads.openwrt.org` | an `http(s)://` address | where the OpenWrt versions and device lists come from; a mirror with the same layout works |
+| `firmware.build_url` | `https://sysupgrade.openwrt.org` | an `http(s)://` address | the build server (ASU) that builds the images; OpenWrt's, or your own |
+
+### SSH
+
+| Option | Default | What |
+|---|---|---|
+| `discovery.enabled` | `true` | find APs built here by multicast (mDNS) to adopt them, and follow adopted DHCP ones to a new address ([Discovery](firmware.md#discovery)) |
+| `discovery.query_interval_s` | `60` | how often to search (the APs also announce themselves when they start) |
+| `server_id` | made once | this server's id, a random UUID: images built here announce it, so APs of another HomeSDN are told apart ([Discovery](firmware.md#discovery)). Not a setting: read-only on the Settings page, kept by saving and by Reset to defaults. Removing it makes a new one, and APs flashed before then count as another HomeSDN's until they're reflashed |
+| `ssh.use_system_keys` | `false` | after the server's own key, also try this machine's SSH keys (the agent, `~/.ssh`). Useful once, to reach APs that don't have the server's key yet: they get it then |
+
+### When settings take effect
+
+Saved from Settings → Server, they take effect at once, except `listen` (marked
+*after a restart*: the server listens on its addresses from the start). Edited
+by hand, they're read when the server starts: restart it.
+
+---
+
+## Editing by hand
+
+- **network.json**: prefer Network → Advanced: it's the same file, checked
+  before it's saved, and the previous version is kept as `network.json.bak`. By
+  hand: stop HomeSDN or be quick (it reads the file whenever it needs it), keep
+  it valid JSON, and save it with the web UI once afterwards to check it.
+  Nothing reaches the APs until you apply.
+- **settings.json**: stop HomeSDN, edit, start it. An option with the wrong type
+  stops the start with a message saying which; an unknown option is ignored
+  (with a note).
+- Keep both private: `network.json` holds the wifi passwords.

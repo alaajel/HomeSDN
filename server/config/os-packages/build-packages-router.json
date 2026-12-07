@@ -1,0 +1,41 @@
+{
+    "groups": {
+        "base": {
+            "description": "D-Link DIR-853 A3 images (OpenWrt 24 only): remove wpad-basic-mbedtls, install the rest",
+            "required": true,
+            "packages": [
+                "-wpad-basic-mbedtls",
+                "https-dns-proxy",
+                "luci-app-https-dns-proxy",
+                "wpad-mbedtls",
+                "nano"
+            ]
+        },
+        "babeld": {
+            "description": "babeld (useless)",
+            "required": false,
+            "packages": [
+                "babeld",
+                "luci-app-babeld"
+            ]
+        },
+        "mesh": {
+            "description": "optional",
+            "required": false,
+            "packages": [
+                "kmod-batman-adv",
+                "batctl-full",
+                "luci-proto-batman-adv"
+            ]
+        },
+        "logging": {
+            "description": "logging, optional",
+            "required": false,
+            "packages": [
+                "prometheus-node-exporter-lua",
+                "prometheus-node-exporter-ucode",
+                "prometheus-node-exporter-ucode-dnsmasq"
+            ]
+        }
+    }
+}

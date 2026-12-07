@@ -1,0 +1,14 @@
+name = "HomeSDN"
+version = "0.1.0"
+
+# the license: its SPDX id and full name (the text is in LICENSE, served at /license)
+license = "AGPL-3.0-only"
+license_name = "GNU Affero General Public License v3.0 only"
+
+# the copyright: from this year to the current one, held by
+first_year = 2026
+copyright_holder = "the HomeSDN contributors"
+
+# where the source code is published (a "source code" link in the footer when
+# set; the AGPL asks to offer it to the users of a modified version)
+source_url = ""

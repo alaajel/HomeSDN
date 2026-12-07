@@ -1,0 +1,27 @@
+<!doctype html>
+<!-- SPDX-License-Identifier: AGPL-3.0-only -->
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>HomeSDN · Log in</title>
+<script src="/static/theme.js"></script>
+<link rel="stylesheet" href="/static/style.css">
+</head>
+<body class="login-page">
+<form id="login" class="panel login-box" autocomplete="on">
+  <h1>HomeSDN</h1>
+  <label class="field">Username
+    <input type="text" id="username" name="username" autocomplete="username" autocapitalize="none" required autofocus>
+  </label>
+  <label class="field">Password
+    <input type="password" id="password" name="password" autocomplete="current-password" required>
+  </label>
+  <p id="login-error" class="error" hidden></p>
+  <button type="submit" class="primary" id="login-btn">Log in</button>
+</form>
+<footer class="about about-short">HomeSDN · free software under the
+  <a href="/license" target="_blank" rel="noopener">AGPL-3.0-only</a></footer>
+<script src="/static/login.js"></script>
+</body>
+</html>

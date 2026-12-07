@@ -1,0 +1,728 @@
+# SPDX-License-Identifier: AGPL-3.0-only
+
+"""Everything the server can do, for any way in (the web interface in
+web-ui/web.py now; others, like a unix socket, later).
+
+One Server object holds the running parts (AP status, jobs, history,
+automatic setup, beacon requests, logins) and has a plain method per
+action. Each method checks the caller's permission (through auth), does the
+work, and returns data, or raises:
+    Forbidden    the user may not do this (.perms: what it needs)
+    NotFound     no such AP / job / image ...
+    Unavailable  an outside service didn't answer (OpenWrt's servers)
+    LoginFailed  a login / setup was refused (.reason: "locked" too many
+                 wrong passwords, "wrong" password / name, "closed" no setup now)
+    ValueError   a bad request (the message says why)
+    RuntimeError another job is running
+A way in only turns its requests into these calls and the answers back
+into its own form (JSON and HTTP codes for the web).
+
+user: who asks: a user name, "" when login is off (--no-login and no users),
+None when not logged in (only login / setup / me work then).
+"""
+import os
+import re
+import sys
+import threading
+import time
+from concurrent.futures import ThreadPoolExecutor
+
+import paramiko
+
+import auth as auth_module
+import backup
+import changes
+import firmware_api
+import known_hosts
+import paths
+import settings
+import ssh_identity
+import tracker as tracker_module
+import version
+from auth import load_users
+from channel_plan import plan_channels, radio_capabilities, result_to_json
+from jobs import STEPS
+from network_config import (check_ap_types, match_by, read_config, redact, required_permissions,
+                            unredact, write_config)
+from runner import select_devices
+from uci_util import run
+import usteer
+from usteer_tune import tune
+from vlans import fill_hosts
+
+COUNTRY_LINE = re.compile(r'^\s*\*?\s*([A-Z]{2}) "(.*)"\s*$', re.M)
+COUNTRY_SCRIPT = ("iwinfo $(ubus call network.wireless status | jsonfilter -e '@[*].interfaces[0].ifname' "
+                  "| head -1) countrylist 2>/dev/null")
+VERSION_RE = re.compile(r"[0-9]+(\.[0-9]+)*(-rc[0-9]+)?|SNAPSHOT")
+
+
+class Forbidden(Exception):
+    def __init__(self, perms, message=None):
+        self.perms = sorted(perms) if not isinstance(perms, str) else [perms]
+        many = len(self.perms) > 1
+        super().__init__(message or f"you need the {', '.join(self.perms)} permission{'s' if many else ''} for this")
+
+
+class NotFound(Exception):
+    pass
+
+
+class Unavailable(Exception):
+    pass
+
+
+class LoginFailed(Exception):
+    def __init__(self, reason, message):
+        self.reason = reason       # "locked", "wrong" or "closed"
+        super().__init__(message)
+
+
+def _who(user):
+    return user or "local user"
+
+
+def _reexec():
+    """Replace this process with a fresh run of the same command. Sockets and
+    files aren't passed on (Python's default), so the new run can listen on
+    the same addresses at once; the database commits are already on disk."""
+    sys.stdout.flush()
+    sys.stderr.flush()
+    os.execv(sys.executable, [sys.executable, *sys.argv])
+
+
+class Server:
+    def __init__(self, auth, monitor, jobs, tracker, auto_setup=None, beacon=None, discovery=None):
+        self.auth, self.monitor, self.jobs, self.tracker = auth, monitor, jobs, tracker
+        self.auto_setup, self.beacon, self.discovery = auto_setup, beacon, discovery
+        self._caps = {}                 # host -> (time, caps or None, error)
+        self._caps_lock = threading.Lock()
+        self._countries = []            # [[code, name]] from `iwinfo countrylist`
+
+    # ---------- permissions ----------
+
+    def can(self, user, perm):
+        return self.auth.can(user, perm)
+
+    def need(self, user, *perms):
+        """Raise Forbidden unless the user has one of the permissions."""
+        if not any(self.can(user, p) for p in perms):
+            raise Forbidden(perms, f"you need the {' or '.join(perms)} permission for this")
+
+    def _ap(self, name, what="AP"):
+        ap = next((a for a in read_config()["access-points"] if a["name"] == name), None)
+        if not ap:
+            raise ValueError(f"unknown {what} {name!r}" + (" (save it first)" if what == "device" else ""))
+        return ap
+
+    # ---------- logins ----------
+
+    def user_of(self, token):
+        """Who a session token belongs to: a user, "" when login is off
+        (--no-login and no users), None when not logged in."""
+        return self.auth.user_of(token)
+
+    def needs_setup(self):
+        """No users yet: only creating the first admin is possible."""
+        return self.auth.needs_setup()
+
+    def login_on(self):
+        """There are users (a login is needed)."""
+        return self.auth.enabled()
+
+    def session_seconds(self):
+        """How long a session can last at most (for a login cookie's
+        lifetime); with no limit (idle_hours 0): ten years."""
+        most = self.auth.max_seconds()
+        return int(most) if most is not None else 10 * 365 * 86400
+
+    def access_summary(self):
+        """How access stands, for the start message: {"users", "no_login"}."""
+        return {"users": len(load_users()), "no_login": self.auth.no_login}
+
+    def me(self, user):
+        perms = sorted(auth_module.PERMISSIONS) if user == "" else \
+            sorted(auth_module.permissions_of(user)) if user else []
+        return {"login": self.auth.enabled(), "setup": self.auth.needs_setup(),
+                "min_password": auth_module.min_password(), "user": user, "permissions": perms,
+                "all_permissions": auth_module.PERMISSIONS}
+
+    def login(self, address, username, password):
+        """A session token, or LoginFailed ("locked" / "wrong")."""
+        wait = self.auth.locked_for(address)
+        if wait:
+            raise LoginFailed("locked", f"too many wrong passwords, try again in {wait} s")
+        token = self.auth.login(address, username, password)
+        if not token:
+            time.sleep(1)  # slow down guessing
+            raise LoginFailed("wrong", "wrong username or password")
+        return token
+
+    def setup(self, address, username, password):
+        """First run: create the first user (an admin); returns its session token."""
+        if not self.auth.needs_setup():
+            raise LoginFailed("closed", "setup is closed: there are users already, log in instead")
+        try:
+            auth_module.first_admin(username, password)
+        except PermissionError as e:
+            raise LoginFailed("closed", str(e)) from None
+        print(f"setup done: {username} is the first admin (from {address})", flush=True)
+        return self.auth.start_session(username)
+
+    def setup_import(self, address, fileobj):
+        """First run (no users yet): restore a backup instead of creating the
+        first admin, then start again with it (its users log in). Like the
+        setup itself, refused once there's any user."""
+        if not self.auth.needs_setup():
+            raise LoginFailed("closed", "setup is closed: there are users already, log in instead")
+        files = backup.stage_import(fileobj)
+        print(f"setup: backup restored from {address} ({len(files)} file(s))", flush=True)
+        self._restart(f"the setup page ({address})")
+        return {"files": files, "restarting": True}
+
+    def logout(self, token):
+        self.auth.logout(token)
+
+    def change_password(self, user, token, current, new):
+        if not user:
+            raise ValueError("there is no login (no users yet)")
+        if not auth_module.check_password(str(current or ""), load_users().get(user, {}).get("hash", "")):
+            raise ValueError("the current password is wrong")
+        auth_module.set_password(user, new)
+        self.auth.refresh(token)          # stay logged in there
+
+    # ---------- about ----------
+
+    def about(self, user):
+        """Name, version, git commit, Python, copyright, license (any logged-in user)."""
+        if user is None:
+            raise Forbidden("login", "log in first")
+        return version.about()
+
+    def project(self):
+        """The name and license (anyone: the login page shows them)."""
+        p = version.project()
+        return {"name": p["name"], "license": p["license"], "license_name": p["license_name"]}
+
+    # ---------- the manual (docs/) ----------
+
+    DOC_TYPES = {".html": "text/html", ".js": "text/javascript", ".css": "text/css",
+                 ".json": "application/json", ".md": "text/markdown"}
+
+    def doc_file(self, rel):
+        """A file of the documentation site (docs/: index.html, docs.js,
+        docs.css, index.json, documentation/*.md) -> (bytes, content type).
+        Anyone may read it; nothing outside docs/, only those kinds of files."""
+        root = paths.DOCS_DIR.resolve()
+        path = (root / (rel or "index.html")).resolve()
+        if root not in path.parents or path.suffix not in self.DOC_TYPES or not path.is_file():
+            raise NotFound("no such page")
+        return path.read_bytes(), self.DOC_TYPES[path.suffix] + "; charset=utf-8"
+
+    def license_text(self):
+        """The full license text (anyone: the AGPL is offered to every user)."""
+        return version.license_text()
+
+    # ---------- users ----------
+
+    def users(self, user):
+        self.need(user, "admin")
+        return {"users": auth_module.list_users(), "permissions": auth_module.PERMISSIONS}
+
+    def add_user(self, user, name, password, permissions):
+        self.need(user, "admin")
+        auth_module.add_user(name, password, permissions or [])
+
+    def update_user(self, user, name, permissions=None, password=None):
+        self.need(user, "admin")
+        if permissions is not None:
+            auth_module.set_permissions(name, permissions)
+        if password:
+            auth_module.set_password(name, password)
+
+    def remove_user(self, user, name):
+        self.need(user, "admin")
+        if list(load_users()) == [name]:
+            raise ValueError("that's the only user: without users the login is off and anyone "
+                             "could set the server up again. Add another admin first")
+        auth_module.remove_user(name)
+
+    # ---------- network.json ----------
+
+    def config(self, user):
+        # every tab uses it, but a user without any permission sees nothing
+        if not any(self.can(user, n) for n in auth_module.PERMISSIONS):
+            raise Forbidden("any", "you have no permissions yet")
+        cfg = read_config()
+        return cfg if self.can(user, "wifi") else redact(cfg)
+
+    def save_config(self, user, new):
+        """Save a new network.json: hidden passwords put back, AP types
+        checked, then only what this user may change."""
+        if not isinstance(new, dict):
+            raise ValueError("the config must be a JSON object")
+        fill_hosts(new)
+        old = read_config()
+        if self.discovery:
+            self.discovery.keep_moves(new, old)     # an AP that moved (DHCP) since the page loaded
+            fill_hosts(new)
+        try:
+            unredact(new, old)
+            check_ap_types(new, old)
+            need = required_permissions(old, new)
+        except (TypeError, KeyError, AttributeError) as e:
+            raise ValueError(str(e)) from None
+        missing = {n for n in need if not self.can(user, n)}
+        if missing:
+            raise Forbidden(missing)
+        try:
+            write_config(new)
+        except (TypeError, KeyError, AttributeError) as e:
+            raise ValueError(str(e)) from None
+        changes.follow_names(old, new)     # renamed / removed APs: what was applied (and "flashed") follows
+        self.monitor.poke()
+
+    # ---------- status and history ----------
+
+    def status(self, user):
+        self.need(user, "overview", "access-points", "reboot")   # the Devices tab shows status too
+        return self.monitor.get()
+
+    def refresh_status(self, user):
+        self.need(user, "overview")
+        return self.monitor.refresh(force=True)
+
+    def history(self, user, hours=None, mac="", since=None, by=""):
+        """Client moves of the last hours (default 24, at most 90 days)."""
+        self.need(user, "history")
+        hours = max(1, min(24 * 90, float(hours or 24)))
+        mac = (mac or "").strip()
+        now = time.time()
+        # since=TIME: only what happened from then on (the page adds it to what it has)
+        since = max(float(since), now - hours * 3600) if since else None
+        moves = self.tracker.moves(hours, mac or None, since)
+        moves = [m for m in moves if match_by(m, by or "")]
+        names = {d["host"]: d["name"] for d in read_config()["access-points"]}
+        for m in moves:
+            for side in ("from", "to"):
+                if m.get(side):
+                    m[side]["name"] = names.get(m[side]["host"], m[side]["host"])
+        trackers = [{"host": h, "name": names.get(h, h), **st} for h, st in sorted(self.tracker.state.items())]
+        if since is not None:
+            return {"moves": moves, "now": now, "trackers": trackers, "incremental": True}
+        real = [m for m in moves if m["type"] == "move"]
+        clients = {}
+        for m in real:
+            c = clients.setdefault(m["mac"], {"mac": m["mac"], "moves": 0, "usteer": 0, "ft": 0, "last": m["ts"]})
+            c["moves"] += 1
+            c["usteer"] += m["trigger"] == "usteer"
+            c["ft"] += m["method"] == "ft"
+        summary = {
+            "moves": len(real),
+            "usteer": sum(m["trigger"] == "usteer" for m in real),
+            "client": sum(m["trigger"] == "client" for m in real),
+            "ft": sum(m["method"] == "ft" for m in real),
+            "full": sum(m["method"] == "full" for m in real),
+            "ap": sum(m["kind"] == "ap" for m in real),
+            "band": sum(m["kind"] == "band" for m in real),
+            "ignored": sum(m["type"] == "request" for m in moves),
+        }
+        return {"moves": moves[:1000], "total": len(moves), "summary": summary, "now": now,
+                "clients": sorted(clients.values(), key=lambda c: -c["moves"]), "trackers": trackers}
+
+    # ---------- the APs ----------
+
+    def radios(self, user, refresh=False):
+        """Each AP's radio capabilities (cached) and the country list."""
+        self.need(user, "channels")
+        return {"devices": self._radio_caps(refresh), "countries": self._country_list()}
+
+    def _offline(self):
+        """{host: why} of the APs the status monitor found offline (not tried
+        again here: each would wait for its connection to time out)."""
+        return {s["host"]: s.get("error") or "offline" for s in self.monitor.get().get("devices", [])
+                if not s.get("online")}
+
+    def _radio_caps(self, refresh=False):
+        """{device name: {"caps": {band: ...}} or {"error": ...}}, cached."""
+        devices = read_config()["access-points"]
+        now = time.time()
+        offline = self._offline()
+
+        def one(d):
+            with self._caps_lock:
+                cached = self._caps.get(d["host"])
+            if cached and not refresh and now - cached[0] < settings.get("radio_info_cache_s") and cached[1] is not None:
+                return d["name"], {"caps": cached[1], "age": round(now - cached[0])}
+            if d["host"] in offline:
+                why = f"offline: {offline[d['host']]}"
+                if cached and cached[1] is not None:         # last known
+                    return d["name"], {"caps": cached[1], "age": round(now - cached[0]), "error": why}
+                return d["name"], {"error": why}
+            try:
+                caps = radio_capabilities(d, self.monitor.manager.get_session(d["host"]))
+                with self._caps_lock:
+                    self._caps[d["host"]] = (time.time(), caps, None)
+                return d["name"], {"caps": caps, "age": 0}
+            except Exception as e:
+                if cached and cached[1] is not None:  # offline: last known
+                    return d["name"], {"caps": cached[1], "age": round(now - cached[0]), "error": str(e)}
+                return d["name"], {"error": str(e) or type(e).__name__}
+
+        with ThreadPoolExecutor(max_workers=max(1, len(devices))) as pool:
+            return dict(pool.map(one, devices))
+
+    def _country_list(self):
+        """Country codes the APs know (read once from the first AP that answers)."""
+        if not self._countries:
+            offline = self._offline()
+            for d in [d for d in read_config()["access-points"] if d["host"] not in offline]:
+                try:
+                    out = run(self.monitor.manager.get_session(d["host"]), COUNTRY_SCRIPT)
+                except Exception:
+                    continue
+                found = [[c, n] for c, n in COUNTRY_LINE.findall(out)]
+                if found:
+                    self._countries = found
+                    break
+        return self._countries
+
+    def _sessions(self, network):
+        """SSH sessions to the reachable APs (offline ones are left out)."""
+        sessions = {}
+        for d in network["access-points"]:
+            try:
+                sessions[d["host"]] = self.monitor.manager.get_session(d["host"])
+            except Exception:
+                pass
+        if not sessions:
+            raise ValueError("no AP reachable")
+        return sessions
+
+    def reboot(self, user, name):
+        self.need(user, "reboot")
+        device = self._ap(name, "device")
+        if self.jobs.current and self.jobs.current.status == "running":
+            raise ValueError("an Apply job is running, wait for it to finish")
+        ssh = self.monitor.manager.get_session(device["host"])
+        # in the background: the connection drops
+        run(ssh, "(sleep 1; reboot) >/dev/null 2>&1 &")
+        self.monitor.manager.close_session(device["host"])
+        print(f"rebooting {device['name']} ({device['host']}) for {_who(user)}")
+        self.monitor.poke()
+
+    def forget_host_key(self, user, name):
+        # accepting a new host key: admins only (it could be an impostor)
+        self.need(user, "admin")
+        ap = self._ap(name)
+        known_hosts.forget(ap["host"])
+        self.monitor.manager.close_session(ap["host"])
+        self.monitor._failed.pop(ap["host"], None)        # try it again right away
+        self.monitor.poke()
+        print(f"SSH host key of {ap['name']} ({ap['host']}) forgotten by {_who(user)}", flush=True)
+
+    def detect(self, user, name=None, host=None):
+        """The model / OpenWrt type of an AP (a saved one by name, or any by IP)."""
+        self.need(user, "firmware", "access-points")
+        ap = next((a for a in read_config()["access-points"] if a["name"] == name), None)
+        host = ap["host"] if ap else host
+        if not host:
+            raise ValueError("unknown AP (save it first, or give its IP)")
+        try:
+            return firmware_api.detect(self.monitor.manager.get_session(host))
+        except Exception as e:
+            raise ValueError(f"can't read the AP's model: {e}") from None
+
+    def usteer_defaults(self, user):
+        """usteer's default settings (in the code: network/usteer.py), on the control plane."""
+        self.need(user, "roaming")
+        return usteer.defaults(read_config())
+
+    def tune_usteer(self, user, samples=5):
+        self.need(user, "roaming")
+        samples = max(1, min(30, int(samples or 5)))
+        network = read_config()
+        sessions = self._sessions(network)
+        new, report = tune(network, sessions, samples, 1.0)
+        report["aps"] = len(sessions)
+        return {"current": network["usteer"], "suggested": new, "report": report}
+
+    def plan_channels(self, user, samples=10, channels_2g="1,6,11", channels_5g="all", channels_6g="all",
+                      keep_width=False, own_only=False, ignore_radar=False):
+        self.need(user, "channels")
+        samples = max(1, min(60, int(samples or 10)))
+        network = read_config()
+        sessions = self._sessions(network)
+        result = plan_channels(network, sessions, samples, 1.0,
+                               [int(c) for c in str(channels_2g or "1,6,11").split(",") if c.strip().isdigit()],
+                               keep_width=bool(keep_width), own_only=bool(own_only),
+                               channels_5g=channels_5g or "all", channels_6g=channels_6g or "all",
+                               ignore_radar=bool(ignore_radar))
+        out = result_to_json(result, network, bool(keep_width))
+        if not self.can(user, "wifi"):
+            out["suggested"] = redact(out["suggested"])
+        out["aps"] = len(sessions)
+        out["missing"] = [d["name"] for d in network["access-points"] if d["host"] not in sessions]
+        return out
+
+    # ---------- discovery: new APs found by multicast, adopting them ----------
+
+    def _discovery(self):
+        if not self.discovery:
+            raise Unavailable("discovery isn't running")
+        return self.discovery
+
+    def discovered(self, user):
+        """APs found on the network that aren't managed yet, and what discovery did."""
+        self.need(user, "access-points")
+        if not self.discovery:
+            return {"enabled": False, "listening": None, "pending": [], "events": [], "ignored": 0}
+        return self.discovery.state()
+
+    def discovery_scan(self, user):
+        self.need(user, "access-points")
+        self._discovery().scan()
+
+    def adopt(self, user, address, name=None):
+        """Manage a found AP: added to network.json, then set up by itself."""
+        self.need(user, "access-points")
+        try:
+            ap = self._discovery().adopt(str(address or ""), name, _who(user))
+        except KeyError:
+            raise NotFound(f"no AP found at {address} (search again)") from None
+        except (OSError, EOFError, paramiko.SSHException) as e:
+            raise ValueError(f"can't reach {address} to check it again: {e or type(e).__name__}") from None
+        return ap
+
+    def ignore_discovered(self, user, address=None, reset=False):
+        self.need(user, "access-points")
+        if reset:
+            return self._discovery().unignore_all()
+        try:
+            self._discovery().ignore(str(address or ""))
+        except KeyError:
+            raise NotFound(f"no AP found at {address}") from None
+
+    # ---------- applying ----------
+
+    def pending_changes(self, user):
+        self.need(user, "apply")
+        todo = changes.detect(read_config(), list(STEPS), self.monitor.get())
+        return {"changes": todo, "plan": changes.plan(todo, list(STEPS)),
+                "auto_setup": self.auto_setup.state() if self.auto_setup else []}
+
+    def steps(self, user):
+        self.need(user, "apply")
+        current = self.jobs.current
+        return {"steps": list(STEPS), "current_job": current.id if current else None}
+
+    def apply(self, user, changed=False, steps=None, devices=None, skip_unreachable=None):
+        """Start an apply job: what changed (changed=True), or these steps on
+        these devices. Offline APs are skipped (they stay pending) unless
+        skip_unreachable is False (None: the default, skip)."""
+        self.need(user, "apply")
+        skip = True if skip_unreachable is None else bool(skip_unreachable)
+        if changed:
+            todo = changes.detect(read_config(), list(STEPS), self.monitor.get())
+            if not todo:
+                raise ValueError("nothing changed since the last apply")
+            return self.jobs.start([], [], skip, groups=changes.plan(todo, list(STEPS))).to_dict()
+        devices = devices or []
+        select_devices(read_config(), devices)  # unknown names -> error
+        return self.jobs.start(steps or [], devices, skip).to_dict()
+
+    def job(self, user, job_id, offset=0):
+        self.need(user, "apply", "firmware")
+        job = self.jobs.get(int(job_id or 0))
+        if not job:
+            raise NotFound("no such job")
+        return job.to_dict(int(offset or 0))
+
+    # ---------- firmware ----------
+
+    def firmware(self, user, groups=()):
+        self.need(user, "firmware")
+        out = firmware_api.info(read_config()["access-points"], [g for g in groups if g])
+        job = self.jobs.current          # a running build/flash, so a reloaded page follows it again
+        out["current_job"] = job.id if job and job.status == "running" and getattr(job, "task", None) else None
+        return out
+
+    def firmware_file(self, user, profile, build_id, file_name):
+        """Path of a built image file to download."""
+        self.need(user, "firmware")
+        path = firmware_api.images.image_file(profile, build_id, file_name)
+        if not path:
+            raise NotFound("no such image (it may have been deleted)")
+        return path
+
+    def firmware_profiles(self, user, version=""):
+        self.need(user, "firmware", "access-points")
+        try:
+            version = version or firmware_api.openwrt_api.versions()[0]
+            return {"version": version, "profiles": firmware_api.profiles(version)}
+        except firmware_api.openwrt_api.OpenWrtError as e:
+            raise Unavailable(str(e)) from None
+
+    def _version(self, version):
+        if not version:
+            try:
+                version = firmware_api.openwrt_api.versions()[0]
+            except firmware_api.openwrt_api.OpenWrtError as e:
+                raise Unavailable(str(e)) from None
+        version = str(version)
+        if not VERSION_RE.fullmatch(version):
+            raise ValueError(f"not an OpenWrt version: {version!r}")
+        return version
+
+    def build(self, user, profiles, version=None, groups=()):
+        self.need(user, "firmware")
+        groups = [str(g) for g in groups or []]   # required groups are added anyway
+        version = self._version(version)
+        profiles = [t for t in dict.fromkeys(profiles or []) if t]
+        if not profiles:
+            raise ValueError("no device type to build")
+        return self.jobs.start_task(f"build {', '.join(profiles)}", profiles,
+                                    firmware_api.build_task(version, profiles, groups)).to_dict()
+
+    def flash(self, user, name, version=None, groups=(), build=False):
+        self.need(user, "firmware")
+        groups = [str(g) for g in groups or []]
+        version = self._version(version)
+        ap = self._ap(name)
+        print(f"flashing {ap['name']} ({ap['host']}) for {_who(user)}", flush=True)
+        return self.jobs.start_task(f"flash {ap['name']}", [ap["name"]],
+                                    firmware_api.flash_task(self.monitor.manager, ap, version, groups,
+                                                            bool(build))).to_dict()
+
+    def flash_all(self, user, confirm, version=None, groups=()):
+        self.need(user, "firmware")
+        groups = [str(g) for g in groups or []]
+        version = self._version(version)
+        if confirm != "flash all":
+            raise ValueError('type "flash all" to confirm')
+        aps = read_config()["access-points"]
+        print(f"flashing ALL APs for {_who(user)}", flush=True)
+        return self.jobs.start_task("flash all APs", [a["name"] for a in aps],
+                                    firmware_api.flash_all_task(self.monitor.manager, aps, version, groups)).to_dict()
+
+    def save_packages(self, user, groups):
+        self.need(user, "firmware")
+        groups = firmware_api.image_packages.save_custom(groups)
+        print(f"package groups edited by {_who(user)}", flush=True)
+        return groups
+
+    def reset_packages(self, user):
+        self.need(user, "firmware")
+        firmware_api.image_packages.reset_custom()
+        print(f"package groups reset to the default by {_who(user)}", flush=True)
+
+    # ---------- SSH keys ----------
+
+    def ssh_keys(self, user):
+        self.need(user, "firmware", "admin")
+        return {"keys": firmware_api.ssh_keys.list_keys(), "can_edit": self.can(user, "admin")}
+
+    def add_ssh_key(self, user, name, key):
+        # a key gives root on every AP flashed afterwards: admins only
+        self.need(user, "admin")
+        name = firmware_api.ssh_keys.add_key(name, key)
+        print(f"SSH key {name} added by {_who(user)}", flush=True)
+        return name
+
+    def delete_ssh_key(self, user, name):
+        self.need(user, "admin")
+        firmware_api.ssh_keys.delete_key(name)
+        print(f"SSH key {name} deleted by {_who(user)}", flush=True)
+
+    def install_server_key(self, user):
+        """A job: put the server's own SSH key on every AP."""
+        self.need(user, "admin")
+        aps = read_config()["access-points"]
+        manager = self.monitor.manager
+
+        def install():
+            ok = True
+            for a in aps:
+                try:
+                    added = ssh_identity.install_on(manager.get_session(a["host"]))
+                    print(f"{a['name']}: {'server key added' if added else 'server key already there'}")
+                except Exception as e:
+                    print(f"{a['name']}: Error: {e}")
+                    ok = False
+            return ok
+        print(f"installing the server SSH key on the APs for {_who(user)}", flush=True)
+        return self.jobs.start_task("install the server SSH key", [a["name"] for a in aps], install).to_dict()
+
+    # ---------- backup and restore (data/ as a .tar.gz) ----------
+
+    def export_data(self, user):
+        """(file name, path of a temporary .tar.gz) of all of data/: the
+        network, settings, users, SSH keys (the server's private one too),
+        history, built firmware. The caller sends the file and deletes it."""
+        self.need(user, "admin")
+        name, path = backup.export_data()
+        print(f"data exported by {_who(user)} ({path.stat().st_size // 1024} KiB)", flush=True)
+        return name, path
+
+    def import_data(self, user, fileobj):
+        """Take an export (a file object): its files replace data/'s when the
+        server starts again, which it then does by itself (after a running job,
+        the import waits for a restart instead)."""
+        self.need(user, "admin")
+        files = backup.stage_import(fileobj)
+        print(f"data import by {_who(user)}: {len(files)} file(s)", flush=True)
+        try:
+            self.restart(user)
+        except RuntimeError as e:        # a job is running: it waits for a restart
+            return {"files": files, "restarting": False, "why": str(e)}
+        return {"files": files, "restarting": True}
+
+    # ---------- restarting the server ----------
+
+    def restart(self, user):
+        """Start the server again, in a moment (after the answer is sent): the
+        process replaces itself with a fresh one, same program and options, so
+        ./start, systemd and Docker all carry on. Its start applies a waiting
+        import first. Not while a job runs (it would be cut off)."""
+        self.need(user, "admin")
+        return self._restart(_who(user))
+
+    def _restart(self, who):
+        job = self.jobs.current
+        if job and job.status == "running":
+            raise RuntimeError("a job is running (apply, build or flash): restart when it's done")
+        print(f"restarting the server for {who}...", flush=True)
+        threading.Timer(0.5, _reexec).start()
+        return {"restarting": True}
+
+    # ---------- server settings ----------
+
+    def settings(self, user):
+        self.need(user, "admin")
+        return {"settings": settings.load(), "defaults": settings.DEFAULTS,
+                "limits": settings.LIMITS, "restart_needed": list(settings.RESTART_NEEDED),
+                "restart_pending": settings.restart_pending(), "running": settings.running(),
+                "server_key": {"public": ssh_identity.public_line(), "fingerprint": ssh_identity.fingerprint()},
+                "import_pending": backup.pending()}
+
+    def save_settings(self, user, new, check_listen=None):
+        """Check, save and use new settings (most of them live). Returns
+        what only changes after a restart. check_listen(listen): the way
+        in that listens checks its addresses (the "listen" section)."""
+        self.need(user, "admin")
+        new = settings.validate(new, check_listen=check_listen)
+        return self._use_settings(user, new)
+
+    def reset_settings(self, user):
+        self.need(user, "admin")
+        return self._use_settings(user, settings.validate(settings.DEFAULTS))
+
+    def _use_settings(self, user, new):
+        restart = settings.save(new)
+        self.monitor.interval = new["status_interval_s"]
+        self.monitor.OFFLINE_RETRY = new["offline_retry_s"]
+        tracker_module.KEEP_DAYS = new["history"]["keep_days"]
+        if self.beacon:
+            self.beacon.interval = new["beacon_requests"]["interval_s"]
+            self.beacon.poke()            # turned on / a new interval: from now on
+        print(f"server settings changed by {_who(user)}", flush=True)
+        return restart

@@ -1,0 +1,531 @@
+<!doctype html>
+<!-- SPDX-License-Identifier: AGPL-3.0-only -->
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>HomeSDN</title>
+<script src="/static/theme.js"></script>
+<link rel="stylesheet" href="/static/style.css">
+</head>
+<body>
+<header>
+  <h1>HomeSDN</h1>
+  <nav id="tabs">
+    <button data-group="overview">Overview</button>
+    <button data-group="network">Network</button>
+    <button data-group="apply">Apply</button>
+    <button data-group="firmware">Firmware</button>
+    <button data-group="settings">Settings</button>
+    <button data-group="help">Help / Documentation</button>
+  </nav>
+  <div id="userbox" class="userbox" hidden>
+    <span id="auto-note" class="auto-note" hidden></span>
+    <button id="quick-apply" class="primary quick-apply" hidden title="apply what changed since the last apply">
+      Apply changes <span class="count" id="quick-apply-n"></span></button>
+    <button id="theme-toggle" class="icon theme-toggle" title="light / dark"></button>
+    <span class="muted" id="whoami-box">👤 <span id="whoami"></span></span>
+    <button id="my-password">Change password</button>
+    <button id="logout">Log out</button>
+  </div>
+  <!-- the pages of the open group (shown when it has more than one) -->
+  <nav id="subtabs" class="subnav" hidden>
+    <button data-tab="overview" data-group="overview">Overview</button>
+    <button data-tab="history" data-group="overview">History</button>
+    <button data-tab="wifi" data-group="network">Wi-Fi networks</button>
+    <button data-tab="vlans" data-group="network">VLANs</button>
+    <button data-tab="devices" data-group="network">Devices</button>
+    <button data-tab="channels" data-group="network">Channels</button>
+    <button data-tab="usteer" data-group="network">Roaming</button>
+    <button data-tab="advanced" data-group="network">Advanced</button>
+    <button data-tab="apply" data-group="apply">Apply</button>
+    <button data-tab="firmware" data-group="firmware">Firmware</button>
+    <button data-tab="settings" data-group="settings">Server</button>
+    <button data-tab="users" data-group="settings">Users</button>
+    <button data-tab="help" data-group="help">Help / Documentation</button>
+  </nav>
+</header>
+
+
+<main class="loading">
+  <div id="loading" class="loading-msg" role="status"><span class="spinner" aria-hidden="true"></span>
+    <span id="loading-text">Loading your network…</span></div>
+  <!-- Overview -->
+  <section id="tab-overview" class="tab">
+    <div class="toolbar">
+      <div class="seg" id="ov-view" role="group" aria-label="view">
+        <button data-view="cards" class="active">Cards</button>
+        <button data-view="tree" title="the APs and the devices linked to them, live">Tree</button>
+      </div>
+      <div id="summary" class="tiles"></div>
+      <div class="right">
+        <span id="updated" class="muted"></span>
+        <select id="ov-every" title="how often this page asks the server for the APs' status">
+          <option value="1000" selected>every 1 s</option><option value="2000">every 2 s</option>
+          <option value="5000">every 5 s</option><option value="10000">every 10 s</option>
+          <option value="30000">every 30 s</option><option value="0">paused</option>
+        </select>
+        <button id="refresh">Refresh now</button>
+        <button id="nav-toggle" title="hide the navigation bar (e.g. for a screen on the wall)">Hide navbar</button>
+      </div>
+    </div>
+    <div class="toolbar">
+      <input type="search" id="ov-mac" placeholder="find a client by MAC (or part of it)" size="34" autocomplete="off" spellcheck="false">
+      <span id="ov-mac-note" class="muted small"></span>
+    </div>
+    <div id="ov-tree-view" hidden>
+      <div class="tree-legend small muted">
+        <label>Size <select id="tree-size"><option value="small">small</option>
+          <option value="medium">medium</option><option value="large">large</option>
+          <option value="fit" title="as big as fits in the window, without scrolling">fit to screen</option></select></label>
+        <span><i class="band-dot b24"></i> 2.4 GHz</span><span><i class="band-dot b5"></i> 5 GHz</span>
+        <span><i class="band-dot b6"></i> 6 GHz</span>
+        <span>a device's block moves to its new AP when it roams, and fades out when it disconnects · click a device
+          for its details (again to close them)</span>
+      </div>
+      <div id="tree-scroll" class="tree-scroll"><div id="tree-stage" class="tree-stage"></div></div>
+    </div>
+    <div id="ov-found"></div>
+    <div id="aps" class="grid cards-only"></div>
+  </section>
+
+  <!-- History -->
+  <section id="tab-history" class="tab">
+    <div class="toolbar">
+      <label>Period <select id="hist-hours">
+        <option value="1">last hour</option><option value="6">6 hours</option>
+        <option value="24" selected>24 hours</option><option value="168">7 days</option><option value="720">30 days</option>
+      </select></label>
+      <label>Started by <select id="hist-by">
+        <option value="">anyone</option><option value="usteer">usteer</option><option value="client">client</option>
+        <option value="ignored">usteer, not followed</option>
+      </select></label>
+      <input type="search" id="hist-mac" placeholder="filter by MAC">
+      <div class="right">
+        <span id="hist-trackers" class="muted small"></span>
+        <span id="hist-updated" class="muted small"></span>
+        <label class="check" title="add new moves as they happen (only the new ones are fetched)"><input type="checkbox" id="hist-live" checked> Live</label>
+        <select id="hist-every" title="how often live mode checks for new moves">
+          <option value="1000">every 1 s</option><option value="2000">every 2 s</option>
+          <option value="3000" selected>every 3 s</option><option value="5000">every 5 s</option>
+          <option value="10000">every 10 s</option><option value="30000">every 30 s</option>
+          <option value="60000">every 1 min</option>
+        </select>
+        <button id="hist-reload" title="load the whole period again">Reload</button>
+      </div>
+    </div>
+    <div id="hist-summary" class="tiles"></div>
+    <p class="muted small">Recorded on the server (data/history.db) from the APs' hostapd logs, kept 90 days.
+      <b>usteer</b> = usteer sent the client a BSS transition request just before it moved; <b>client</b> = the device moved by itself.
+      <b>802.11r</b> = fast transition (no full reconnect).</p>
+    <h2>Moves</h2>
+    <div class="table-wrap"><table id="hist-table" class="edit hist">
+      <thead><tr><th>Time</th><th>Client</th><th>From</th><th></th><th>To</th><th>Kind</th><th>Started by</th><th>How</th></tr></thead>
+      <tbody><tr class="loading-row"><td colspan="20">loading…</td></tr></tbody>
+    </table></div>
+    <h2>Clients</h2>
+    <div class="table-wrap"><table id="hist-clients" class="edit hist">
+      <thead><tr><th>Client</th><th>Moves</th><th>By usteer</th><th>With 802.11r</th><th>Last move</th></tr></thead>
+      <tbody><tr class="loading-row"><td colspan="20">loading…</td></tr></tbody>
+    </table></div>
+  </section>
+
+  <!-- Wi-Fi networks -->
+  <section id="tab-wifi" class="tab">
+    <div class="toolbar">
+      <p class="muted">Each row is one network on one band. Changes are saved to network.json; use Apply to push them to the APs.</p>
+      <div class="right"><button id="wifi-add">Add network</button></div>
+    </div>
+    <div class="panel defaults-panel">
+      <h2>Global Wi-Fi settings</h2>
+      <p class="muted small">Used by every network whose Options is set to <b>Global</b>. Pick <b>Custom</b> on a network to give it its own values.</p>
+      <div id="wifi-defaults" class="opts"></div>
+    </div>
+    <p id="wifi-clash" class="clash" hidden></p>
+    <div class="table-wrap"><table id="wifi-table" class="edit">
+      <thead><tr><th>Name</th><th>SSID</th><th>Band</th><th>VLAN</th><th>Security</th><th>Password</th><th>On</th><th title="steered by usteer (roaming / band steering)">usteer</th><th title="AP isolation: devices on this network can't reach each other through the AP">Isolated</th><th>APs</th><th>Options</th><th></th></tr></thead>
+      <tbody><tr class="loading-row"><td colspan="20">loading…</td></tr></tbody>
+    </table></div>
+  </section>
+
+  <!-- VLANs -->
+  <section id="tab-vlans" class="tab">
+    <div class="toolbar">
+      <p class="muted">The VLANs on every AP. A wifi network joins one of them (its VLAN on the Wi-Fi tab).
+        <b>LAN untagged</b>: the VLAN the LAN ports carry without a tag (at most one). <b>WAN tagged</b>: off means
+        the uplink port carries it untagged (at most one). <b>Mode</b>, the APs' default (each AP can pick its own on the Devices tab):
+        <b>static</b>, an address of its own (set on the Devices tab; without one the AP only bridges the VLAN); <b>dhcp</b>, from your router;
+        <b>none</b>, every AP only bridges it. A dhcp VLAN may have a network and gateway too, for APs set to static on it.
+        <b>Control plane</b> (the dropdown): the VLAN where the APs' addresses (Devices tab) are and the server manages them;
+        it must be static or dhcp, in a firewall zone that allows SSH, and can't be removed.
+        <b>Firewall</b>: the zone (see Firewall zones below) the VLAN's interface is put in on the APs. Changing the control plane, its tagging or its zone also changes the
+        first-boot setup of new firmware images (Firmware tab): rebuild before flashing.
+        Changing VLANs restarts the network on the APs when applied.</p>
+      <div class="right">
+        <label title="the APs' addresses on this VLAN are the ones the server manages them by">Control plane
+          <select id="vlan-control"></select></label>
+        <input type="number" id="vlan-new-id" min="2" max="4094" placeholder="id (2-4094)" style="width:130px">
+        <button id="vlan-add">Add VLAN</button>
+      </div>
+    </div>
+    <p id="vlan-problems" class="clash" hidden></p>
+    <div class="table-wrap"><table id="vlan-table" class="edit">
+      <thead><tr><th>ID</th><th>Description</th><th title="the APs' default: each AP can pick static or dhcp for itself on the Devices tab">Mode</th><th title="the network with its prefix length, e.g. 192.168.0.0/24">Network</th><th>Gateway</th>
+        <th title="the firewall zone of its interface on the APs (Apply sets it; the control plane needs one that allows SSH)">Firewall</th><th title="the LAN ports carry it without a tag">LAN untagged</th><th title="the uplink port carries it with a tag">WAN tagged</th>
+        <th>Used by</th><th></th></tr></thead>
+      <tbody><tr class="loading-row"><td colspan="20">loading…</td></tr></tbody>
+    </table></div>
+    <div class="panel zones-panel">
+      <div class="toolbar">
+        <h2>Firewall zones</h2>
+        <p class="muted small">The APs' firewall zones are exactly these (Apply removes any others, like OpenWrt's own lan / wan,
+          with their forwardings and rules). A VLAN's interface goes in the zone picked in its Firewall column.
+          <b>Input</b>: traffic to the AP itself (SSH, ping, usteer); the control plane's zone must accept it.
+          <b>Forward</b>: traffic routed between zones (wifi clients are bridged, not routed).</p>
+        <div class="right">
+          <input type="text" id="zone-new" placeholder="zone name" maxlength="11" style="width:130px">
+          <button id="zone-add">Add zone</button>
+        </div>
+      </div>
+      <div class="table-wrap"><table id="zone-table" class="edit">
+        <thead><tr><th>Zone</th><th title="traffic to the AP itself">Input</th><th title="traffic from the AP">Output</th>
+          <th title="traffic routed between zones">Forward</th><th>Used by</th><th></th></tr></thead>
+        <tbody><tr class="loading-row"><td colspan="20">loading…</td></tr></tbody>
+      </table></div>
+    </div>
+  </section>
+
+  <!-- Devices -->
+  <section id="tab-devices" class="tab">
+    <div id="disc-panel" hidden>
+      <div class="toolbar dev-section-head">
+        <h2>Discovered</h2>
+        <div class="right"><button id="disc-scan" title="ask the network for APs now (they also announce themselves)">Search now</button></div>
+      </div>
+      <p class="muted dev-section-note" id="disc-note"></p>
+      <div class="table-wrap"><table id="disc-table" class="edit">
+        <thead><tr><th>Address</th><th>Model / OpenWrt</th><th title="its own MAC address (the label's)">MAC</th><th>Uptime</th>
+          <th title="heard on the network">Seen</th><th title="it becomes its hostname">Name</th><th></th></tr></thead>
+        <tbody></tbody>
+      </table></div>
+      <details id="disc-events" class="disc-events"><summary class="muted small">What discovery did</summary><ul class="small"></ul></details>
+    </div>
+
+    <div class="toolbar dev-section-head" style="margin-top:20px">
+      <h2>Access points</h2>
+      <div class="right"><button id="dev-add">Add AP</button></div>
+    </div>
+    <p class="muted dev-section-note">The APs that are managed. The name becomes the AP's hostname.</p>
+    <div class="table-wrap"><table id="dev-table" class="edit">
+      <thead><tr><th>Name</th><th title="per VLAN: static (its own address) or dhcp (from the router), the VLAN's mode by default (★ = the control plane: the server manages it there)">Addresses</th>
+        <th title="the OpenWrt device (profile id), used to build its firmware">Type</th><th>Status</th><th>Model / OpenWrt</th><th>Uptime</th>
+        <th title="where the AP saves its settings: flash survives a reboot, RAM does not">Settings saved</th><th></th></tr></thead>
+      <tbody><tr class="loading-row"><td colspan="20">loading…</td></tr></tbody>
+    </table></div>
+
+    <div class="toolbar dev-section-head" style="margin-top:28px">
+      <h2>Router</h2>
+    </div>
+    <div class="panel not-implemented">
+      <p><b>Not implemented yet.</b></p>
+      <p class="muted small">Managing the main router from here will come later.</p>
+    </div>
+  </section>
+
+  <!-- Channels -->
+  <section id="tab-channels" class="tab">
+    <div class="toolbar">
+      <p class="muted">Channel, width and transmit power of every AP's radios. Empty = leave it as it is on the AP.
+        Push with Apply → "Channels and transmit power".</p>
+      <div class="right">
+        <label>Wireless country <select id="ch-country"></select></label>
+      </div>
+    </div>
+    <div class="panel tune-panel">
+      <h2>Plan channels</h2>
+      <p class="muted small">Finds which APs cover the same area (from the signal each AP hears from the same devices,
+        nothing is scanned) and picks channels and width so neighbours don't share. Takes about as many seconds as samples.</p>
+      <div class="toolbar">
+        <label>Samples <select id="plan-samples"><option>10</option><option selected>20</option><option>30</option><option>60</option></select></label>
+        <label>2.4 GHz <select id="plan-2g" data-custom="plan-2g-custom">
+          <option value="1,6,11">1, 6, 11</option><option value="1,5,9,13">1, 5, 9, 13</option>
+          <option value="custom">custom…</option></select></label>
+        <input type="text" id="plan-2g-custom" placeholder="e.g. 1,6,11" size="12" hidden>
+        <label>5 GHz <select id="plan-5g" data-custom="plan-5g-custom">
+          <option value="all">all channels</option><option value="no-weather">no weather radar (120–128)</option>
+          <option value="no-dfs">no radar channels (36–48, 149–165)</option><option value="custom">custom…</option></select></label>
+        <input type="text" id="plan-5g-custom" placeholder="e.g. 36,40,44,48,149,153" size="18" hidden>
+        <label>6 GHz <select id="plan-6g" data-custom="plan-6g-custom">
+          <option value="all">all channels</option><option value="psc">preferred scanning (PSC) only</option>
+          <option value="custom">custom…</option></select></label>
+        <input type="text" id="plan-6g-custom" placeholder="e.g. 5,21,37" size="12" hidden>
+        <label class="check"><input type="checkbox" id="plan-own"> only my devices</label>
+        <label class="check"><input type="checkbox" id="plan-keepw"> keep widths</label>
+        <label class="check" title="by default 5 GHz channels where an AP detected radar are avoided"><input type="checkbox" id="plan-radar"> use channels with radar</label>
+        <button id="plan-run" class="primary">Plan</button>
+        <span id="plan-busy" class="muted"></span>
+      </div>
+      <div id="plan-result"></div>
+    </div>
+    <div class="toolbar">
+      <h2 style="margin:0">Radios per AP</h2>
+      <div class="right">
+        <span id="caps-status" class="muted small"></span>
+        <button id="caps-refresh" title="read the radios' channels, widths and power limits again">Re-read radios</button>
+        <label class="check"><input type="checkbox" id="show-6g"> show 6 GHz</label>
+      </div>
+    </div>
+    <div id="radio-problems" class="error" style="margin-bottom:8px"></div>
+    <div class="table-wrap"><table id="radio-table" class="edit radio-table">
+      <thead><tr><th>AP</th><th>Band</th><th>Now on the AP</th><th>Channel</th><th>Width</th><th>Power (dBm)</th><th>Check</th></tr></thead>
+      <tbody><tr class="loading-row"><td colspan="20">loading…</td></tr></tbody>
+    </table></div>
+  </section>
+
+  <!-- usteer -->
+  <section id="tab-usteer" class="tab">
+    <div class="toolbar">
+      <p class="muted">usteer settings for band steering and roaming. These are global: the same values go to every AP. Which networks are steered is set with the usteer checkbox on the Wi-Fi networks tab. Signals are in dBm.</p>
+      <div class="right">
+        <button id="steer-reset" title="replace the values with the defaults">Reset to defaults</button>
+      </div>
+    </div>
+    <div class="panel tune-panel">
+      <h2>Calculate best values</h2>
+      <p class="muted small">Reads, from all APs together, the signal each AP hears from your connected devices (from usteer, nothing is changed and
+        clients are not disturbed) and suggests values for this house. More samples take longer but give better numbers.</p>
+      <div class="toolbar">
+        <label>Samples <select id="tune-samples"><option>3</option><option selected>5</option><option>10</option><option>20</option></select></label>
+        <button id="tune-run" class="primary">Calculate</button>
+        <span id="tune-busy" class="muted"></span>
+      </div>
+      <div id="tune-result"></div>
+    </div>
+    <div class="table-wrap"><table id="steer-table" class="edit">
+      <thead><tr><th>Setting</th><th>Value</th><th>Default</th></tr></thead>
+      <tbody><tr class="loading-row"><td colspan="20">loading…</td></tr></tbody>
+    </table></div>
+  </section>
+
+  <!-- Firmware -->
+  <section id="tab-firmware" class="tab">
+    <div class="toolbar">
+      <p class="muted">Builds images on OpenWrt's build server (the one the Firmware Selector uses) with our packages
+        and first-boot setup, for each AP's type. <b>Flashing wipes the AP</b>: once it's back, the server sets it up again by itself
+        (Settings → After flashing), or use Apply changes.</p>
+    </div>
+    <div class="panel fw-options">
+      <label>OpenWrt version <select id="fw-version"></select></label>
+      <div><span class="muted small">Package groups</span><div id="fw-groups" class="perm-picks"></div></div>
+      <button id="fw-build-all" class="primary">Build all types</button>
+      <button id="fw-flash-all" class="danger" title="flash every AP, one after the other; wipes them all">Flash all…</button>
+      <span id="fw-error" class="error"></span>
+    </div>
+    <div id="fw-no-keys" class="muted small" hidden>Only the server's own SSH key goes into the images: HomeSDN manages
+      the APs with it, but you can't log in to them yourself. To be able to, add your public key below.</div>
+    <div class="table-wrap"><table id="fw-table" class="edit">
+      <thead><tr><th>AP</th><th>Type</th><th>Running now</th><th title="the build the AP says it was flashed with (its /etc/ap-setup marker): build id and setup">On the AP</th>
+        <th title="the build a flash would use now (one per device type, shared by every AP of that type)">Ready to flash</th><th></th></tr></thead>
+      <tbody><tr class="loading-row"><td colspan="20">loading…</td></tr></tbody>
+    </table></div>
+    <div class="panel" style="margin-top:16px">
+      <h2>Build for another device</h2>
+      <p class="muted small">For a device that isn't one of the APs yet (e.g. a new one, to install OpenWrt on it from the
+        stock firmware). Same version, package groups and SSH keys as above; the image shows up under Downloads.</p>
+      <form id="fw-other-form" class="fw-other" autocomplete="off">
+        <input type="text" id="fw-other" list="profile-list" placeholder="device type, e.g. tplink_archer-c6-v3" spellcheck="false">
+        <button type="submit" id="fw-other-build" class="primary" disabled>Build</button>
+        <span id="fw-other-title" class="small"></span>
+      </form>
+    </div>
+    <div id="fw-output" class="panel log-panel" style="margin-top:16px">
+      <h2>Output <span id="fw-job-status" class="badge"></span></h2>
+      <div id="fw-progress" class="progress" hidden>
+        <div class="progress-track"><div class="progress-fill"></div></div>
+        <div class="progress-text small"><span class="progress-label"></span><span class="progress-pct"></span></div>
+      </div>
+      <pre id="fw-log"></pre>
+    </div>
+    <div class="panel" style="margin-top:16px">
+      <h2>Downloads</h2>
+      <p class="muted small">Built images, to flash by hand (e.g. the factory image through the stock firmware's web page).
+        Every build is kept in its own folder (data/images/&lt;type&gt;/&lt;build id&gt;/), and deleted
+        <span id="fw-keep"></span> after being built (Settings tab: firmware), then rebuilt when needed.</p>
+      <div class="table-wrap"><table id="dl-table" class="edit">
+        <thead><tr><th>Device</th><th>Version / build</th><th>Built</th><th>Deleted</th><th>Groups</th><th>Files</th></tr></thead>
+        <tbody><tr class="loading-row"><td colspan="20">loading…</td></tr></tbody>
+      </table></div>
+    </div>
+    <div class="panel" style="margin-top:16px">
+      <div class="toolbar" style="margin-bottom:6px">
+        <h2 style="margin:0">Package groups</h2>
+        <span id="pkg-source" class="muted small"></span>
+        <div class="right">
+          <button id="pkg-add">Add group</button>
+          <button id="pkg-reset" title="delete the edited list and use the default again">Reset to default</button>
+          <button id="pkg-save" class="primary" disabled>Save</button>
+        </div>
+      </div>
+      <p class="muted small">Required groups go into every image; the others can be ticked per build above.
+        A package starting with "-" removes one OpenWrt includes by default.</p>
+      <div class="table-wrap"><table id="pkg-table" class="edit">
+        <thead><tr><th>Group</th><th>Description</th><th>Required</th><th>Packages (space or one per line)</th><th></th></tr></thead>
+        <tbody><tr class="loading-row"><td colspan="20">loading…</td></tr></tbody>
+      </table></div>
+    </div>
+    <div class="panel" style="margin-top:16px">
+      <h2>SSH keys put on the APs</h2>
+      <p class="muted small">Root login on the APs is by these keys only. They go into images built from now on,
+        so they apply to APs flashed afterwards; APs already running keep the keys they have.</p>
+      <div class="table-wrap"><table id="key-table" class="edit">
+        <thead><tr><th>File</th><th>Type</th><th>Comment</th><th>Fingerprint</th><th></th></tr></thead>
+        <tbody><tr class="loading-row"><td colspan="20">loading…</td></tr></tbody>
+      </table></div>
+      <form id="key-add" class="key-add" autocomplete="off">
+        <label class="field">Name <input type="text" id="key-name" placeholder="e.g. laptop-mohammed" pattern="[A-Za-z0-9_.\-]{1,64}" required></label>
+        <label class="field key-text">Public key <textarea id="key-text" rows="2" spellcheck="false" required
+          placeholder="ssh-ed25519 AAAA... you@pc   (the contents of ~/.ssh/id_ed25519.pub)"></textarea></label>
+        <button type="submit" class="primary">Add key</button>
+      </form>
+    </div>
+  </section>
+  <datalist id="profile-list"></datalist>
+
+  <!-- shown instead of a tab the user may not open -->
+  <section id="tab-forbidden" class="tab">
+    <div class="panel forbidden">
+      <h2>403 · Forbidden</h2>
+      <p id="forbidden-msg"></p>
+      <p class="muted small">Ask an admin to give you a permission. You can still change your password or
+        log out (top right).</p>
+    </div>
+  </section>
+
+  <!-- Server settings (admin) -->
+  <section id="tab-settings" class="tab">
+    <div class="toolbar">
+      <p class="muted">The server's settings (data/settings.json). Most take effect as soon as you save. The listen
+        addresses only change when the server restarts: until then they're marked
+        <span class="tag restart-pending">Restart required</span>.</p>
+      <div class="right">
+        <button id="set-reset">Reset to defaults</button>
+        <button id="set-save" class="primary" disabled>Save</button>
+        <button id="srv-restart" title="start the server again (applies a waiting import, and settings that need a restart)">Restart server</button>
+      </div>
+    </div>
+    <div class="table-wrap"><table id="set-table" class="edit">
+      <thead><tr><th>Setting</th><th>Value</th><th>Default</th><th></th></tr></thead>
+      <tbody><tr class="loading-row"><td colspan="20">loading…</td></tr></tbody>
+    </table></div>
+    <div class="panel" style="margin-top:16px">
+      <h2>The server's SSH key</h2>
+      <p class="muted small">The server logs in to the APs with this key (Ed25519, in data/ssh/id_ed25519); with
+        "Also use this PC's SSH keys" on, it tries the keys on this PC after it. It is always installed: it goes into every image, and the server makes sure every AP
+        it can reach has it. The button checks all APs right now.</p>
+      <p><b>Fingerprint:</b> <span id="srv-fp" class="mac"></span></p>
+      <textarea id="srv-pub" class="srv-pub" rows="2" readonly spellcheck="false"></textarea>
+      <div class="toolbar" style="margin-top:8px">
+        <button id="srv-install">Check all APs now</button>
+        <span id="srv-status" class="badge"></span>
+      </div>
+      <pre id="srv-log" class="srv-log" hidden></pre>
+    </div>
+    <div class="panel" style="margin-top:16px">
+      <h2>Backup and restore</h2>
+      <p class="muted small"><b>Export</b> downloads everything in data/ as a .tar.gz: your network (with the wifi
+        passwords), settings, users, the SSH keys (the server's private key too), the history, the built firmware
+        (that makes it bigger). Keep the file private.<br>
+        <b>Import</b> takes such a file: its files replace the ones in data/ (the rest stays), and the server
+        restarts with them by itself.</p>
+      <p id="import-pending" class="clash" hidden></p>
+      <div class="toolbar">
+        <a id="data-export" class="button" href="/api/data/export" download>Export</a>
+        <input type="file" id="data-file" accept=".tar.gz,.tgz,application/gzip">
+        <button id="data-import" class="danger" disabled>Import…</button>
+      </div>
+    </div>
+  </section>
+
+  <!-- Users (admin) -->
+  <section id="tab-users" class="tab">
+    <div class="toolbar">
+      <p class="muted">Who can log in, and what they may do. Everyone can see the Overview and History and change their own password.</p>
+    </div>
+    <div class="table-wrap"><table id="users-table" class="edit">
+      <thead><tr><th>User</th><th>Permissions</th><th>Created</th><th></th></tr></thead>
+      <tbody><tr class="loading-row"><td colspan="20">loading…</td></tr></tbody>
+    </table></div>
+    <div class="panel" style="margin-top:16px">
+      <h2>Add a user</h2>
+      <form id="user-add" class="user-add" autocomplete="off">
+        <label class="field">Name <input type="text" id="nu-name" required pattern="[A-Za-z0-9_.\-]{1,32}" autocapitalize="none"></label>
+        <label class="field">Password <input type="password" id="nu-pass" required minlength="8" autocomplete="new-password"></label>
+        <label class="field">Again <input type="password" id="nu-pass2" required minlength="8" autocomplete="new-password"></label>
+        <div class="field">Permissions <div id="nu-perms" class="perm-picks"></div></div>
+        <button type="submit" class="primary">Add user</button>
+      </form>
+    </div>
+  </section>
+
+  <!-- Advanced -->
+  <section id="tab-advanced" class="tab">
+    <p class="muted">The whole network.json (VLANs, usteer and everything else). Saved after validation; the previous file is kept as network.json.bak.</p>
+    <textarea id="raw" spellcheck="false"></textarea>
+    <div class="toolbar"><div class="right"><button id="raw-save" class="primary">Save JSON</button></div></div>
+  </section>
+
+  <!-- Apply -->
+  <section id="tab-apply" class="tab">
+    <div class="apply-grid">
+      <div class="panel">
+        <h2>Changes since the last apply</h2>
+        <div id="auto-setup" class="changes" hidden></div>
+        <div id="changes" class="changes"><p class="muted small">checking…</p></div>
+        <button id="run-changed" class="primary">Apply changes</button>
+        <p class="muted small">Only the steps that changed, only on the APs they affect. Unsaved edits are saved first.</p>
+        <h2 class="or">Or choose yourself</h2>
+        <h2>What</h2>
+        <div id="steps" class="checks"></div>
+        <h2>Where</h2>
+        <label class="check"><input type="checkbox" id="all-devices" checked> All APs</label>
+        <div id="apply-devices" class="checks"></div>
+        <label class="check" title="off: offline APs are skipped and stay pending, the others are updated"><input type="checkbox" id="need-all"> Only when every AP is reachable</label>
+        <button id="run">Apply selected</button>
+        <p class="muted small">Runs the chosen steps on the chosen APs, changed or not (nothing is restarted where nothing changes).</p>
+      </div>
+      <div class="panel log-panel">
+        <h2>Output <span id="job-status" class="badge"></span></h2>
+        <pre id="log"></pre>
+      </div>
+    </div>
+  </section>
+  <!-- Help: the documentation site (docs/, served at /docs/) -->
+  <section id="tab-help" class="tab">
+    <iframe id="help-frame" class="help-frame" title="documentation"></iframe>
+  </section>
+</main>
+
+<!-- about: name, version, git commit, copyright, license (filled from /api/about) -->
+<footer id="about" class="about" hidden></footer>
+
+<div id="savebar" hidden>
+  <span>Unsaved changes</span>
+  <button id="discard">Discard</button>
+  <button id="save" class="primary">Save</button>
+</div>
+<div id="toast" hidden></div>
+
+<dialog id="pw-dialog">
+  <form method="dialog" id="pw-form" class="pw-form">
+    <h3 id="pw-title">Change password</h3>
+    <label class="field" id="pw-current-row">Current password <input type="password" id="pw-current" autocomplete="current-password"></label>
+    <label class="field">New password <input type="password" id="pw-new" minlength="8" autocomplete="new-password"></label>
+    <label class="field">Again <input type="password" id="pw-new2" minlength="8" autocomplete="new-password"></label>
+    <p id="pw-error" class="error" hidden></p>
+    <div class="pw-buttons"><button value="cancel" formnovalidate>Cancel</button><button value="ok" class="primary" id="pw-ok">Change</button></div>
+  </form>
+</dialog>
+
+<script src="/static/app.js"></script>
+</body>
+</html>

@@ -1,0 +1,589 @@
+# SPDX-License-Identifier: AGPL-3.0-only
+
+"""VLANs from network.json, for swconfig switches, DSA switches and plain NICs.
+
+    python3 vlans.py [device names...] [--skip-unreachable]
+"""
+from device_info import get_device_info
+import ipaddress
+import re
+
+from uci_util import commit_if_changed, q, run, run_script, parse_uci_show, snapshot
+
+VALID_PROTOS = {"static", "none", "dhcp"}
+
+# DSA / NIC: all ports in one VLAN-aware bridge
+BRIDGE_SECTION = "vlanbr"
+BRIDGE_NAME = "br-lan"
+
+
+def control_vlan(network):
+    """The control-plane VLAN id ("control-vlan" in network.json, 1 when not
+    set): the APs' own addresses are on it and the server manages them over it."""
+    return str(network.get("control-vlan", "1"))
+
+
+def ap_address(network, device, vlan_id):
+    """The AP's address on a VLAN, from its "addresses" ({"1": "192.168.0.2",
+    "3": "10.0.3.5"}); None when it has none there (the AP only bridges it)."""
+    own = (device.get("addresses") or {}).get(str(vlan_id))
+    return str(own) if own else None
+
+
+AP_PROTOS = ("static", "dhcp")     # what an AP can pick for itself on a VLAN
+
+
+def ap_mode(network, device, vlan_id):
+    """The mode this AP picked on a VLAN ("static" / "dhcp"): its own
+    ("proto": {"3": "dhcp"}), else the VLAN's. "none" on a none VLAN (every
+    AP only bridges it)."""
+    base = network["vlans"][str(vlan_id)].get("proto")
+    if base not in AP_PROTOS:
+        return "none"
+    own = device.get("proto") if isinstance(device.get("proto"), dict) else {}
+    return own.get(str(vlan_id)) if own.get(str(vlan_id)) in AP_PROTOS else base
+
+
+def ap_proto(network, device, vlan_id):
+    """How this AP sets the VLAN up: "static" (its own address), "dhcp"
+    (from the router), or "none" (only bridged: a none VLAN, or static
+    without an address)."""
+    mode = ap_mode(network, device, vlan_id)
+    if mode == "static" and not ap_address(network, device, vlan_id):
+        return "none"
+    return mode
+
+
+def ap_vlan_config(network, device, vlan_id):
+    """The VLAN as this AP sets it up, with the AP's own mode (ap_proto)."""
+    v = network["vlans"][vlan_id]
+    return {**v, "proto": ap_proto(network, device, vlan_id)}
+
+
+def has_prefix(vlan_config):
+    """The VLAN has a network and gateway: always on static, optional on dhcp
+    (needed there only for APs that pick a static address)."""
+    p = vlan_config.get("proto")
+    return p == "static" or (p == "dhcp" and bool(vlan_config.get("network") or vlan_config.get("gateway")))
+
+
+def fill_hosts(network):
+    """Every AP's "host" (the address the server connects to) is its address
+    on the control-plane VLAN. It isn't saved in network.json, only set here
+    when it's read. Changes the config in place."""
+    control = control_vlan(network)
+    for d in network.get("access-points") or []:
+        if isinstance(d, dict) and isinstance(d.get("addresses"), dict):
+            d["host"] = str(d["addresses"].get(control) or "")
+    return network
+
+
+def prefix(vlan_config):
+    """The VLAN's network as IPv4Network (None when it has none or it isn't one:
+    only a static VLAN's network is checked)."""
+    try:
+        return ipaddress.IPv4Network(str(vlan_config["network"])) if vlan_config.get("network") else None
+    except ValueError:
+        return None
+
+
+def netmask(vlan_config):
+    """255.255.255.0 for "192.168.0.0/24" ("" when there's no network)."""
+    net = prefix(vlan_config)
+    return str(net.netmask) if net else ""
+
+
+def validate_vlans(network):
+    vlans = network.get("vlans", {})
+
+    if not isinstance(vlans, dict):
+        raise ValueError("Invalid config: 'vlans' must be a dictionary")
+
+    errors = []
+    # the control-plane VLAN is the APs' own network (their address, the server reaches them on it)
+    control = control_vlan(network)
+    zones = network.get("firewall-zones", {})
+    if not isinstance(zones, dict):
+        errors.append("firewall-zones must be an object (zone name -> policies)")
+        zones = {}
+    for zone, conf in zones.items():
+        if not ZONE_NAME.fullmatch(str(zone)):
+            errors.append(f"firewall zone {zone!r}: a letter, then letters, digits or _ (up to 11)")
+        if not isinstance(conf, dict) or any(conf.get(p) not in POLICIES for p in ("input", "output", "forward")):
+            errors.append(f"firewall zone {zone}: input, output and forward must each be {', '.join(POLICIES)}")
+    if not re.fullmatch(r"[0-9]{1,4}", control):
+        errors.append(f"control-vlan {control!r} must be a VLAN id")
+    elif control not in {str(v) for v in vlans}:
+        errors.append(f"VLAN {control} cannot be removed: it is the control plane (control-vlan)")
+    lan_untagged_true_count = 0
+    wan_is_tagged_false_count = 0
+
+    for vlan_id, settings in vlans.items():
+        if not re.fullmatch(r"[0-9]{1,4}", str(vlan_id)) or not 1 <= int(vlan_id) <= 4094:
+            errors.append(f"VLAN {vlan_id}: the id must be a number from 1 to 4094")
+            continue
+        if not isinstance(settings, dict):
+            errors.append(f"VLAN {vlan_id}: must be an object")
+            continue
+        if "subnet" in settings:
+            errors.append(f"VLAN {vlan_id}: \"subnet\" is gone: put the prefix length in \"network\" (192.168.0.0/24)")
+        for flag in ("lan-untagged", "wan-is-tagged"):
+            if not isinstance(settings.get(flag), bool):
+                errors.append(f"VLAN {vlan_id}: {flag} must be true or false")
+        zone = str(settings.get("firewall") or "")
+        zones = network.get("firewall-zones") or {}
+        if zone and zone not in zones:
+            errors.append(f"VLAN {vlan_id}: firewall zone {zone!r} isn't in firewall-zones")
+        if str(vlan_id) == control:
+            if not zone:
+                errors.append(f"VLAN {vlan_id} is the control plane: it needs a firewall zone that accepts input (SSH)")
+            elif zone in zones and isinstance(zones[zone], dict) and zones[zone].get("input") != "ACCEPT":
+                errors.append(f"VLAN {vlan_id} is the control plane: its zone {zone} must accept input, "
+                              f"or the server is locked out (SSH)")
+        if "\n" in str(settings.get("description", "")):
+            errors.append(f"VLAN {vlan_id}: the description must be one line")
+        if has_prefix(settings):
+            try:
+                ipaddress.IPv4Address(str(settings.get("gateway", "")))
+            except ValueError:
+                errors.append(f"VLAN {vlan_id}: proto {settings.get('proto')} with a network needs a valid gateway (IPv4), "
+                              f"not {settings.get('gateway')!r}")
+        if settings.get("lan-untagged") is True:
+            lan_untagged_true_count += 1
+        if settings.get("wan-is-tagged") is False:
+            wan_is_tagged_false_count += 1
+        proto = settings.get("proto")
+        if proto not in VALID_PROTOS:
+            errors.append(f"VLAN {vlan_id}: proto '{proto}' is not one of {sorted(VALID_PROTOS)}")
+        if str(vlan_id) == control and proto == "none":
+            errors.append(f"VLAN {vlan_id} is the control plane: it needs an address (static or dhcp), not none")
+
+    if lan_untagged_true_count > 1:
+        errors.append(
+            f"'lan-untagged' is True in {lan_untagged_true_count} VLANs (max allowed is 1)"
+        )
+    if wan_is_tagged_false_count > 1:
+        errors.append(
+            f"'wan-is-tagged' is False in {wan_is_tagged_false_count} VLANs (max allowed is 1)"
+        )
+
+    if not errors:
+        errors += prefix_problems(network)
+    if errors:
+        raise ValueError("Invalid VLAN configuration:\n- " + "\n- ".join(errors))
+
+
+def prefix_problems(network):
+    """A static VLAN's network is its prefix (192.168.0.0/24): it must be the
+    prefix's own address and the gateway inside it (a dhcp VLAN's too, when it
+    has one). Every AP's address on a VLAN fits the mode it picked there:
+    static inside the prefix, dhcp only on the control plane (the address
+    reserved in the router, the server connects to it)."""
+    out = []
+    vlans = {str(k): v for k, v in network.get("vlans", {}).items()}
+    nets = {}
+    for vid, v in vlans.items():
+        if not has_prefix(v):
+            continue
+        if not v.get("network") or "/" not in str(v["network"]):
+            out.append(f"VLAN {vid}: {v.get('proto')} needs its network with the prefix length, e.g. 192.168.0.0/24")
+            continue
+        try:
+            net = ipaddress.IPv4Network(str(v["network"]))
+        except ValueError as e:
+            out.append(f"VLAN {vid}: {v['network']} is not a network ({e})")
+            continue
+        nets[vid] = net
+        gw = ipaddress.IPv4Address(v["gateway"])
+        if gw not in net or gw in (net.network_address, net.broadcast_address):
+            out.append(f"VLAN {vid}: gateway {gw} is not a host address in {net}")
+    control = control_vlan(network)
+    for d in network.get("access-points", []):
+        own = d.get("addresses")
+        name = d.get("name")
+        if "addresses" not in d and d.get("host"):
+            out.append(f"AP {name}: \"host\" is gone: use \"addresses\": {{\"{control}\": \"{d['host']}\"}}")
+            continue
+        if not isinstance(own, dict):
+            out.append(f"AP {name}: addresses must be an object (VLAN id -> address)")
+            continue
+        if not own.get(control):
+            out.append(f"AP {name}: needs an address on VLAN {control} (the control plane: the server manages it there)")
+        modes = d.get("proto", {})
+        if not isinstance(modes, dict):
+            out.append(f"AP {name}: proto must be an object (VLAN id -> static or dhcp)")
+            continue
+        for vid, mode in modes.items():
+            if vid not in vlans:
+                out.append(f"AP {name}: mode for VLAN {vid}, which doesn't exist")
+            elif mode not in AP_PROTOS:
+                out.append(f"AP {name}: VLAN {vid} mode {mode!r} must be one of {', '.join(AP_PROTOS)}")
+            elif vlans[vid].get("proto") not in AP_PROTOS:
+                out.append(f"AP {name}: VLAN {vid} is {vlans[vid].get('proto')} (only bridged): no {mode} on it")
+        for vid, addr in own.items():
+            if vid not in vlans:
+                out.append(f"AP {name}: address for VLAN {vid}, which doesn't exist")
+                continue
+            if vlans[vid].get("proto") not in AP_PROTOS:
+                out.append(f"AP {name}: VLAN {vid} is {vlans[vid].get('proto')}: the APs have no address on it "
+                           f"(remove it or make the VLAN static or dhcp)")
+                continue
+            if ap_mode(network, d, vid) == "dhcp":
+                if vid != control:
+                    out.append(f"AP {name}: VLAN {vid} is dhcp on this AP: it gets its address from the router "
+                               f"(remove the address or pick static)")
+                    continue
+                # the address the AP gets by DHCP (reserve it in the router): only its form is checked
+                try:
+                    ipaddress.IPv4Address(str(addr))
+                except ValueError:
+                    out.append(f"AP {name}: {addr!r} is not an IPv4 address (VLAN {vid})")
+                continue
+            net = nets.get(vid)
+            if not net:
+                if not has_prefix(vlans[vid]):
+                    out.append(f"AP {name}: a static address on VLAN {vid} needs the VLAN's network and gateway "
+                               f"(set them on the VLANs page)")
+                continue                         # else: the VLAN's own problem is reported above
+            try:
+                ip = ipaddress.IPv4Address(str(addr))
+            except ValueError:
+                out.append(f"AP {name}: {addr!r} is not an IPv4 address (VLAN {vid})")
+                continue
+            if ip not in net or ip in (net.network_address, net.broadcast_address):
+                out.append(f"AP {name}: {ip} is not a host address in VLAN {vid} ({net})")
+            elif ip == ipaddress.IPv4Address(vlans[vid]["gateway"]):
+                out.append(f"AP {name}: {ip} is VLAN {vid}'s gateway")
+    # two APs can't have the same address on a VLAN (static or reserved by DHCP)
+    for vid in vlans:
+        seen = {}
+        for d in network.get("access-points", []):
+            a = ap_address(network, d, vid) if isinstance(d.get("addresses"), dict) else None
+            if a and a in seen:
+                out.append(f"VLAN {vid}: {seen[a]} and {d.get('name')} both have {a}")
+            seen[a] = d.get("name")
+    return out
+
+
+def restart_network(device, ssh):
+    print(f"[{device['name']}]: Restarting network service...")
+    run(ssh, "/etc/init.d/network reload")
+    print(f"[{device['name']}]: Network service restarted")
+
+
+def apply(device, ssh, network, info=None):
+    """Make the router's VLANs match network.json; restart network only on changes."""
+    info = info or get_device_info(device, ssh)
+    vlans = network["vlans"]
+    before = run(ssh, "uci show network")
+
+    control = control_vlan(network)
+    if info["SWITCH_TYPE"] == "SWCONFIG":
+        for vlan_id, vlan_config in vlans.items():
+            apply_swconfig_vlan(device, info, vlan_id, ap_vlan_config(network, device, vlan_id), ssh,
+                                ap_address(network, device, vlan_id))
+        delete_removed_swconfig_vlans(device, vlans, ssh, control)
+    else:
+        apply_bridge_vlans(device, info, {v: ap_vlan_config(network, device, v) for v in vlans}, ssh, control,
+                           {str(v): ap_address(network, device, v) for v in vlans})
+    apply_firewall(device, ssh, network)
+
+    # both paths commit their own changes, so compare the committed config
+    if run(ssh, "uci show network") == before:
+        print(f"[{device['name']}]: no network changes, not restarting network")
+    else:
+        restart_network(device, ssh)
+    # after the network: the control plane's interface exists by then
+    apply_discovery(device, ssh, network)
+
+
+DISCOVERY_FILE = "/etc/umdns/homesdn.json"
+
+
+def discovery_service(server_id):
+    """The umdns service file (as firmware discovery.sh writes it): the AP and
+    the server it belongs to."""
+    return ('{ "homesdn": { "service": "_homesdn._tcp.local", "port": 22, '
+            f'"txt": [ "v=1", "server={server_id}" ] }} }}')
+
+
+def ensure_discovery_tag(ssh):
+    """An AP with discovery (umdns) announces this server's id (server_id.py):
+    one that announces another (an image built before the id existed, or
+    from a backup of another server) gets this one. Returns True when it was
+    changed (umdns reloaded)."""
+    import server_id
+    sid = server_id.get()
+    tag = 'server=' + sid + '"'                     # the whole value in the file (not a prefix of it)
+    out = run(ssh, f"[ -f /etc/config/umdns ] && [ -d /etc/umdns ] || exit 0; "
+                   f"grep -qF {q(tag)} {DISCOVERY_FILE} 2>/dev/null && exit 0; "
+                   f"echo {q(discovery_service(sid))} > {DISCOVERY_FILE} && /etc/init.d/umdns reload && echo changed")
+    return "changed" in out
+
+
+def apply_discovery(device, ssh, network):
+    """umdns announces the AP for the server's discovery (firmware:
+    discovery.sh) on the control plane only: when the control-plane VLAN
+    changes, it moves with it. APs without umdns (flashed before discovery
+    existed) are left alone."""
+    name = device["name"]
+    if not run(ssh, "[ -f /etc/config/umdns ] && uci -q get umdns.@umdns[0] >/dev/null && echo yes").strip():
+        return
+    if ensure_discovery_tag(ssh):
+        print(f"[{name}]: discovery now announces this server's id")
+    before = snapshot(ssh, "umdns")
+    run_script(ssh, ["uci -q delete umdns.@umdns[0].network",
+                     f"uci add_list umdns.@umdns[0].network={q(f'vlan{control_vlan(network)}')}"])
+    if commit_if_changed(device, ssh, "umdns", before, "/etc/init.d/umdns restart"):
+        print(f"[{name}]: discovery (umdns) now announces on VLAN {control_vlan(network)}")
+
+
+VLAN_IFACE = re.compile(r"vlan[0-9]+")
+POLICIES = ("ACCEPT", "REJECT", "DROP")
+ZONE_NAME = re.compile(r"[A-Za-z][A-Za-z0-9_]{0,10}")   # OpenWrt allows up to 11 characters
+
+
+def zone_section(zone):
+    """The uci section the server keeps a zone in: firewall.zone_<name>."""
+    return f"zone_{zone}"
+
+
+def apply_firewall(device, ssh, network):
+    """The AP's firewall zones become exactly network.json's "firewall-zones",
+    each with the VLAN interfaces (vlan<id>) whose "firewall" names it.
+    Other zones (OpenWrt's own lan / wan, removed ones) are deleted, with the
+    forwardings, rules and redirects that use them. The firewall's defaults
+    section is left alone."""
+    name = device["name"]
+    before = snapshot(ssh, "firewall")
+    if not before.strip():
+        print(f"[{name}]: no firewall config, skipping firewall zones")
+        return
+    zones = network.get("firewall-zones") or {}
+    ours = {zone_section(z) for z in zones}
+    cmds = []
+    for sec, o in parse_uci_show(before).items():
+        kind = o.get("_type")
+        if kind == "zone" and sec not in ours:
+            print(f"[{name}]: firewall: removing zone {o.get('name', sec)} (not in network.json)")
+            cmds.append(f"uci -q delete firewall.{sec} || true")
+        elif kind in ("forwarding", "rule", "redirect"):
+            used = {o.get("src"), o.get("dest")} - {None, "", "*"}
+            if used - set(zones):
+                print(f"[{name}]: firewall: removing {kind} {o.get('name', sec)} (uses zone {', '.join(sorted(used - set(zones)))})")
+                cmds.append(f"uci -q delete firewall.{sec} || true")
+    for zone, conf in zones.items():
+        sec = zone_section(zone)
+        cmds += [f"uci set firewall.{sec}=zone",
+                 f"uci set firewall.{sec}.name={q(zone)}",
+                 *(f"uci set firewall.{sec}.{p}={q(conf[p])}" for p in ("input", "output", "forward")),
+                 f"uci -q delete firewall.{sec}.network || true"]
+        cmds += [f"uci add_list firewall.{sec}.network={q(f'vlan{vid}')}"
+                 for vid, v in network["vlans"].items() if str(v.get("firewall") or "") == zone]
+    run_script(ssh, cmds)
+    commit_if_changed(device, ssh, "firewall", before, "/etc/init.d/firewall reload")
+
+
+# ---------------------------------------------------------------------------
+# swconfig
+# ---------------------------------------------------------------------------
+
+def find_switch_vlan(vlan_id, ssh):
+    """uci location of the switch_vlan with this id, e.g. network.@switch_vlan[1]"""
+    cmd = rf"uci show network | grep 'switch_vlan.*\.vlan=.{vlan_id}.' | grep -o 'network.@switch_vlan\[[0-9]*\]'"
+    return run(ssh, cmd).strip()
+
+
+def swconfig_ports(info, vlan_config):
+    wan_port = info["WAN_PORT"]
+    lan_ports = info["LAN_PORTS"]
+    wan_part = f"{wan_port}t" if vlan_config["wan-is-tagged"] else wan_port
+    lan_part = lan_ports if vlan_config["lan-untagged"] else " ".join(f"{p}t" for p in lan_ports.split())
+    return f"{info['CPU_PORT']}t {lan_part} {wan_part}"
+
+
+def apply_swconfig_vlan(device, info, vlan_id, vlan_config, ssh, ipaddr=None):
+    device_name = device["name"]
+    description = vlan_config.get("description", "")
+    vlan_proto = vlan_config["proto"]
+    static = vlan_proto == "static"
+    # the address options only for a static interface (dhcp / none: removed)
+    ipaddr = (ipaddr or device["host"]) if static else ""
+    mask = netmask(vlan_config) if static else ""
+    gateway = str(vlan_config.get("gateway", "")) if static else ""
+    ports = swconfig_ports(info, vlan_config)
+    iface = f"vlan{vlan_id}"
+
+    interface_cmds = [
+        f"uci set network.{iface}='interface'",
+        f"uci set network.{iface}.device={q(f'br-vlan{vlan_id}')}",
+        f"uci set network.{iface}.proto={q(vlan_proto)}",
+        f"uci -q delete network.{iface}.dns",
+    ]
+    if static:
+        interface_cmds += [
+            f"uci set network.{iface}.ipaddr={q(ipaddr)}",
+            f"uci set network.{iface}.netmask={q(mask)}",
+            f"uci set network.{iface}.gateway={q(gateway)}",
+            f"uci add_list network.{iface}.dns={q(gateway)}",
+        ]
+    else:
+        interface_cmds += [f"uci -q delete network.{iface}.{opt}" for opt in ("ipaddr", "netmask", "gateway")]
+
+    location = find_switch_vlan(vlan_id, ssh)
+    if location:
+        current = {
+            "vlan": run(ssh, f"uci -q get {location}.vlan").strip(),
+            "description": run(ssh, f"uci -q get {location}.description").strip(),
+            "ports": run(ssh, f"uci -q get {location}.ports").strip(),
+            "proto": run(ssh, f"uci -q get network.{iface}.proto").strip(),
+            "ipaddr": run(ssh, f"uci -q get network.{iface}.ipaddr").strip(),
+            "netmask": run(ssh, f"uci -q get network.{iface}.netmask").strip(),
+            "gateway": run(ssh, f"uci -q get network.{iface}.gateway").strip(),
+        }
+        # (a changed network or gateway used to be missed here)
+        wanted = {"vlan": str(vlan_id), "description": description, "ports": ports,
+                  "proto": vlan_proto, "ipaddr": ipaddr,
+                  "netmask": mask, "gateway": gateway}
+        if current == wanted:
+            print(f"[{device_name}]: No changes found for VLAN {vlan_id}")
+            return
+        print(f"[{device_name}]: Updating existing VLAN {vlan_id} at {location}")
+        cmds = [
+            f"uci set {location}.vlan={q(vlan_id)}",
+            f"uci set {location}.description={q(description)}",
+            f"uci set {location}.ports={q(ports)}",
+        ] + interface_cmds
+    else:
+        print(f"[{device_name}]: Creating new VLAN {vlan_id}")
+        cmds = [
+            "uci add network switch_vlan",
+            f"uci set network.@switch_vlan[-1].device={q(info['SWITCH_DEV'])}",
+            f"uci set network.@switch_vlan[-1].vlan={q(vlan_id)}",
+            f"uci set network.@switch_vlan[-1].description={q(description)}",
+            f"uci set network.@switch_vlan[-1].ports={q(ports)}",
+            f"uci set network.{iface}dev='device'",
+            f"uci set network.{iface}dev.type='bridge'",
+            f"uci set network.{iface}dev.name={q(f'br-vlan{vlan_id}')}",
+            f"uci add_list network.{iface}dev.ports={q(str(info['CPU_PORT_DEV']) + '.' + str(vlan_id))}",
+        ] + interface_cmds
+
+    run_script(ssh, cmds + ["uci commit network"])
+
+
+def delete_removed_swconfig_vlans(device, vlans, ssh, control="1"):
+    """Delete switch VLANs that are no longer in network.json (the control-plane VLAN is protected)."""
+    device_name = device["name"]
+    configured = set(str(v) for v in vlans)
+    sections = run(ssh, r"uci show network | grep -o '@switch_vlan\[[0-9]*\]' | sort -u").split()
+
+    # delete from the highest index down so the @switch_vlan[N] indexes stay valid
+    for section in sorted(sections, key=lambda s: int(s.split("[")[1].rstrip("]")), reverse=True):
+        router_vlan_id = run(ssh, f"uci -q get network.{section}.vlan").strip()
+        if router_vlan_id in configured:
+            continue
+        if router_vlan_id == control:
+            print(f"[{device_name}]: Skipping VLAN {control} - the control plane, protected")
+            continue
+        print(f"[{device_name}]: Deleting VLAN {router_vlan_id} ({section}) - not in config")
+        run_script(ssh, [
+            f"uci -q delete network.vlan{router_vlan_id}dev",
+            f"uci -q delete network.vlan{router_vlan_id}",
+            f"uci delete network.{section}",
+            "uci commit network",
+        ])
+
+
+# ---------------------------------------------------------------------------
+# DSA switches and plain NICs
+#
+# All ports go into one VLAN-aware bridge (br-lan). Every VLAN becomes a
+# bridge-vlan section and an interface vlan<id> on br-lan.<id>, so wifi can
+# keep using network='vlan<id>' like on swconfig.
+# ---------------------------------------------------------------------------
+
+def apply_bridge_vlans(device, info, vlans, ssh, control="1", addresses=None):
+    device_name = device["name"]
+    lan_ports = info.get("LAN_PORTS", "").split()
+    wan_ports = info.get("WAN_PORT", "").split()
+    all_ports = lan_ports + wan_ports
+    if not all_ports:
+        print(f"[{device_name}]: no ports detected, skipping VLANs")
+        return
+
+    before = run(ssh, "uci show network")
+    sections = parse_uci_show(before)
+
+    # the flat bridge made by the first boot script is replaced by br-lan
+    cmds = [f"uci -q delete network.{s}" for s, o in sections.items()
+            if VLAN_IFACE.fullmatch(s[:-3] if s.endswith("dev") else "") and o.get("_type") == "device"]
+
+    cmds += [
+        f"uci set network.{BRIDGE_SECTION}='device'",
+        f"uci set network.{BRIDGE_SECTION}.type='bridge'",
+        f"uci set network.{BRIDGE_SECTION}.name={q(BRIDGE_NAME)}",
+        f"uci -q delete network.{BRIDGE_SECTION}.ports",
+    ]
+    cmds += [f"uci add_list network.{BRIDGE_SECTION}.ports={q(p)}" for p in all_ports]
+
+    for vlan_id, vlan_config in vlans.items():
+        section = f"bv{vlan_id}"
+        lan_flag = "u*" if vlan_config["lan-untagged"] else "t"
+        wan_flag = "t" if vlan_config["wan-is-tagged"] else "u*"
+        vlan_proto = vlan_config["proto"]
+        iface = f"vlan{vlan_id}"
+
+        cmds += [
+            f"uci set network.{section}='bridge-vlan'",
+            f"uci set network.{section}.device={q(BRIDGE_NAME)}",
+            f"uci set network.{section}.vlan={q(vlan_id)}",
+            f"uci set network.{section}.description={q(vlan_config.get('description', ''))}",
+            f"uci -q delete network.{section}.ports",
+        ]
+        cmds += [f"uci add_list network.{section}.ports={q(f'{p}:{lan_flag}')}" for p in lan_ports]
+        cmds += [f"uci add_list network.{section}.ports={q(f'{p}:{wan_flag}')}" for p in wan_ports]
+
+        cmds += [
+            f"uci set network.{iface}='interface'",
+            f"uci set network.{iface}.device={q(f'{BRIDGE_NAME}.{vlan_id}')}",
+            f"uci set network.{iface}.proto={q(vlan_proto)}",
+            f"uci -q delete network.{iface}.dns",
+        ]
+        if vlan_proto == "static":
+            cmds += [
+                f"uci set network.{iface}.ipaddr={q((addresses or {}).get(str(vlan_id)) or device['host'])}",
+                f"uci set network.{iface}.netmask={q(netmask(vlan_config))}",
+                f"uci set network.{iface}.gateway={q(vlan_config['gateway'])}",
+                f"uci add_list network.{iface}.dns={q(vlan_config['gateway'])}",
+            ]
+        else:
+            cmds += [f"uci -q delete network.{iface}.{opt}" for opt in ("ipaddr", "netmask", "gateway")]
+
+    # VLANs on the router that are no longer in network.json (the control plane is protected)
+    configured = set(str(v) for v in vlans)
+    for section, opts in sections.items():
+        if opts.get("_type") != "bridge-vlan" or opts.get("device") != BRIDGE_NAME:
+            continue
+        router_vlan_id = opts.get("vlan")
+        if router_vlan_id in configured:
+            continue
+        if router_vlan_id == control:
+            print(f"[{device_name}]: Skipping VLAN {control} - the control plane, protected")
+            continue
+        print(f"[{device_name}]: Deleting VLAN {router_vlan_id} ({section}) - not in config")
+        cmds += [f"uci -q delete network.{section}", f"uci -q delete network.vlan{router_vlan_id}"]
+
+    run_script(ssh, cmds)
+    ports = " ".join(all_ports)
+    if run(ssh, "uci show network") == before:
+        run(ssh, "uci revert network")
+        print(f"[{device_name}]: No VLAN changes ({info['SWITCH_TYPE']}, ports: {ports})")
+    else:
+        run(ssh, "uci commit network")
+        print(f"[{device_name}]: VLANs updated on {BRIDGE_NAME} ({info['SWITCH_TYPE']}, ports: {ports})")
+
+
+if __name__ == "__main__":
+    import sys
+    from runner import run_steps
+    sys.exit(run_steps([apply], description=__doc__))

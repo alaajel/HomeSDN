@@ -1,0 +1,7 @@
+# kept out of the build (the context is the repo root): your data, builds,
+# caches. .git stays in: the first stage packages from it (the commit for the
+# footer); the image itself never has it.
+data
+build
+**/__pycache__
+**/*.pyc

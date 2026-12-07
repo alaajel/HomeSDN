@@ -1,0 +1,34 @@
+# SPDX-License-Identifier: AGPL-3.0-only
+#
+# HomeSDN with Docker Compose. From this folder:
+#
+#   docker compose up -d --build          then open http://127.0.0.1:8080/setup
+#
+# The image is built from a package (package.py), so the footer shows the
+# commit it was built from by itself.
+
+services:
+  homesdn:
+    build:
+      context: ..                    # the repo root
+      dockerfile: docker/Dockerfile
+    image: homesdn:latest
+    container_name: homesdn
+    restart: unless-stopped
+    ports:
+      # only this machine can open the web UI (it shows wifi passwords); for the
+      # whole network use "8080:8080", ideally behind an HTTPS reverse proxy
+      - "127.0.0.1:8080:8080"
+    volumes:
+      # your network, users, SSH keys, history, built firmware
+      - homesdn-data:/app/data
+    # the server only makes outgoing connections to the APs (SSH) and to
+    # OpenWrt's servers (firmware): the default bridge network reaches your LAN
+    # Discovery (new APs announcing themselves by multicast) needs the host's
+    # network: uncomment these two and remove "ports:" above (the command keeps
+    # the web UI on this machine only: the host's 0.0.0.0 would be every address)
+    # network_mode: host
+    # command: ["./start", "--ip4", "127.0.0.1:8080"]
+
+volumes:
+  homesdn-data:

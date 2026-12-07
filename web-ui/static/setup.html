@@ -1,0 +1,41 @@
+<!doctype html>
+<!-- SPDX-License-Identifier: AGPL-3.0-only -->
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>HomeSDN · First setup</title>
+<script src="/static/theme.js"></script>
+<link rel="stylesheet" href="/static/style.css">
+</head>
+<body class="login-page">
+<form id="setup" class="panel login-box" autocomplete="off">
+  <h1>HomeSDN</h1>
+  <p class="muted small">There are no users yet. Create the first one: it will be an <b>admin</b> and can add
+    the others. This page closes as soon as the first user exists.</p>
+  <label class="field">Username
+    <input type="text" id="username" autocomplete="username" autocapitalize="none" pattern="[A-Za-z0-9_.\-]{1,32}"
+      title="letters, digits, . _ - (up to 32)" required autofocus>
+  </label>
+  <label class="field">Password
+    <input type="password" id="password" autocomplete="new-password" minlength="8" required>
+  </label>
+  <label class="field">Password again
+    <input type="password" id="password2" autocomplete="new-password" minlength="8" required>
+  </label>
+  <p id="setup-error" class="error" hidden></p>
+  <button type="submit" class="primary" id="setup-btn">Create admin and log in</button>
+</form>
+<div class="panel login-box">
+  <h2>Or restore a backup</h2>
+  <p class="muted small">An export from Settings → Backup and restore (a .tar.gz): your network, settings, users,
+    keys, history. The server starts again with it; then log in with a user from the backup.</p>
+  <input type="file" id="restore-file" accept=".tar.gz,.tgz,application/gzip">
+  <p id="restore-error" class="error" hidden></p>
+  <button id="restore-btn" disabled>Restore and start</button>
+</div>
+<footer class="about about-short">HomeSDN · free software under the
+  <a href="/license" target="_blank" rel="noopener">AGPL-3.0-only</a></footer>
+<script src="/static/setup.js"></script>
+</body>
+</html>

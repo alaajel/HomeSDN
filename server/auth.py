@@ -1,0 +1,462 @@
+#!/usr/bin/env python3
+# SPDX-License-Identifier: AGPL-3.0-only
+
+"""GUI logins: users with hashed passwords and permissions (data/users.json).
+
+    python3 server/auth.py add NAME [PERMS]       add a user (asks for the password)
+    python3 server/auth.py passwd NAME            change a password
+    python3 server/auth.py perms NAME PERMS       set the permissions
+    python3 server/auth.py remove NAME
+    python3 server/auth.py list
+
+PERMS is a comma separated list, e.g.  admin   or   overview,history,wifi
+(none = can only log in, change their password and log out):
+
+    admin          everything, including users and the raw JSON (Advanced)
+    overview       see the Overview: APs, clients, status
+    history        see the History: client moves between APs
+    wifi           wifi networks: edit them and see their passwords
+    access-points  add / remove / edit APs (name, IP, fixed BSSIDs)
+    vlans          add / remove / edit VLANs and firewall zones
+    channels       channels, width, power, country; the channel planner
+    roaming        usteer settings; the roaming calculator
+    apply          push changes to the APs (Apply tab)
+    reboot         reboot APs
+    firmware       build images and flash APs (flashing wipes an AP)
+
+Passwords are stored as scrypt hashes with a random salt per user, never in
+plain text. users.json is only readable by you (mode 600) and is not in git.
+When it has at least one user, the GUI asks for a login.
+Sessions are saved in data/sessions.json, so a server restart doesn't log
+anyone out. That file holds no usable tokens: only their SHA-256, and only a
+fingerprint of the password hash (to end sessions when the password changes).
+How long a login lasts is in data/settings.json (sessions.idle_hours, 0 =
+never expires; sessions.max_days, 0 = no limit while in use); the lockout and password length too (login.*).
+"""
+import base64
+import getpass
+import hashlib
+import hmac
+import json
+import os
+import re
+import secrets
+import sys
+import threading
+import time
+
+import paths
+import settings
+
+USERS_PATH = paths.DATA_DIR / "users.json"
+SESSIONS_PATH = paths.DATA_DIR / "sessions.json"
+SAVE_EVERY = 300            # s: save a session's new expiry at most this often
+SCRYPT = {"n": 2 ** 14, "r": 8, "p": 1}
+NAME_RE = re.compile(r"[A-Za-z0-9_.-]{1,32}")
+
+PERMISSIONS = {
+    "admin": "everything, including users and the raw JSON",
+    "overview": "see the Overview: APs, clients, status",
+    "history": "see the History: client moves between APs",
+    "wifi": "wifi networks: edit them and see their passwords",
+    "access-points": "add / remove / edit APs (name, IP, fixed BSSIDs)",
+    "vlans": "add / remove / edit VLANs (changing them restarts the network on the APs)",
+    "channels": "channels, width, power, country; the channel planner",
+    "roaming": "usteer settings; the roaming calculator",
+    "apply": "push changes to the APs",
+    "reboot": "reboot APs",
+    "firmware": "build images and flash APs (flashing wipes an AP)",
+}
+
+_users_lock = threading.RLock()   # re-entrant: first_admin holds it across add_user
+
+
+def _b64(b):
+    return base64.b64encode(b).decode()
+
+
+def hash_password(password):
+    salt = secrets.token_bytes(16)
+    dk = hashlib.scrypt(password.encode(), salt=salt, dklen=32, **SCRYPT)
+    return f"scrypt${SCRYPT['n']}${SCRYPT['r']}${SCRYPT['p']}${_b64(salt)}${_b64(dk)}"
+
+
+def check_password(password, stored):
+    try:
+        kind, n, r, p, salt, dk = stored.split("$")
+        if kind != "scrypt":
+            return False
+        want = base64.b64decode(dk)
+        got = hashlib.scrypt(password.encode(), salt=base64.b64decode(salt), dklen=len(want),
+                             n=int(n), r=int(r), p=int(p))
+    except (ValueError, TypeError):
+        return False
+    return hmac.compare_digest(got, want)
+
+
+# a hash to check against for unknown users, so a wrong name takes as long
+# as a wrong password (doesn't tell which names exist)
+_DUMMY = hash_password(secrets.token_hex(8))
+
+
+def load_users():
+    try:
+        with open(USERS_PATH) as f:
+            return json.load(f).get("users", {})
+    except FileNotFoundError:
+        return {}
+
+
+def save_users(users):
+    USERS_PATH.parent.mkdir(parents=True, exist_ok=True)
+    tmp = USERS_PATH.with_suffix(".tmp")
+    fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+    with os.fdopen(fd, "w") as f:
+        json.dump({"users": users}, f, indent=4)
+        f.write("\n")
+    os.replace(tmp, USERS_PATH)
+    os.chmod(USERS_PATH, 0o600)
+
+
+# ---------- permissions ----------
+
+def permissions_of(name):
+    """The user's permissions (a set); "admin" means all of them."""
+    perms = set(load_users().get(name, {}).get("permissions", []))
+    return set(PERMISSIONS) if "admin" in perms else perms
+
+
+def allowed(name, perm):
+    """name "" = login is off (no users): everything is allowed."""
+    if name == "":
+        return True
+    return perm in permissions_of(name)
+
+
+def parse_permissions(value):
+    """'wifi, apply' or a list -> sorted list; raises ValueError on unknown ones."""
+    items = value if isinstance(value, list) else str(value or "").split(",")
+    perms = sorted({str(p).strip() for p in items if str(p).strip()})
+    unknown = [p for p in perms if p not in PERMISSIONS]
+    if unknown:
+        raise ValueError(f"unknown permission(s): {', '.join(unknown)} "
+                         f"(choose from: {', '.join(PERMISSIONS)})")
+    return ["admin"] if "admin" in perms else perms
+
+
+# ---------- user management (used by the command line and the GUI) ----------
+
+def min_password():
+    return int(settings.get("login", "min_password"))
+
+
+def _check_password_ok(password):
+    if not isinstance(password, str) or len(password) < min_password():
+        raise ValueError(f"the password needs at least {min_password()} characters")
+
+
+def _admins(users):
+    return [n for n, u in users.items() if "admin" in u.get("permissions", [])]
+
+
+def list_users():
+    """[{"name", "permissions", "created"}] (no hashes)."""
+    return [{"name": n, "permissions": u.get("permissions", []), "created": u.get("created")}
+            for n, u in sorted(load_users().items())]
+
+
+def add_user(name, password, permissions=()):
+    with _users_lock:
+        users = load_users()
+        if not isinstance(name, str) or not NAME_RE.fullmatch(name):
+            raise ValueError("user names: letters, digits, . _ - (up to 32)")
+        if name in users:
+            raise ValueError(f"user {name} already exists")
+        _check_password_ok(password)
+        perms = parse_permissions(permissions)
+        if not users and "admin" not in perms:
+            raise ValueError("the first user has to be an admin (or nobody could manage users)")
+        users[name] = {"hash": hash_password(password), "permissions": perms, "created": int(time.time())}
+        save_users(users)
+
+
+def first_admin(name, password):
+    """The first-run setup: create an admin, but only while there are no users."""
+    with _users_lock:   # check and create in one go: two setups at once can't both win
+        if load_users():
+            raise PermissionError("setup is closed: there are users already")
+        add_user(name, password, ["admin"])   # checks the name and password
+
+
+def set_password(name, password):
+    with _users_lock:
+        users = load_users()
+        if name not in users:
+            raise ValueError(f"no user {name}")
+        _check_password_ok(password)
+        users[name]["hash"] = hash_password(password)   # its open sessions end
+        save_users(users)
+
+
+def set_permissions(name, permissions):
+    with _users_lock:
+        users = load_users()
+        if name not in users:
+            raise ValueError(f"no user {name}")
+        perms = parse_permissions(permissions)
+        if "admin" not in perms and _admins(users) == [name]:
+            raise ValueError(f"{name} is the last admin: make someone else admin first")
+        users[name]["permissions"] = perms
+        save_users(users)
+
+
+def remove_user(name):
+    with _users_lock:
+        users = load_users()
+        if name not in users:
+            raise ValueError(f"no user {name}")
+        if _admins(users) == [name] and len(users) > 1:
+            raise ValueError(f"{name} is the last admin: make someone else admin first")
+        del users[name]
+        save_users(users)
+        return bool(users)
+
+
+def _token_id(token):
+    return hashlib.sha256(token.encode()).hexdigest()
+
+
+def _hash_fp(stored):
+    """A short fingerprint of a password hash (not the hash itself)."""
+    return hashlib.sha256(str(stored).encode()).hexdigest()[:16]
+
+
+class Auth:
+    """Who may do what: checks logins, keeps sessions (thread safe, saved
+    across restarts) and answers permission questions. The server makes one
+    and gives it to every way in (the web interface now; others, like a
+    unix socket, later), so they all follow the same rules.
+
+    no_login: while there are no users, everything is open instead of
+    asking for the first admin to be created (--no-login)."""
+
+    def __init__(self, no_login=False):
+        self.no_login = no_login
+        self.lock = threading.Lock()
+        # sha256(token) -> {"user", "fp", "created", "expires", "saved"}
+        self.sessions = self._load()
+        self.fails = {}      # address -> (count, first fail time)
+
+    # ---------- access ----------
+
+    def needs_setup(self):
+        """No users yet (and not --no-login): only creating the first admin is possible."""
+        return not self.no_login and not self.enabled()
+
+    def user_of(self, token):
+        """The user a session token belongs to: "" when login is off
+        (--no-login and no users), None when not logged in / setup needed."""
+        if not self.enabled():
+            return "" if self.no_login else None
+        return self.user(token)
+
+    def can(self, user, perm):
+        """user (from user_of) may do perm."""
+        return user is not None and allowed(user, perm)
+
+    # ---------- session storage ----------
+
+    @staticmethod
+    def idle_seconds():
+        """How long a login lasts without activity; None: forever
+        (idle_hours 0: a login only ends with a logout, a changed password or
+        a removed user; max_days doesn't apply then)."""
+        hours = float(settings.get("sessions", "idle_hours"))
+        return hours * 3600 if hours > 0 else None
+
+    @staticmethod
+    def max_seconds():
+        """How long a login can last at most, however much it's used; None: no
+        limit (max_days 0: only the idle limit logs out; or idle_hours 0)."""
+        if Auth.idle_seconds() is None:
+            return None
+        days = float(settings.get("sessions", "max_days"))
+        return days * 86400 if days > 0 else None
+
+    @staticmethod
+    def _expires(now):
+        idle = Auth.idle_seconds()
+        return None if idle is None else now + idle
+
+    @staticmethod
+    def _alive(s, now):
+        """A session isn't over: not idle too long, not too old (with no limits: always)."""
+        most = Auth.max_seconds()
+        return ((s.get("expires") is None or s["expires"] > now)
+                and (most is None or now - s.get("created", 0) < most))
+
+    def _load(self):
+        try:
+            with open(SESSIONS_PATH) as f:
+                data = json.load(f)
+        except (FileNotFoundError, ValueError):
+            return {}
+        now = time.time()
+        users = load_users()
+        # drop expired ones, and ones of removed users or changed passwords
+        return {k: {**s, "saved": s.get("expires") or 0} for k, s in data.items()
+                if "expires" in s and self._alive(s, now)
+                and s.get("fp") == _hash_fp(users.get(s.get("user"), {}).get("hash"))}
+
+    def _save(self):
+        """Write the sessions (call with self.lock held)."""
+        now = time.time()
+        keep = {k: {f: s[f] for f in ("user", "fp", "created", "expires")}
+                for k, s in self.sessions.items() if self._alive(s, now)}
+        SESSIONS_PATH.parent.mkdir(parents=True, exist_ok=True)
+        tmp = SESSIONS_PATH.with_suffix(".tmp")
+        fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+        with os.fdopen(fd, "w") as f:
+            json.dump(keep, f, indent=1)
+        os.replace(tmp, SESSIONS_PATH)
+        for s in self.sessions.values():
+            s["saved"] = s["expires"] or 0
+
+    @staticmethod
+    def enabled():
+        return bool(load_users())
+
+    def locked_for(self, address):
+        """Seconds this address still has to wait, or 0."""
+        with self.lock:
+            count, since = self.fails.get(address, (0, 0))
+            if count >= int(settings.get("login", "max_fails")):
+                left = float(settings.get("login", "lock_seconds")) - (time.time() - since)
+                if left > 0:
+                    return int(left) + 1
+                self.fails.pop(address, None)
+        return 0
+
+    def login(self, address, name, password):
+        """Returns a session token, or None."""
+        users = load_users()
+        stored = users.get(name, {}).get("hash") if isinstance(name, str) else None
+        ok = check_password(str(password or ""), stored or _DUMMY) and stored is not None
+        with self.lock:
+            if not ok:
+                now = time.time()
+                count, since = self.fails.get(address, (0, now))
+                if now - since > max(60.0, float(settings.get("login", "lock_seconds"))):
+                    count, since = 0, now     # old mistakes don't count any more
+                self.fails[address] = (count + 1, since)
+                # forget addresses that haven't failed for a day (the list can't grow forever)
+                for a, (_, t) in list(self.fails.items()):
+                    if now - t > 86400:
+                        del self.fails[a]
+                return None
+            self.fails.pop(address, None)
+        return self.start_session(name)
+
+    def start_session(self, name):
+        """A new session token for name (after a login or the first-run setup)."""
+        stored = load_users().get(name, {}).get("hash")
+        token = secrets.token_urlsafe(32)
+        now = time.time()
+        with self.lock:
+            self.sessions[_token_id(token)] = {"user": name, "fp": _hash_fp(stored), "created": now,
+                                               "expires": self._expires(now), "saved": 0}
+            self._save()
+        return token
+
+    def user(self, token):
+        """The user of a valid session (and extend it), or None."""
+        if not token:
+            return None
+        key = _token_id(token)
+        now = time.time()
+        with self.lock:
+            s = self.sessions.get(key)
+            if not s:
+                return None
+            if not self._alive(s, now):
+                del self.sessions[key]       # idle too long, or too old
+                self._save()
+                return None
+            was = s["expires"]
+            s["expires"] = self._expires(now)
+            # save the new expiry now and then (and when it starts or stops being forever)
+            if (s["expires"] is None) != (was is None) or (s["expires"] or 0) - s["saved"] > SAVE_EVERY:
+                self._save()
+            user, fp = s["user"], s["fp"]
+        # a removed user or a changed password ends the session
+        if _hash_fp(load_users().get(user, {}).get("hash")) != fp:
+            self.logout(token)
+            return None
+        return user
+
+    def logout(self, token):
+        if not token:
+            return
+        with self.lock:
+            if self.sessions.pop(_token_id(token), None):
+                self._save()
+
+    def refresh(self, token):
+        """After changing your own password: keep this session going."""
+        with self.lock:
+            s = self.sessions.get(_token_id(token or ""))
+            if s:
+                s["fp"] = _hash_fp(load_users().get(s["user"], {}).get("hash"))
+                self._save()
+
+
+def _ask_password():
+    while True:
+        pw = getpass.getpass("password: ")
+        if len(pw) < min_password():
+            print(f"use at least {min_password()} characters")
+            continue
+        if pw != getpass.getpass("again: "):
+            print("they don't match, try again")
+            continue
+        return pw
+
+
+def main(argv=None):
+    argv = sys.argv[1:] if argv is None else argv
+    cmds = {"add": (1, 2), "passwd": (1, 1), "perms": (2, 2), "remove": (1, 1), "list": (0, 0)}
+    if not argv or argv[0] not in cmds or not cmds[argv[0]][0] <= len(argv) - 1 <= cmds[argv[0]][1]:
+        print(__doc__)
+        return 2
+    cmd, args = argv[0], argv[1:]
+    try:
+        if cmd == "list":
+            users = list_users()
+            if not users:
+                print("no users (the server has no login)")
+            for u in users:
+                print(f"{u['name']:<20} {', '.join(u['permissions']) or '(no permissions)'}")
+        elif cmd == "add":
+            perms = parse_permissions(args[1] if len(args) > 1 else ("admin" if not load_users() else ""))
+            add_user(args[0], _ask_password(), perms)
+            print(f"added {args[0]} ({', '.join(perms) or 'no permissions'}). "
+                  "Restart is not needed: a login is needed from now on.")
+        elif cmd == "passwd":
+            if args[0] not in load_users():
+                raise ValueError(f"no user {args[0]}")
+            set_password(args[0], _ask_password())
+            print(f"password of {args[0]} changed, its open sessions are logged out")
+        elif cmd == "perms":
+            set_permissions(args[0], args[1])
+            print(f"{args[0]}: {', '.join(parse_permissions(args[1])) or 'no permissions'}")
+        elif cmd == "remove":
+            left = remove_user(args[0])
+            print(f"removed {args[0]}" + ("" if left else ". No users left: the server has no login now."))
+    except ValueError as e:
+        print(f"error: {e}")
+        return 1
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

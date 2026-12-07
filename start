@@ -1,0 +1,16 @@
+#!/usr/bin/env bash
+# SPDX-License-Identifier: AGPL-3.0-only
+
+# Start HomeSDN: the server (server/), which serves the GUI (web-ui/).
+#
+#   ./start                 uses data/settings.json (listen addresses, intervals, ...)
+#   ./start --interval 2    extra options go to server/server.py (and win over settings.json)
+#
+# Without any GUI user yet, open http://ADDRESS:PORT/setup and create the
+# first (admin) user.
+set -euo pipefail
+
+# run from anywhere: find the repo from where this script is stored
+cd "$(dirname "$(readlink -f "$0")")"
+
+exec python3 server/server.py "$@"
