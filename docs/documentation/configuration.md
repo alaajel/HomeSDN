@@ -88,7 +88,7 @@ What each Apply step uses is described in [How it works](how-it-works.md#applyin
 
 The ISO 3166 country code (two capital letters: `"AE"`, `"DE"`, `"US"`), set on
 every radio of every AP. It decides which channels may be used and how much
-transmit power: get it right, it's the law where you are.
+transmit power. Get it right: it's the law where you are.
 
 ### control-vlan
 
@@ -131,7 +131,7 @@ A list, one object per AP. The order is the order on the pages.
 | `type` | no | its OpenWrt device id (profile), e.g. `tplink_archer-c6-v2`, for firmware builds; `""` when unknown. A new value must be in OpenWrt's device list (checked when OpenWrt's servers can be reached) |
 | `radios` | no | channel, width and power per radio (see below) |
 | `macaddr` | no | fixed BSSIDs (see below) |
-| `mac` | no | the AP's own MAC address (lower case), set when it's adopted: finds it again after a flash ([Discovery](firmware.md#discovery)) |
+| `mac` | no | the AP's own MAC address (lowercase), set when it's adopted: finds it again after a flash ([Discovery](firmware.md#discovery)) |
 
 **`addresses`**: `{ "1": "192.168.0.6", "3": "10.0.3.6" }`
 
@@ -441,7 +441,7 @@ machine only, because the web UI can show wifi passwords. Options of `./start`
 | `firmware.downloads_url` | `https://downloads.openwrt.org` | an `http(s)://` address | where the OpenWrt versions and device lists come from; a mirror with the same layout works |
 | `firmware.build_url` | `https://sysupgrade.openwrt.org` | an `http(s)://` address | the build server (ASU) that builds the images; OpenWrt's, or your own |
 
-### SSH
+### Discovery and SSH
 
 | Option | Default | What |
 |---|---|---|

@@ -7,8 +7,8 @@ again afterwards, by itself.
 
 The images only allow SSH key logins. The **server's own key** (made on its
 first start) is always in them, so HomeSDN can manage every AP it flashes.
-To log in to the APs yourself too, add **your SSH public key** (Firmware → SSH
-keys put on the APs, e.g. the contents of `~/.ssh/id_ed25519.pub`) before
+To log in to the APs yourself too, add **your SSH public key** under Firmware →
+*SSH keys put on the APs* (e.g. the contents of `~/.ssh/id_ed25519.pub`) before
 building; without it the APs can only be reached through HomeSDN.
 
 ## Building

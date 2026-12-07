@@ -28,7 +28,7 @@ python3 server/auth.py perms NAME PERMS           # set the permissions
 python3 server/auth.py remove NAME
 ```
 
-`PERMS` is a comma separated list, e.g. `admin`, or `overview,history,wifi`
+`PERMS` is a comma-separated list, e.g. `admin`, or `overview,history,wifi`
 (empty: they can only log in and change their password). The first user added
 gets `admin` when none is given. No restart needed.
 

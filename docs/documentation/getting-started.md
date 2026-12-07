@@ -69,7 +69,7 @@ firewall zone only if the APs have an address on it.
 
 **Network → Wi-Fi networks → Add network**:
 
-- **Name**: an internal name (letters, digits, `_`), **SSID**: what devices see.
+- **Name**: an internal name (letters, digits, `_`); **SSID**: what devices see.
 - **Band**: 2.4, 5 or 6 GHz. For one SSID on two bands, add it twice (e.g.
   `home` on 2.4 GHz and `home_5ghz` on 5 GHz with the same SSID and password).
 - **VLAN**, **Security** (WPA2, WPA2/WPA3, WPA3, ...), **Password**.

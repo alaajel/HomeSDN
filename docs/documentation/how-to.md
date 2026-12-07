@@ -25,7 +25,7 @@ changes*), which pushes what you saved to the APs.
    Network → Devices → **Discovered** (it announces itself; the server checks it
    over SSH with its own key first). Give it a name and press **Adopt**.
 4. Reserve the address it shows in your router (it keeps its DHCP address).
-   With automatic setup on, it gets everything by itself; else **Apply changes**.
+   With automatic setup on, it gets everything by itself; otherwise press **Apply changes**.
 
 If it doesn't show up (the server isn't on the control plane's network, e.g. a
 router in between, or Docker without host networking): Network → Devices →
@@ -99,7 +99,7 @@ Flashing wipes the AP: wifi is off on it for a few minutes.
 ## Plan the channels
 
 1. Network → Channels → **Plan**: finds which APs cover the same area and picks
-   channels and widths so neighbours don't share.
+   channels and widths so neighbours don't share one.
 2. **Save plan**, then **Apply changes** (the radios step).
 
 ## Give someone limited access

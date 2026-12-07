@@ -175,7 +175,7 @@ server {
 }
 ```
 
-(The certificate from certbot or another ACME client; renewing it is up to you.)
+(Get the certificate from certbot or another ACME client; renewing it is up to you.)
 
 ### With Docker Compose
 
@@ -209,7 +209,7 @@ homesdn.example.com {
 
 - **Keep the `Host` header**: HomeSDN refuses changes whose `Origin` doesn't match
   the `Host` it sees (protection against other sites). Caddy passes it as it
-  is; nginx needs `proxy_set_header Host $host;`. Without it saving anything
+  is; nginx needs `proxy_set_header Host $host;`. Without it, saving anything
   fails with *request from another site*.
 - **Don't publish HomeSDN's own port**: leave it on `127.0.0.1:8080` (or, in
   Docker, unpublished), so the only way in is through HTTPS.

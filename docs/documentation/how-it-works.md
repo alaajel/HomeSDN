@@ -20,7 +20,7 @@
 - **The server** (`server/`) does all the work: it reads the APs' status, keeps
   the history, runs apply and firmware jobs, checks permissions.
 - **The web interface** (`web-ui/`) is only the HTTP side: the page, and its
-  requests turned into calls of the server. Other ways in (a command line, a
+  requests turned into calls to the server. Other ways in (a command line, a
   unix socket) can use the same server object later.
 
 ## The folders

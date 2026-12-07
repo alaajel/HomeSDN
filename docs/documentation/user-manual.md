@@ -165,7 +165,7 @@ control plane, and not of APs set to static themselves).
 - **Wireless country**: sets the allowed channels and power on every radio.
 - **Plan channels**: finds which APs cover the same area (from the signal each AP
   hears from the same devices: nothing is scanned) and picks channels and widths
-  so neighbours don't share. Choose the samples, the channels per band, *only my
+  so neighbours don't share one. Choose the samples, the channels per band, *only my
   devices*, *keep widths*, *use channels with radar*. Review the plan, then
   **Save plan** (saved to `network.json`, ready to apply) or **Only fill in the
   table** (to adjust it first).

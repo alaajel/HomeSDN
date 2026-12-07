@@ -60,7 +60,7 @@ git config --global user.name  "Jane Doe"
 git config --global user.email "jane@example.com"
 ```
 
-Use a real name and an email you can be reached at. Nothing else is needed
+Use a real name and an email you can be reached at. Nothing else is needed.
 
 ## Your data stays out
 

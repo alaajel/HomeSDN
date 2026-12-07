@@ -15,16 +15,18 @@ tar czf homesdn-data-$(date +%F).tar.gz -C /opt/homesdn data
 systemctl start homesdn
 ```
 
-and to restore, put `data/` back next to `server/`.
+To restore, stop HomeSDN, put `data/` back next to `server/`, and start it again.
 
 Either way the backup holds the wifi passwords and SSH keys: keep it private.
-`data/images/` (built firmware) doesn't need one: images can be built again.
+`data/images/` (built firmware) doesn't need backing up, since images can be
+built again: you can leave it out of a backup made by hand.
 
 Saving `network.json` from the web UI also keeps the previous version as
 `data/network.json.bak`.
 
 **Moving HomeSDN to another machine**: Export on the old one, install the new
-one, Import, restart. The APs keep trusting it: the server's SSH key comes along.
+one, and Import there (*Or restore a backup* on its setup page): it restarts
+by itself. The APs keep trusting it: the server's SSH key comes along.
 
 ## Upgrading
 
@@ -44,8 +46,8 @@ python3 package.py --dir OUT    # the same files in the folder OUT (e.g. for a D
 
 - It takes the files git tracks, and new files git doesn't ignore; never
   `data/`, `build/` or Python caches.
-- It writes into the **packaged** `server/project.toml` the commit, branch, its
-  date, and whether there were uncommitted changes (`modified`). The footer of a
+- It writes into the **packaged** `server/project.toml` the commit, its
+  date, the branch, and whether there were uncommitted changes (`modified`). The footer of a
   packaged HomeSDN shows them. Your checkout's `project.toml` isn't changed.
 - `build/` is ignored by git.
 
