@@ -81,15 +81,14 @@ let pending = {};          // {AP name: {step: reason}} from the server
 let pendingTimer = null;
 let autoPending = [];      // flashed APs waiting for the automatic setup (auto_setup.state())
 let jobRunning = false;
-let navHidden = false;
-let steerDefaults = null;  // usteer's defaults, from the server (network/usteer.py)     // the Overview's "Hide navbar" (see applyNav)
+let navHidden = false;     // the Overview's "Hide navbar" (see applyNav)
+let steerDefaults = null;  // usteer's defaults, from the server (network/usteer.py)
 const can = (perm) => me.permissions.includes(perm);
 
 async function showUser() {
   try {
     me = await api("GET", "/api/me");
   } catch (e) { return; }
-  // the navbar only shows the tabs this user may open
   // the navbar only shows the pages (and groups) this user may open
   document.querySelectorAll("#subtabs button").forEach((b) => (b.hidden = !tabAllowed(b.dataset.tab)));
   document.querySelectorAll("#tabs button").forEach((b) => (b.hidden = !groupTabs(b.dataset.group).length));
@@ -653,7 +652,7 @@ function renderAp(d) {
 
   const radios = [...(sel ? bySsid.get(sel) : d.radios)].sort((a, b) => bandOrder(a) - bandOrder(b));
   const channels = sel ? `<div class="radios">${radios.map((r) =>
-      `<span><span class="pill ${BAND_CLASS[r.band]}">${r.band}</span> ch ${esc(r.channel ?? "?")} · ${r.clients.length}</span>`).join("")}</div>` : "";
+      `<span><span class="pill ${BAND_CLASS[r.band] || "unknown"}">${esc(r.band)}</span> ch ${esc(r.channel ?? "?")} · ${r.clients.length}</span>`).join("")}</div>` : "";
 
   const clients = radios.flatMap((r) => r.clients.map((c) => ({ ...c, ssid: r.ssid, band: r.band, host: d.host, ap: d.name })))
     .filter((c) => !ovQuery || macMatch(c.mac))
@@ -837,17 +836,55 @@ function wifiClashes() {
   }));
   return { bad, msgs };
 }
+// one network's problems, found before saving: [field, message]. 6 GHz only allows WPA3 (SAE)
+// or OWE, and the name and SSID follow the server's rules; a bad password isn't caught by the
+// server at all, but hostapd won't start that network on the AP
+const SIX_G_SECURITY = new Set(["sae", "owe"]);
+const PSK_KEY = new Set(["psk", "psk2", "psk-mixed", "sae-mixed"]);   // WPA-PSK: 8-63 characters, or 64 hex digits
+const WIFI_NAME = /^[A-Za-z0-9_]+$/;
+function wifiRowProblems(w, list) {
+  const out = [];
+  const sec = splitEncryption(w.encryption)[0], key = String(w.key ?? "");
+  const label = w.name || "(no name)";
+  if (!WIFI_NAME.test(w.name || "")) out.push(["name", `${label}: the name may only have letters, digits and _`]);
+  else if (list.filter((x) => x.name === w.name).length > 1) out.push(["name", `two networks are called ${w.name}`]);
+  const ssidBytes = new TextEncoder().encode(w.ssid || "").length;
+  if (!ssidBytes) out.push(["ssid", `${label}: the SSID is empty`]);
+  else if (ssidBytes > 32) out.push(["ssid", `${label}: the SSID is longer than 32 bytes`]);
+  if (w.band === "6G" && !SIX_G_SECURITY.has(sec)) out.push(["sec", `${label} is on 6 GHz, which only allows WPA3-SAE or OWE`]);
+  if (PSK_KEY.has(sec) && !(key.length >= 8 && key.length <= 63) && !/^[0-9a-fA-F]{64}$/.test(key)) {
+    out.push(["key", `${label}: the password needs 8 to 63 characters`]);
+  } else if (sec === "sae" && !key) out.push(["key", `${label}: the password is empty`]);
+  return out;
+}
+function wifiProblems() {
+  const list = draft["wifi-networks"];
+  return [...new Set(list.flatMap((w) => wifiRowProblems(w, list).map(([, m]) => m)))];   // a shared name: said once
+}
 function markWifiClashes() {
-  const { bad, msgs } = wifiClashes();
+  const { bad, msgs: clashes } = wifiClashes();
+  const list = draft["wifi-networks"];
+  document.querySelectorAll("#wifi-table [data-k=name], #wifi-table [data-k=ssid], #wifi-table [data-k=key], #wifi-table [data-sec]")
+    .forEach((el) => {
+      const field = el.dataset.k || "sec";
+      const hit = wifiRowProblems(list[el.dataset.i], list).filter(([f]) => f === field).map(([, m]) => m);
+      el.classList.toggle("bad", hit.length > 0);
+      if (field === "sec" || hit.length) el.title = hit.join("\n") || "security";
+      else if (field !== "name") el.removeAttribute("title");
+      else el.title = "letters, digits and _";
+    });
+  const msgs = clashes.length
+    ? [`Same SSID on the same band: ${clashes.join("; ")}. Give one of them another band.`] : [];
+  msgs.push(...wifiProblems());
   document.querySelectorAll('#wifi-table select[data-k="band"]').forEach((el) => {
     const hit = bad.has(Number(el.dataset.i));
     el.classList.toggle("bad", hit);
-    el.title = hit ? msgs.filter((m) => m.includes(draft["wifi-networks"][el.dataset.i].name)).join("\n")
+    el.title = hit ? clashes.filter((m) => m.includes(draft["wifi-networks"][el.dataset.i].name)).join("\n")
                      + ": give one of them another band" : "";
   });
   const box = $("#wifi-clash");
   box.hidden = !msgs.length;
-  box.textContent = msgs.length ? `Same SSID on the same band: ${msgs.join("; ")}. Give one of them another band.` : "";
+  box.textContent = msgs.join(" · ");
 }
 
 function renderWifi() {
@@ -1078,7 +1115,21 @@ const hasPrefix = (v) => v.proto === "static" || (v.proto === "dhcp" && !!(v.net
 function syncHost(d) {
   d.host = apAddress(d, controlVlan());
 }
+// the AP names: the server's rules (they become hostnames), and no two the same
+function apNameProblems() {
+  const names = deviceNames();
+  return [...new Set(names.flatMap((n) => !AP_NAME.test(n || "") ? [`AP name "${n}": letters, digits, - and _ only (up to 63, no spaces)`]
+    : names.filter((x) => x === n).length > 1 ? [`two APs are called ${n}`] : []))];
+}
 function markHosts() {
+  const names = deviceNames();
+  document.querySelectorAll('#dev-table input[data-k="name"]').forEach((el) => {
+    const n = names[el.dataset.i] ?? "";
+    const why = !AP_NAME.test(n) ? "letters, digits, - and _ only (up to 63, no spaces)"
+      : names.filter((x) => x === n).length > 1 ? `another AP is called ${n}` : "";
+    el.classList.toggle("bad", !!why);
+    el.title = why;
+  });
   const probs = hostProblems();
   document.querySelectorAll("#dev-table input[data-addr]").forEach((el) => {
     const d = draft["access-points"][el.dataset.i];
@@ -1216,6 +1267,10 @@ function showVlanProblems() {
   const probs = [...vlanProblems(), ...hostProblems()];
   $("#vlan-problems").hidden = !probs.length;
   $("#vlan-problems").textContent = probs.join("; ");
+  // the Devices tab: its own problems (the AP names and addresses), not only red outlines
+  const devProbs = [...apNameProblems(), ...hostProblems()];
+  $("#dev-problems").hidden = !devProbs.length;
+  $("#dev-problems").textContent = devProbs.join("; ");
   markHosts();
 }
 
@@ -1306,6 +1361,10 @@ $("#vlan-table tbody").addEventListener("click", (ev) => {
   }
   renderVlans(); renderWifi(); renderSteer(); renderDevices(); updateDirty();
 });
+// Enter in the "new VLAN id" / "zone name" box adds it, like the button next to it
+for (const [box, btn] of [["#vlan-new-id", "#vlan-add"], ["#zone-new", "#zone-add"]]) {
+  $(box).addEventListener("keydown", (ev) => { if (ev.key === "Enter") { ev.preventDefault(); $(btn).click(); } });
+}
 $("#vlan-add").onclick = () => {
   const id = String(Number($("#vlan-new-id").value));
   if (!/^\d+$/.test(id) || id < 2 || id > 4094) return toast("VLAN id must be a number from 2 to 4094", true);
@@ -1360,6 +1419,8 @@ function renderDevices() {
     <td class="dev-st" data-st="storage" data-i="${i}"></td>
     <td class="dev-actions"><button data-reboot="${i}" title="restart this AP">Reboot</button>
       <button class="icon" data-del="${i}" title="stop managing this AP">✕</button></td></tr>`).join("");
+  // only "reboot": the list is read-only (also from the keyboard, not only the mouse: see body.no-ap-edit)
+  if (!can("access-points")) document.querySelectorAll("#dev-table input, #dev-table select").forEach((el) => (el.disabled = true));
   updateDeviceStatus();
   updateTypeChecks();
   markHosts();
@@ -1416,7 +1477,7 @@ function updateDeviceStatus() {
         }
         break;
       case "model":
-        html = s && s.online ? `${esc(s.model || "?")}<br><span class="muted small">${esc((s.release || "").replace(/^OpenWrt /, "OpenWrt "))}</span>
+        html = s && s.online ? `${esc(s.model || "?")}<br><span class="muted small">${esc(s.release || "")}</span>
           <br>${buildTag(s)}` : "–";
         break;
       case "uptime":
@@ -1532,8 +1593,12 @@ $("#dev-table tbody").addEventListener("click", async (ev) => {
   updateDirty();
 });
 $("#dev-add").onclick = () => {
-  draft["access-points"].push({ name: `ap${draft["access-points"].length + 1}`, addresses: {}, host: "" });
+  // a name no AP has yet (after a delete, "ap<count+1>" can be taken)
+  let n = draft["access-points"].length + 1;
+  while (deviceNames().includes(`ap${n}`)) n++;
+  draft["access-points"].push({ name: `ap${n}`, addresses: {}, host: "" });
   renderDevices();
+  showVlanProblems();
   updateDirty();
 };
 
@@ -1739,11 +1804,13 @@ function renderCountry() {
   $("#ch-country").innerHTML = options(opts, cur);
 }
 
+let show6gAuto = false;   // "show 6 GHz" was ticked by itself already
 function renderRadios() {
   if (!draft) return;   // config not loaded yet
   renderCountry();
+  // an AP with 6 GHz: show those rows, once (after that the checkbox is the user's)
   const has6 = draft["access-points"].some((d) => (d.radios && d.radios["6G"]) || capsFor(d.name, "6G"));
-  if (has6) $("#show-6g").checked = true;
+  if (has6 && !show6gAuto) { $("#show-6g").checked = true; show6gAuto = true; }
   const bands = RADIO_BANDS.filter(([b]) => b !== "6G" || $("#show-6g").checked);
   $("#radio-table tbody").innerHTML = draft["access-points"].map((d, i) => bands.map(([b, label], j) => {
     const r = (d.radios || {})[b] || {};
@@ -1991,6 +2058,8 @@ function renderSteer() {
         return `<option value="vlan${id}"${v === `vlan${id}` ? " selected" : ""}${off ? " disabled" : ""}>VLAN ${id}${d.description ? ` · ${esc(d.description)}` : ""}${off ? " (no address)" : ""}</option>`;
       });
       if (v && !vlanIds().some((id) => v === `vlan${id}`)) opts.unshift(`<option value="${esc(v)}" selected>${esc(v)} (not a VLAN)</option>`);
+      // not set: say so, instead of the browser showing the first VLAN as if it were picked
+      if (!v) opts.unshift(`<option value="" selected>– not set</option>`);
       input = `<select data-s="${k}">${opts.join("")}</select>`;
     } else if (type === "list") input = `<input type="text" data-s="${k}" data-type="list" value="${esc((v || []).join(", "))}">`;
     else input = `<input type="${type === "num" ? "number" : "text"}" data-s="${k}" value="${esc(v ?? "")}">`;
@@ -2115,6 +2184,12 @@ async function save(config = draft) {
     if (hp.length) throw new Error(`fix the AP addresses on the Devices tab: ${hp.join("; ")}`);
     const clash = wifiClashes().msgs;
     if (clash.length) throw new Error(`fix the Wi-Fi tab first: ${clash.join("; ")}: give one of them another band`);
+    // only what this user can fix: someone without "wifi" can't change the networks (the server
+    // keeps them as they are), so a problem there mustn't stop them saving e.g. a VLAN
+    const wp = can("wifi") ? wifiProblems() : [];
+    if (wp.length) throw new Error(`fix the Wi-Fi tab first: ${wp.join("; ")}`);
+    const np = can("access-points") ? apNameProblems() : [];
+    if (np.length) throw new Error(`fix the AP names on the Devices tab: ${np.join("; ")}`);
   }
   await api("PUT", "/api/config", config);
   saved = clone(config);
@@ -2281,12 +2356,15 @@ $("#run-changed").onclick = async () => {
   }
 };
 
+let jobFollower = 0;   // the newest followJob: an older one stops (else two jobs write into one log)
 async function followJob(id, offset = 0) {
+  const mine = ++jobFollower;
   setJobStatus("running");
   while (true) {
     let job;
     try { job = await api("GET", `/api/jobs/${id}?offset=${offset}`); }
-    catch (e) { await new Promise((r) => setTimeout(r, 2000)); continue; }
+    catch (e) { await new Promise((r) => setTimeout(r, 2000)); if (mine !== jobFollower) return; continue; }
+    if (mine !== jobFollower) return;
     if (job.log) {
       const log = $("#log");
       log.textContent += job.log;
@@ -2300,6 +2378,7 @@ async function followJob(id, offset = 0) {
       return;
     }
     await new Promise((r) => setTimeout(r, 700));
+    if (mine !== jobFollower) return;
   }
 }
 
@@ -2436,6 +2515,12 @@ function syncRestartStatus() {
 $("#set-table").addEventListener("input", () => { $("#set-save").disabled = false; syncSettingChildren(); syncRestartStatus(); });
 $("#set-table").addEventListener("change", () => { $("#set-save").disabled = false; syncSettingChildren(); syncRestartStatus(); });
 $("#set-save").onclick = async () => {
+  // an emptied number would be saved as 0, which means something else (e.g. idle logout 0 = never)
+  const empty = [...document.querySelectorAll('#set-table input[type="number"][data-set]')].filter((el) => el.value.trim() === "");
+  if (empty.length) {
+    empty[0].focus();
+    return toast(`Fill in: ${empty.map((el) => el.closest("tr").cells[0].firstChild.textContent.trim()).join(", ")}`, true);
+  }
   const out = JSON.parse(JSON.stringify(srvSettings.settings));
   document.querySelectorAll("#set-table [data-set]").forEach((el) => {
     const t = el.dataset.type;
@@ -2461,8 +2546,9 @@ $("#set-reset").onclick = async () => {
   } catch (e) { toast(e.message, true); }
 };
 $("#srv-install").onclick = async () => {
-  const log = $("#srv-log"), badge = $("#srv-status");
+  const log = $("#srv-log"), badge = $("#srv-status"), btn = $("#srv-install");
   log.hidden = false; log.textContent = "";
+  btn.disabled = true;     // one check at a time
   try {
     const job = await api("POST", "/api/ssh/install-server-key");
     badge.className = "badge running"; badge.textContent = "running";
@@ -2474,6 +2560,7 @@ $("#srv-install").onclick = async () => {
       await new Promise((r) => setTimeout(r, 800));
     }
   } catch (e) { toast(e.message, true); badge.textContent = ""; }
+  finally { btn.disabled = false; }
 };
 
 /* ---------------- firmware ---------------- */
@@ -3382,6 +3469,7 @@ function showThemeButton() {
   const dark = document.documentElement.dataset.theme !== "light";
   $("#theme-toggle").textContent = dark ? "☀" : "☾";
   $("#theme-toggle").title = dark ? "switch to light mode" : "switch to dark mode";
+  $("#theme-toggle").setAttribute("aria-label", $("#theme-toggle").title);   // an icon only: screen readers need a name
 }
 $("#theme-toggle").onclick = () => {
   setTheme(document.documentElement.dataset.theme === "light" ? "dark" : "light");

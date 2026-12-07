@@ -70,7 +70,7 @@
       </div>
     </div>
     <div class="toolbar">
-      <input type="search" id="ov-mac" placeholder="find a client by MAC (or part of it)" size="34" autocomplete="off" spellcheck="false">
+      <input type="search" id="ov-mac" aria-label="find a client by MAC" placeholder="find a client by MAC (or part of it)" size="34" autocomplete="off" spellcheck="false">
       <span id="ov-mac-note" class="muted small"></span>
     </div>
     <div id="ov-tree-view" hidden>
@@ -100,7 +100,7 @@
         <option value="">anyone</option><option value="usteer">usteer</option><option value="client">client</option>
         <option value="ignored">usteer, not followed</option>
       </select></label>
-      <input type="search" id="hist-mac" placeholder="filter by MAC">
+      <input type="search" id="hist-mac" aria-label="filter by MAC" placeholder="filter by MAC">
       <div class="right">
         <span id="hist-trackers" class="muted small"></span>
         <span id="hist-updated" class="muted small"></span>
@@ -115,7 +115,7 @@
       </div>
     </div>
     <div id="hist-summary" class="tiles"></div>
-    <p class="muted small">Recorded on the server (data/history.db) from the APs' hostapd logs, kept 90 days.
+    <p class="muted small">Recorded on the server (data/history.db) from the APs' hostapd logs, kept 90 days by default (Settings → History and roaming).
       <b>usteer</b> = usteer sent the client a BSS transition request just before it moved; <b>client</b> = the device moved by itself.
       <b>802.11r</b> = fast transition (no full reconnect).</p>
     <h2>Moves</h2>
@@ -164,7 +164,7 @@
       <div class="right">
         <label title="the APs' addresses on this VLAN are the ones the server manages them by">Control plane
           <select id="vlan-control"></select></label>
-        <input type="number" id="vlan-new-id" min="2" max="4094" placeholder="id (2-4094)" style="width:130px">
+        <input type="number" id="vlan-new-id" aria-label="new VLAN id" min="2" max="4094" placeholder="id (2-4094)" style="width:130px">
         <button id="vlan-add">Add VLAN</button>
       </div>
     </div>
@@ -183,7 +183,7 @@
           <b>Input</b>: traffic to the AP itself (SSH, ping, usteer); the control plane's zone must accept it.
           <b>Forward</b>: traffic routed between zones (wifi clients are bridged, not routed).</p>
         <div class="right">
-          <input type="text" id="zone-new" placeholder="zone name" maxlength="11" style="width:130px">
+          <input type="text" id="zone-new" aria-label="new zone name" placeholder="zone name" maxlength="11" style="width:130px">
           <button id="zone-add">Add zone</button>
         </div>
       </div>
@@ -216,6 +216,7 @@
       <div class="right"><button id="dev-add">Add AP</button></div>
     </div>
     <p class="muted dev-section-note">The APs that are managed. The name becomes the AP's hostname.</p>
+    <p id="dev-problems" class="clash" hidden></p>
     <div class="table-wrap"><table id="dev-table" class="edit">
       <thead><tr><th>Name</th><th title="per VLAN: static (its own address) or dhcp (from the router), the VLAN's mode by default (★ = the control plane: the server manages it there)">Addresses</th>
         <th title="the OpenWrt device (profile id), used to build its firmware">Type</th><th>Status</th><th>Model / OpenWrt</th><th>Uptime</th>
@@ -333,7 +334,7 @@
       <p class="muted small">For a device that isn't one of the APs yet (e.g. a new one, to install OpenWrt on it from the
         stock firmware). Same version, package groups and SSH keys as above; the image shows up under Downloads.</p>
       <form id="fw-other-form" class="fw-other" autocomplete="off">
-        <input type="text" id="fw-other" list="profile-list" placeholder="device type, e.g. tplink_archer-c6-v3" spellcheck="false">
+        <input type="text" id="fw-other" aria-label="device type" list="profile-list" placeholder="device type, e.g. tplink_archer-c6-v3" spellcheck="false">
         <button type="submit" id="fw-other-build" class="primary" disabled>Build</button>
         <span id="fw-other-title" class="small"></span>
       </form>
@@ -423,7 +424,7 @@
         "Also use this PC's SSH keys" on, it tries the keys on this PC after it. It is always installed: it goes into every image, and the server makes sure every AP
         it can reach has it. The button checks all APs right now.</p>
       <p><b>Fingerprint:</b> <span id="srv-fp" class="mac"></span></p>
-      <textarea id="srv-pub" class="srv-pub" rows="2" readonly spellcheck="false"></textarea>
+      <textarea id="srv-pub" aria-label="the server's public key" class="srv-pub" rows="2" readonly spellcheck="false"></textarea>
       <div class="toolbar" style="margin-top:8px">
         <button id="srv-install">Check all APs now</button>
         <span id="srv-status" class="badge"></span>
@@ -440,7 +441,7 @@
       <p id="import-pending" class="clash" hidden></p>
       <div class="toolbar">
         <a id="data-export" class="button" href="/api/data/export" download>Export</a>
-        <input type="file" id="data-file" accept=".tar.gz,.tgz,application/gzip">
+        <input type="file" id="data-file" aria-label="backup file to import" accept=".tar.gz,.tgz,application/gzip">
         <button id="data-import" class="danger" disabled>Import…</button>
       </div>
     </div>
@@ -470,7 +471,7 @@
   <!-- Advanced -->
   <section id="tab-advanced" class="tab">
     <p class="muted">The whole network.json (VLANs, usteer and everything else). Saved after validation; the previous file is kept as network.json.bak.</p>
-    <textarea id="raw" spellcheck="false"></textarea>
+    <textarea id="raw" aria-label="network.json" spellcheck="false"></textarea>
     <div class="toolbar"><div class="right"><button id="raw-save" class="primary">Save JSON</button></div></div>
   </section>
 
@@ -513,7 +514,7 @@
   <button id="discard">Discard</button>
   <button id="save" class="primary">Save</button>
 </div>
-<div id="toast" hidden></div>
+<div id="toast" role="status" aria-live="polite" hidden></div>
 
 <dialog id="pw-dialog">
   <form method="dialog" id="pw-form" class="pw-form">
@@ -522,7 +523,8 @@
     <label class="field">New password <input type="password" id="pw-new" minlength="8" autocomplete="new-password"></label>
     <label class="field">Again <input type="password" id="pw-new2" minlength="8" autocomplete="new-password"></label>
     <p id="pw-error" class="error" hidden></p>
-    <div class="pw-buttons"><button value="cancel" formnovalidate>Cancel</button><button value="ok" class="primary" id="pw-ok">Change</button></div>
+    <!-- Change first: Enter in a field presses the form's first button (shown on the right, see .pw-buttons) -->
+    <div class="pw-buttons"><button value="ok" class="primary" id="pw-ok">Change</button><button value="cancel" formnovalidate>Cancel</button></div>
   </form>
 </dialog>
 
