@@ -108,8 +108,12 @@ def validate_config(network):
             raise ValueError(f"wifi {w['name']}: usteer must be true or false")
         if w.get("band") not in ("2_4G", "5G", "6G"):
             raise ValueError(f"wifi {w['name']}: band must be 2_4G, 5G or 6G")
-        if w["band"] == "6G" and w.get("encryption") not in ("sae", "owe"):
+        # "psk2+tkip+ccmp": the security, then OpenWrt's cipher suffix (if any)
+        security, _, cipher = str(w.get("encryption") or "").partition("+")
+        if w["band"] == "6G" and security not in ("sae", "owe"):
             raise ValueError(f"wifi {w['name']}: 6 GHz only allows WPA3 (sae) or OWE")
+        if "tkip" in cipher.split("+") and security in ("sae", "sae-mixed", "owe"):
+            raise ValueError(f"wifi {w['name']}: TKIP can't be used with WPA3 or OWE")
         unknown = [d for d in w.get("devices", []) if d not in names]
         if unknown:
             raise ValueError(f"wifi {w['name']}: unknown devices {', '.join(unknown)}")

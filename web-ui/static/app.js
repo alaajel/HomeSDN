@@ -13,7 +13,42 @@ let draft = null;   // what is being edited
 const BANDS = ["2.4 GHz", "5 GHz", "6 GHz", "unknown"];
 const BAND_CLASS = { "2.4 GHz": "b24", "5 GHz": "b5", "6 GHz": "b6", unknown: "unknown" };
 const BAND_OPTS = [["2_4G", "2.4 GHz"], ["5G", "5 GHz"], ["6G", "6 GHz"]];
-const SECURITY = [["psk2", "WPA2"], ["sae-mixed", "WPA2/WPA3"], ["sae", "WPA3"], ["psk-mixed", "WPA/WPA2"], ["none", "Open"]];
+// as OpenWrt's web interface (LuCI) names them; the personal (password) ones,
+// WEP and WPA-Enterprise need settings wifi.py doesn't write
+const SECURITY = [
+  ["psk2", "WPA2-PSK (strong security)"],
+  ["psk-mixed", "WPA-PSK/WPA2-PSK Mixed Mode (medium security)"],
+  ["psk", "WPA-PSK (weak security)"],
+  ["sae", "WPA3-SAE (strong security)"],
+  ["sae-mixed", "WPA2-PSK/WPA3-SAE Mixed Mode (strong security)"],
+  ["owe", "OWE (open network)"],
+  ["none", "No Encryption (open network)"],
+];
+// the cipher, as OpenWrt's suffix of "encryption" ("psk2+ccmp"), named as in LuCI;
+// "" = no suffix: OpenWrt picks (CCMP / AES). CCMP-256 and GCMP need the radio and the clients to support them
+const CIPHERS = [
+  ["", "auto"],
+  ["ccmp", "Force CCMP (AES)"],
+  ["ccmp256", "Force CCMP-256 (AES)"],
+  ["gcmp", "Force GCMP (AES)"],
+  ["gcmp256", "Force GCMP-256 (AES)"],
+  ["tkip", "Force TKIP"],
+  ["tkip+ccmp", "Force TKIP and CCMP (AES)"],
+];
+const NO_CIPHER = new Set(["none", "owe"]);           // no cipher to pick
+const NO_TKIP = new Set(["sae", "sae-mixed", "owe"]); // WPA3 doesn't allow TKIP
+// "psk2+tkip+ccmp" -> ["psk2", "tkip+ccmp"]
+function splitEncryption(value) {
+  const s = String(value ?? "");
+  const i = s.indexOf("+");
+  return i < 0 ? [s, ""] : [s.slice(0, i), s.slice(i + 1)];
+}
+// a value that isn't in the list (e.g. written in the raw JSON) is shown as it
+// is, instead of the browser showing the first entry as if it were picked
+function withCurrent(list, value) {
+  return list.some(([v]) => String(v) === String(value ?? "")) ? list
+    : [...list, [value ?? "", `${value || "not set"} (custom)`]];
+}
 const STEP_LABELS = {
   hostname: "Hostname",
   vlans: "VLANs (restarts network if changed)",
@@ -822,6 +857,8 @@ function renderWifi() {
     const all = !w.devices || w.devices.length === 0;
     const global = !!w["use-defaults"];
     const open = wifiOpen.has(i);
+    const [sec, cipher] = splitEncryption(w.encryption);
+    const ciphers = NO_TKIP.has(sec) ? CIPHERS.filter(([v]) => !v.includes("tkip")) : CIPHERS;
     const picks = names.map((n) => `<label><input type="checkbox" data-i="${i}" data-dev="${esc(n)}"
         ${all || w.devices.includes(n) ? "checked" : ""}${all ? " disabled" : ""}> ${esc(n)}</label>`).join("");
     const row = `<tr${open ? ' class="has-details"' : ""}>
@@ -829,7 +866,10 @@ function renderWifi() {
       <td><input type="text" data-i="${i}" data-k="ssid" value="${esc(w.ssid)}"></td>
       <td><select data-i="${i}" data-k="band">${options(BAND_OPTS, w.band)}</select></td>
       <td><select data-i="${i}" data-k="vlan">${options(vlans, w.vlan)}</select></td>
-      <td><select data-i="${i}" data-k="encryption">${options(SECURITY, w.encryption)}</select></td>
+      <td><div class="sec">
+        <select data-i="${i}" data-sec title="security">${options(withCurrent(SECURITY, sec), sec)}</select>
+        <select data-i="${i}" data-cipher title="${NO_CIPHER.has(sec) ? "no cipher to pick for this security" : "cipher"}"
+          ${NO_CIPHER.has(sec) ? "disabled" : ""}>${options(withCurrent(ciphers, cipher), cipher)}</select></div></td>
       <td><div class="pw"><input type="password" data-i="${i}" data-k="key" value="${esc(w.key)}" autocomplete="off">
         <button class="icon" data-show="${i}" title="show / hide">👁</button></div></td>
       <td><input type="checkbox" data-i="${i}" data-k="enabled" ${w.disabled === "1" ? "" : "checked"}></td>
@@ -868,6 +908,15 @@ function onWifiEdit(ev) {
       }
     }
     w.name = el.value;
+  } else if (el.dataset.sec !== undefined || el.dataset.cipher !== undefined) {
+    if (ev.type !== "change") return;
+    // security and cipher are one OpenWrt value: "psk2", "psk2+ccmp", ...
+    const cell = el.closest(".sec");
+    const sec = cell.querySelector("[data-sec]").value;
+    let cipher = cell.querySelector("[data-cipher]").value;
+    if (NO_CIPHER.has(sec) || (NO_TKIP.has(sec) && cipher.includes("tkip"))) cipher = "";
+    w.encryption = cipher ? `${sec}+${cipher}` : sec;
+    renderWifi();     // the cipher list depends on the security
   } else if (el.dataset.k) w[el.dataset.k] = el.value;
   else if (el.dataset.o) w[el.dataset.o] = optionValue(el);
   else if (el.dataset.usteer !== undefined) w.usteer = el.checked;

@@ -268,7 +268,7 @@ entries with the same `ssid`).
 | `ssid` | yes | the network's name, as devices see it |
 | `band` | yes | `2_4G`, `5G` or `6G` |
 | `vlan` | yes | the VLAN it's bridged to (an id from `vlans`) |
-| `encryption` | yes | `psk2` (WPA2), `sae-mixed` (WPA2/WPA3), `sae` (WPA3), `psk-mixed` (WPA/WPA2), `none` (open), or another OpenWrt value. 6 GHz: only `sae` or `owe` |
+| `encryption` | yes | as in OpenWrt: `psk2` (WPA2-PSK), `psk-mixed` (WPA-PSK/WPA2-PSK), `psk` (WPA-PSK), `sae` (WPA3-SAE), `sae-mixed` (WPA2-PSK/WPA3-SAE), `owe` (OWE), `none` (no encryption), or another OpenWrt value. A cipher can follow, as in OpenWrt: `+ccmp`, `+ccmp256`, `+gcmp`, `+gcmp256`, `+tkip`, `+tkip+ccmp` (TKIP not with WPA3 or OWE), e.g. `psk2+ccmp`; without one OpenWrt picks (CCMP / AES). 6 GHz: only `sae` or `owe` |
 | `key` | for PSK / SAE | the password |
 | `disabled` | no | `"1"`: configured but off; `"0"`: on |
 | `isolate` | no | `"1"`: clients can't reach each other through the AP |

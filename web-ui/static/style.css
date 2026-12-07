@@ -114,6 +114,8 @@ table.edit td { padding: 6px 8px; border-bottom: 1px solid var(--border); vertic
 table.edit tr:last-child td { border-bottom: none; }
 table.edit input[type=text], table.edit input[type=password] { width: 100%; min-width: 110px; }
 .pw { display: flex; gap: 4px; } .pw input { flex: 1; }
+.sec { display: flex; flex-direction: column; gap: 4px; min-width: 130px; }
+.sec select { max-width: 230px; }   /* the long LuCI names would widen the table */
 .defaults-panel { margin-bottom: 16px; }
 .defaults-panel p { margin: 0 0 10px; }
 .opts { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 230px), 1fr)); gap: 8px 20px; }
