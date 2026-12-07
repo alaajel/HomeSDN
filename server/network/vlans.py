@@ -390,8 +390,10 @@ def apply_firewall(device, ssh, network):
 
 def find_switch_vlan(vlan_id, ssh):
     """uci location of the switch_vlan with this id, e.g. network.@switch_vlan[1]"""
-    cmd = rf"uci show network | grep 'switch_vlan.*\.vlan=.{vlan_id}.' | grep -o 'network.@switch_vlan\[[0-9]*\]'"
-    return run(ssh, cmd).strip()
+    # the whole value: vlan='1' only (a loose match also found vlan='10'..'19', two sections at once)
+    cmd = rf"uci show network | grep -E '^network\.@switch_vlan\[[0-9]+\]\.vlan=.?{int(vlan_id)}.?$' | grep -o 'network.@switch_vlan\[[0-9]*\]'"
+    found = run(ssh, cmd).split()
+    return found[0] if found else ""
 
 
 def swconfig_ports(info, vlan_config):

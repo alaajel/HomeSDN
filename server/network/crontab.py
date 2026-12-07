@@ -15,6 +15,8 @@ def get_cron_jobs(ssh):
 def set_cron_jobs(device, ssh, cron_lines):
     name = device["name"]
     new_lines = [line.strip() for line in cron_lines if line.strip()]
+    if any("\n" in line or "\r" in line for line in new_lines):
+        raise ValueError("a cron job must be one line")
     new_content = "\n".join(new_lines) + ("\n" if new_lines else "")
 
     if get_cron_jobs(ssh).strip() == new_content.strip():

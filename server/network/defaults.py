@@ -5,13 +5,12 @@
 When data/network.json doesn't exist, runner.ensure_config() writes this to
 it: no APs and no wifi networks yet (add them in the web UI), and the
 defaults for VLAN 1 (the control plane, by DHCP: the APs get their address
-from the router), the firewall zone, the global wifi settings, usteer and
-the country.
+from the router), the firewall zone, the global wifi settings and usteer. No wireless
+country: set yours on the Channels page (it's the law where you are).
 """
 import usteer
 
 DEFAULT_NETWORK = {
-    "wireless-country": "AE",
     "access-points": [],
     "control-vlan": "1",
     "vlans": {
@@ -36,6 +35,6 @@ DEFAULT_NETWORK = {
         "ieee80211k": "1",
         "bss-transition": "1",
         "time-advertisement": "2",
-        "time-zone": "<+04>-4"
+        "time-zone": "UTC0"
     }
 }

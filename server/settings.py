@@ -36,6 +36,7 @@ network/server_id.py). Not editable: saving and Reset to defaults keep it.
     discovery.query_interval_s    ... searching this often (they also announce themselves)
 """
 import copy
+import ipaddress
 import json
 import os
 import re
@@ -51,7 +52,9 @@ DEFAULTS = {
     "status_interval_s": 1.0,
     "offline_retry_s": 15,
     "sessions": {"idle_hours": 24, "max_days": 7},
-    "login": {"max_fails": 5, "lock_seconds": 60, "min_password": 8},
+    # trusted_proxies: reverse proxies (e.g. Caddy on 127.0.0.1) whose X-Forwarded-For names the
+    # real client, so a lockout is per client and not for everyone behind the proxy
+    "login": {"max_fails": 5, "lock_seconds": 60, "min_password": 8, "trusted_proxies": []},
     "history": {"keep_days": 90},
     "beacon_requests": {"enabled": True, "interval_s": 45},
     "radio_info_cache_s": 600,
@@ -186,6 +189,13 @@ def validate(given, check_listen=None):
         a, b = k.split(".")
         if new[a][b] != int(new[a][b]):
             raise ValueError(f"{k} must be a whole number")
+    proxies = []
+    for value in new["login"]["trusted_proxies"]:
+        try:
+            proxies.append(str(ipaddress.ip_address(value.strip())))
+        except ValueError:
+            raise ValueError(f"login.trusted_proxies: {value!r} is not an IP address (e.g. 127.0.0.1)") from None
+    new["login"]["trusted_proxies"] = proxies
     for key in ("downloads_url", "build_url"):
         url = new["firmware"][key]
         if not isinstance(url, str) or not URL_RE.fullmatch(url.strip()):

@@ -19,6 +19,7 @@ from vlans import fill_hosts, validate_vlans
 from wifi import validate_macaddr
 
 REQUIRED_KEYS = ("access-points", "vlans", "wifi-networks", "usteer")
+USTEER_OPTION = re.compile(r"[a-z][a-z0-9_]{0,63}")
 # wifi options that can come from the global "wifi-defaults" section.
 # The network/ scripts only read the values inside each wifi network, so the
 # defaults are copied into every network that has "use-defaults": true on save.
@@ -92,6 +93,10 @@ def validate_config(network):
             raise ValueError(f"{d['name']}: mac {d['mac']!r} is not a MAC address (aa:bb:cc:dd:ee:ff, lower case)")
     if not isinstance(network.get("wifi-defaults", {}), dict):
         raise ValueError("wifi-defaults must be an object")
+    # it also goes into the firmware's first-boot script (the APs' time zone): a POSIX TZ string
+    zone = str(network.get("wifi-defaults", {}).get("time-zone") or "")
+    if zone and not re.fullmatch(r"[A-Za-z0-9<>+\-:,./_]{1,64}", zone):
+        raise ValueError(f"wifi-defaults time-zone {zone!r} is not a POSIX TZ string, e.g. <+04>-4 or UTC0")
     validate_vlans(network)
     vlan_ids = {str(v) for v in network["vlans"]}
     wifi_names = [w.get("name") for w in network["wifi-networks"]]
@@ -120,6 +125,12 @@ def validate_config(network):
     dupes = {n for n in wifi_names if wifi_names.count(n) > 1}
     if dupes:
         raise ValueError(f"duplicate wifi names: {', '.join(sorted(dupes))}")
+    for w in network["wifi-networks"]:
+        # cron lines run as root on the APs: one line each (a newline would add another job)
+        cron = w.get("crontab", [])
+        if not isinstance(cron, list) or any(not isinstance(c, str) or "\n" in c or "\r" in c for c in cron):
+            raise ValueError(f"wifi {w['name']}: crontab must be a list of single lines")
+    validate_usteer(network.get("usteer"))
     steer_net = (network.get("usteer") or {}).get("network")
     if steer_net:
         vid = str(steer_net)[4:] if str(steer_net).startswith("vlan") else None
@@ -132,6 +143,19 @@ def validate_config(network):
     if clash:
         raise ValueError("; ".join(clash))
     select_devices(network)
+
+
+def validate_usteer(steer):
+    """usteer's options: the names go into uci commands on the APs as they are
+    (only the values are quoted), so they're plain option names."""
+    if not isinstance(steer, dict):
+        raise ValueError("usteer must be an object (option -> value)")
+    for key, value in steer.items():
+        if not USTEER_OPTION.fullmatch(str(key)):
+            raise ValueError(f"usteer option {key!r}: lower case letters, digits and _ only")
+        for v in value if isinstance(value, list) else [value]:
+            if v is not None and (not isinstance(v, (str, int, float, bool)) or "\n" in str(v)):
+                raise ValueError(f"usteer option {key}: values must be text, numbers or true / false (one line)")
 
 
 def write_config(network):
@@ -209,6 +233,11 @@ def required_permissions(old, new):
         w["devices"] = [rename.get(n, n) for n in w.get("devices", []) if n not in removed]
     if not (same(old_nets, new.get("wifi-networks", [])) and same(old.get("wifi-defaults"), new.get("wifi-defaults"))):
         need.add("wifi")
+    # cron jobs run as root on every AP that has the network: more than editing wifi
+    old_cron = {w.get("name"): w.get("crontab") or [] for w in old.get("wifi-networks", []) if isinstance(w, dict)}
+    for w in new.get("wifi-networks", []):
+        if isinstance(w, dict) and (w.get("crontab") or []) and not same(w.get("crontab") or [], old_cron.get(w.get("name"), [])):
+            need.add("admin")
     return need
 
 

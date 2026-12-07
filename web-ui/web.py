@@ -27,6 +27,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import parse_qs, unquote, urlparse
 
+import settings
 from service import Forbidden, LoginFailed, NotFound, Server, Unavailable
 
 COOKIE = "owrt_session"
@@ -181,6 +182,21 @@ class Handler(BaseHTTPRequestHandler):
         None when not logged in (or setup is needed)."""
         return self.api.user_of(self._token())
 
+    def _client(self):
+        """The client's address. Behind a trusted reverse proxy (settings
+        login.trusted_proxies) the proxy's own address would be every client's,
+        so one person's wrong passwords would lock everyone out: there it's the
+        last X-Forwarded-For entry (the one the proxy added). Anyone else's
+        X-Forwarded-For is ignored (it could say anything)."""
+        addr = self.client_address[0]
+        if addr not in settings.get("login", "trusted_proxies"):
+            return addr
+        forwarded = [a.strip() for a in (self.headers.get("X-Forwarded-For") or "").split(",") if a.strip()]
+        try:
+            return str(ipaddress.ip_address(forwarded[-1])) if forwarded else addr
+        except ValueError:
+            return addr
+
     def _same_origin(self):
         """Refuse changes sent from other web sites (the browser sends
         Origin on POST/PUT/DELETE)."""
@@ -286,7 +302,7 @@ class Handler(BaseHTTPRequestHandler):
 
     def _post(self, p, user):
         api = self.api
-        address = self.client_address[0]
+        address = self._client()
         if p == "/api/login":
             body = self._obj()
             return self._send_session(api.login(address, body.get("username"), body.get("password")))

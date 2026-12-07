@@ -3,8 +3,11 @@
 
 # default hostname
 uci set system.@system[0].hostname='DumbApOpenwrt'
-uci set system.@system[0].zonename='Asia/Dubai'
-uci set system.@system[0].timezone='GST-4'
+# the time zone (POSIX TZ) from network.json's wifi-defaults "time-zone"
+# (firmware/first_boot.py); empty: OpenWrt's default, UTC
+TIMEZONE='@TIMEZONE@'
+uci -q delete system.@system[0].zonename
+[ -n "$TIMEZONE" ] && uci set system.@system[0].timezone="$TIMEZONE"
 
 #delete default interfaces
 

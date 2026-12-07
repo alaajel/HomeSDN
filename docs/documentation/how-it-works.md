@@ -145,7 +145,7 @@ HomeSDN sets it up again by itself. Details: [Firmware](firmware.md).
 | `admin` | everything, including users, settings and the raw JSON |
 | `overview` | the Overview: APs, clients, status |
 | `history` | the History |
-| `wifi` | wifi networks: edit them and see their passwords |
+| `wifi` | wifi networks: edit them and see their passwords (their cron jobs: `admin` only, they run as root on the APs) |
 | `access-points` | add / remove / edit APs; adopt discovered ones |
 | `vlans` | VLANs and firewall zones |
 | `channels` | channels, width, power, country; the channel planner |

@@ -69,6 +69,24 @@ def control_plane(network=None):
     }
 
 
+# what may go into the script inside '...': no quote, nothing the shell reads
+COUNTRY_RE = re.compile(r"[A-Z]{2}")
+TIMEZONE_RE = re.compile(r"[A-Za-z0-9<>+\-:,./_]{1,64}")
+
+
+def local_settings(network):
+    """{placeholder: value} for common.sh / wifi-setup.sh: the wireless country
+    ("wireless-country") and the time zone (wifi-defaults "time-zone", a POSIX
+    TZ string); "" when not set (the AP keeps OpenWrt's default)."""
+    country = str(network.get("wireless-country") or "")
+    zone = str((network.get("wifi-defaults") or {}).get("time-zone") or "")
+    if country and not COUNTRY_RE.fullmatch(country):
+        raise FirstBootError(f"wireless-country {country!r} is not a 2 letter country code")
+    if zone and not TIMEZONE_RE.fullmatch(zone):
+        raise FirstBootError(f"time zone {zone!r} is not a POSIX TZ string, e.g. <+04>-4 or UTC0")
+    return {"@COUNTRY@": country, "@TIMEZONE@": zone}
+
+
 def setup_id(text):
     """The setup fingerprint the AP's /etc/ap-setup gets: sha256 of the script
     with "@SETUP_ID@" / "@BUILD_ID@" still in it (a script can't hold its own
@@ -90,7 +108,9 @@ def generate(log=None, network=None, image=None):
     "packages"} for a build: its build id goes in the marker. Without it the
     build id is left as @BUILD_ID@ (to compare setups, or to look at it)."""
     files, keys = ssh_keys()
+    network = network or load_network()
     plane = control_plane(network)
+    local = local_settings(network)
     if log:
         server = ssh_identity.public_line()
         has_server = bool(server) and server in keys
@@ -112,6 +132,9 @@ def generate(log=None, network=None, image=None):
             lines = [k for l in lines for k in (keys if l.strip() == "@SSH_KEYS@" else [l])]
         if part == "network-auto.sh":
             for key, value in plane.items():
+                lines = [l.replace(key, value) for l in lines]
+        if part in ("common.sh", "wifi-setup.sh"):
+            for key, value in local.items():
                 lines = [l.replace(key, value) for l in lines]
         if part == "discovery.sh":
             # which server built it: discovery of another HomeSDN ignores the AP

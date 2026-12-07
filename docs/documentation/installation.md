@@ -171,11 +171,21 @@ server {
     location / {
         proxy_pass http://127.0.0.1:8080;
         proxy_set_header Host $host;     # required: HomeSDN checks it (see below)
+        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;   # the client's address (see below)
     }
 }
 ```
 
 (Get the certificate from certbot or another ACME client; renewing it is up to you.)
+
+### Tell HomeSDN about the proxy
+
+Behind a proxy every request comes from the proxy's address, so too many wrong
+passwords from anyone would lock out everyone. Add the proxy's address under
+Settings → Logins → **Trusted reverse proxies** (`login.trusted_proxies`), e.g.
+`127.0.0.1` when the proxy runs on the same machine. HomeSDN then takes the
+client's address from the `X-Forwarded-For` header the proxy adds (Caddy adds
+it by itself). It ignores that header from anyone else.
 
 ### With Docker Compose
 

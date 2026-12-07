@@ -37,7 +37,9 @@ and install it through the vendor's web page.
 
 What every image does once, on its first start (from `server/config/uci-defaults/`):
 
-- default hostname and time zone; all network interfaces cleared,
+- default hostname; the time zone (`wifi-defaults` → `time-zone`) and the
+  wireless country (`wireless-country`) from `network.json`; all network
+  interfaces cleared,
 - the **control-plane VLAN**: every port in one bridge on that VLAN (tagged or
   untagged as set on the VLANs page), address by **DHCP**,
 - the **firewall**: OpenWrt's own zones replaced by the control plane's zone,

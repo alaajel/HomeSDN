@@ -274,7 +274,7 @@ entries with the same `ssid`).
 | `isolate` | no | `"1"`: clients can't reach each other through the AP |
 | `usteer` | no | `true`: usteer steers it (between bands and APs) |
 | `devices` | no | the AP names that get it; `[]` = every AP |
-| `crontab` | no | cron lines (`"0 1 * * * wifi down home"`) installed on every AP that has this network |
+| `crontab` | no | cron lines (`"0 1 * * * wifi down home"`) installed on every AP that has this network; they run as root, so only an `admin` can change them |
 | `use-defaults` | no | `true`: the options below come from `wifi-defaults` (they're copied in when it's saved) |
 | `mode` | no | `"ap"` |
 | `ieee80211r` | no | `"1"`: 802.11r fast roaming (fast transition) |
@@ -367,7 +367,8 @@ to the file when it's created, so you can see them all.
     "login": {
         "max_fails": 5,
         "lock_seconds": 60,
-        "min_password": 8
+        "min_password": 8,
+        "trusted_proxies": []
     },
     "history": {
         "keep_days": 90
@@ -420,6 +421,7 @@ machine only, because the web UI can show wifi passwords. Options of `./start`
 | `login.max_fails` | `5` | 1–1000 (whole) | wrong passwords from one address before it's locked out |
 | `login.lock_seconds` | `60` | 0–86400 (whole) | how long that lockout lasts |
 | `login.min_password` | `8` | 6–128 (whole) | the shortest password allowed (for new passwords) |
+| `login.trusted_proxies` | `[]` | IP addresses | reverse proxies whose `X-Forwarded-For` names the client (so a lockout is per client): see [Installation](installation.md#tell-homesdn-about-the-proxy) |
 
 ### History
 

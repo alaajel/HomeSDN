@@ -199,7 +199,10 @@ def download(resp, out_dir, log=print):
     files = []
     todo = resp.get("images", [])
     for n, img in enumerate(todo):
-        name = img["name"]
+        name = str(img.get("name") or "")
+        # a plain file name only: the build server's answer must not write outside out_dir
+        if not name or name != os.path.basename(name) or name in (".", "..") or name.startswith("."):
+            raise OpenWrtError(f"the build server gave an odd file name: {name!r}")
         path = os.path.join(out_dir, name)
         url = f"{asu}/store/{bin_dir}/{name}"
         try:

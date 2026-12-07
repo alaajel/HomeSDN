@@ -9,6 +9,8 @@ that are steered are the wifi networks with "usteer": true; networks without
 it, or with false, are left alone. When no network has it, usteer is stopped,
 because an empty ssid_list would make usteer steer every SSID.
 """
+import re
+
 from uci_util import q, run, run_script, snapshot, commit_if_changed
 
 # usteer's starting values (a new network.json, and the Roaming page's
@@ -70,6 +72,9 @@ def update_usteer(device, usteer, ssh, ssids):
     settings = {k: v for k, v in usteer.items() if k != "ssid_list"}
     settings["ssid_list"] = ssids
     for k, v in settings.items():
+        # the name goes into the command as it is (a hand-edited network.json isn't checked like a saved one)
+        if not re.fullmatch(r"[a-z][a-z0-9_]{0,63}", str(k)):
+            raise ValueError(f"usteer option {k!r}: lower case letters, digits and _ only")
         if isinstance(v, list):
             for i in v:
                 cmds.append(f"uci add_list usteer.@usteer[0].{k}={q(i)}")

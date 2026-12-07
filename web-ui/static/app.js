@@ -767,7 +767,7 @@ const WIFI_OPTIONS = [
 ];
 const WIFI_OPTION_DEFAULTS = {
   mode: "ap", ieee80211r: "1", "ft-over-ds": "0", "ft-psk-generate-local": "1", ieee80211k: "1",
-  "bss-transition": "1", "time-advertisement": "2", "time-zone": "<+04>-4",
+  "bss-transition": "1", "time-advertisement": "2", "time-zone": "UTC0",
 };
 const wifiOpen = new Set();  // indexes of networks with the options row open
 
@@ -922,8 +922,10 @@ function renderWifi() {
     return row + `<tr class="details"><td colspan="12">
       <h4>${esc(w.name)}: ${global ? "using the global settings (pick Custom to change them here)" : "custom settings"}</h4>
       <div class="opts">${optionFields(w, `data-i="${i}"`, global)}</div>
-      <div class="cron"><h4>Cron jobs on the APs that have this network (one line each)</h4>
-        <textarea data-i="${i}" data-cron spellcheck="false" placeholder="0 1 * * * wifi down ${esc(w.name)}">${esc((w.crontab || []).join("\n"))}</textarea></div>
+      <div class="cron"><h4>Cron jobs on the APs that have this network (one line each)${
+        can("admin") ? "" : ": only an admin can change them (they run as root on the APs)"}</h4>
+        <textarea data-i="${i}" data-cron spellcheck="false" placeholder="0 1 * * * wifi down ${esc(w.name)}"${
+          can("admin") ? "" : " readonly"}>${esc((w.crontab || []).join("\n"))}</textarea></div>
     </td></tr>`;
   }).join("");
   markWifiClashes();
@@ -2414,6 +2416,8 @@ const SETTINGS_GROUPS = [
     ["login.max_fails", "Wrong passwords before a lockout", "int", "per address"],
     ["login.lock_seconds", "The lockout lasts", "int", "seconds", "login.max_fails"],
     ["login.min_password", "Shortest password", "int", "characters"],
+    ["login.trusted_proxies", "Trusted reverse proxies", "list", "one IP per line, e.g. 127.0.0.1 for Caddy on this machine: " +
+      "behind them, the client's address comes from X-Forwarded-For, so wrong passwords lock out only that client"],
   ]],
   ["AP status", "reading the APs", [
     ["status_interval_s", "Read the APs' status every", "num", "seconds"],
