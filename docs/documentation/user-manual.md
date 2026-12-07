@@ -1,328 +1,604 @@
 # User manual
 
-The web UI has six groups in the navbar; groups with several pages show them
-in a second row. Each page has its own address (`/overview`, `/vlans`, ...), so
-you can bookmark them, and Back / Forward work. You only see the pages your
-permissions allow.
+Every page of the web UI: where it is, who can open it, what it shows and what
+you can do on it.
+
+## The pages at a glance
+
+| Page | Where | Permission | What it's for |
+|---|---|---|---|
+| [Overview](#overview) | Overview > Overview | `overview` | the APs and their clients, live |
+| [History](#history) | Overview > History | `history` | client moves between APs and bands |
+| [Wi-Fi networks](#wi-fi-networks) | Network > Wi-Fi networks | `wifi` | the wifi networks and their options |
+| [VLANs](#vlans) | Network > VLANs | `vlans` | the VLANs and firewall zones |
+| [Devices](#devices) | Network > Devices | `access-points` or `reboot` | the APs: addresses, type, status; new APs to adopt |
+| [Channels](#channels) | Network > Channels | `channels` | country, channels, widths, transmit power |
+| [Roaming](#roaming) | Network > Roaming | `roaming` | usteer's roaming and band steering settings |
+| [Advanced](#advanced) | Network > Advanced | `admin` | the whole `network.json` as text |
+| [Apply](#apply) | Apply | `apply` | pushing the saved settings to the APs |
+| [Firmware](#firmware) | Firmware | `firmware` | building images and flashing APs |
+| [Server settings](#server-settings) | Settings > Server | `admin` | the server's settings, its SSH key, backups |
+| [Users](#users) | Settings > Users | `admin` | logins and permissions |
+| [Help](#help) | Help / Documentation | anyone | this documentation |
+
+You only see the pages your permissions allow. The permissions are explained in
+[How it works](how-it-works.md#logins-and-permissions).
+
+---
+
+## Finding your way
+
+### The navbar
+
+The top row has six groups:
 
 ```
 Overview  |  Network  |  Apply  |  Firmware  |  Settings  |  Help / Documentation
 ```
 
+A group with more than one page shows its pages in a second row. Clicking a
+group opens the page you last used in it. Every page has its own address
+(`/overview`, `/vlans`, ...), so you can bookmark it, and Back and Forward work.
+
 On the right of the navbar:
 
-- **Apply changes**: shown when something is waiting to be applied (see
-  [Apply](#apply)). Grey when only flashed APs are waiting: the server sets those
-  up by itself.
-- **⚙ auto setup: ...**: flashed APs the server is setting up again (hover for each
-  one's state).
-- **☀ / ☾**: light or dark mode (kept in this browser).
-- **Change password**, **Log out**.
+| Item | What it does |
+|---|---|
+| **Apply changes** | shown when something is waiting to be applied, with the number of APs. It saves your edits first, then applies (see [Apply](#apply)). Grey when only flashed APs are waiting: the server sets those up by itself |
+| **⚙ auto setup: ...** | flashed APs the server is setting up again. Hover over it for each AP's state |
+| **☀ / ☾** | light or dark mode, kept in this browser |
+| 👤 *your name* | who is logged in; hover over it for your permissions |
+| **Change password** | your own password (other logins of yours are logged out) |
+| **Log out** | ends this login |
 
-The footer shows the version, the commit it was built from, the copyright and the
-license.
+The footer shows the version, the commit it was built from, the copyright and
+the license.
 
-Edits on the Network pages are kept in the page until you **Save** (the bar at
-the bottom); **Discard** throws them away. Saving writes `network.json`; nothing
-reaches the APs until you **Apply**.
+### Saving and applying
+
+Changes on the Network pages happen in two steps:
+
+1. **Save**: edits stay in the page until you press **Save** in the bar at the
+   bottom (**Discard** throws them away). Saving writes `data/network.json`.
+   The page checks the edits first and refuses to save while something is
+   wrong (outlined in red, with the reason).
+2. **Apply**: nothing reaches the APs until you apply. Use **Apply changes** in
+   the navbar, or the [Apply](#apply) page.
+
+Leaving the page with unsaved edits asks first.
 
 ---
 
 ## Overview
 
-### Overview
+*Overview > Overview. Needs `overview`.*
 
-*Open it: Overview > Overview.*
+The live state of every AP and every connected client.
 
-The live state of every AP, refreshed every second (choose the interval, or
-*paused*, at the top right; **Refresh now** reads them at once).
+### What you see
 
-- **The tiles**: APs online, clients, clients per band.
-- **Cards**: one card per AP: model, uptime, its build marker, a tab per wifi
-  network (SSID) with its clients: MAC, signal (bars: what the AP hears;
-  next to the small screen icon: what the device reports, when it does), band,
-  speed, data used,
-  connected time. Click a client for everything known about it, including
-  **also hears**: the signal of the other APs it hears.
+- **The tiles**: APs online, clients, and clients per band.
+- **Cards** (the default view): one card per AP with its model, uptime and
+  build marker, and a tab per wifi network (SSID) plus **All**. Each tab lists
+  the clients:
+
+| Column | |
+|---|---|
+| MAC | the client's MAC address; click it to find the client |
+| SSID | the network it's on (in the *All* tab) |
+| Band | 2.4G, 5G or 6G |
+| Signal | bars and dBm: how the AP hears the client. Next to the small screen icon: what the client reports hearing, when it supports 802.11k |
+| Speed now | traffic to and from the client right now |
+| Link | the speed of the radio link, both ways |
+| Data | data sent and received since it connected |
+| Connected | how long it has been connected |
+
 - **Tree**: the whole network as a diagram: Network > APs > SSIDs > devices,
-  live. A device's block moves to its new AP when it roams and fades out when it
-  leaves. Click a device for its details card (again to close it).
-  **Size**: small, medium, large, or **fit to screen** (as big as fits in the
-  window, no scrolling).
-- **Find a client**: type part of a MAC address to show only the APs that have it
-  and its details.
-- **Hide navbar / Show navbar**: hides the navbar (and footer) on this page, for
-  a screen on the wall. The same button brings it back.
+  live. A device's block moves to its new AP when it roams, and fades out when it
+  leaves.
 
-### History
+A card shows a red warning when usteer should run on that AP but doesn't.
 
-*Open it: Overview > History.*
+### What you can do
 
-Client moves between APs and bands, recorded by the server from the APs' logs
-(kept 90 days by default).
-
-- **Period**, **Client** (a MAC), **Started by**: anyone / usteer (usteer asked
-  the client to move just before) / client (it moved by itself) / usteer, not
-  followed (usteer asked, the client stayed).
-- **Live**: how often new moves are fetched.
-- **Moves**: time, client, from, to, kind (another AP or another band), who
-  started it, how (802.11r fast transition, or a full reconnect).
-- **Clients**: per client, how often it moved and how many of those usteer
-  started or were fast transitions.
+- **Click a client** for everything known about it: link speeds, signal to
+  noise, retries, which 802.11k/v features it supports, and **also hears**: how
+  strongly it hears the other APs.
+- **Find a client**: type part of a MAC address in the search box. Only the APs
+  that have it are shown, with a details card that also lists its recent moves.
+- **Cards / Tree** switches the view. In the tree, **Size** sets the block size:
+  small, medium, large, or **fit to screen** (as big as fits, without
+  scrolling). Click a device for its details card, and again to close it.
+- **Update interval**: every 1 to 30 seconds, or *paused*. **Refresh now** reads
+  every AP at once.
+- **Hide navbar**: hides the navbar and footer, for a screen on the wall. The
+  same button (**Show navbar**) brings them back.
 
 ---
 
-## Network
+## History
 
-### Wi-Fi networks
+*Overview > History. Needs `history`.*
 
-*Open it: Network > Wi-Fi networks.*
+Every time a client moved to another AP or band, recorded by the server from the
+APs' logs. It's kept 90 days by default (Settings > Server > History and
+roaming).
 
-- **Global Wi-Fi settings** (top): 802.11r fast roaming, FT over DS, generate FT
-  keys locally, 802.11k neighbour reports, 802.11v BSS transition, time
-  advertisement and time zone. Every network set to **Global** uses them.
-- **The table**, one row per network:
+### What you see
+
+- **The tiles**: moves, started by usteer, by the client, with 802.11r, full
+  reconnects, AP changes, band changes, and usteer requests that weren't followed.
+- **Moves**, newest first:
 
 | Column | |
 |---|---|
-| Name | internal name (letters, digits, `_`); also the OpenWrt interface name |
+| Time | when it happened |
+| Client | the client's MAC; click it to show only that client |
+| From, To | the AP and band before and after |
+| Kind | another AP, another band, or another network |
+| Started by | **usteer** (usteer asked it to move just before) or **client** (it moved by itself) |
+| How | **802.11r** (fast transition, no full reconnect) or **full reconnect**, with how long it was offline |
+
+- **Clients**: per client, how often it moved, how many of those usteer started,
+  how many used 802.11r, and its last move.
+
+### What you can do
+
+- **Period**: the last hour, 6 hours, 24 hours, 7 days or 30 days.
+- **Started by**: anyone, usteer, client, or *usteer, not followed* (usteer
+  asked, but the client stayed).
+- **Filter by MAC**: part of a MAC address.
+- **Live**: adds new moves as they happen; choose how often it checks.
+  **Reload** loads the whole period again.
+
+The note at the top right says how many APs are being recorded from.
+
+---
+
+## Wi-Fi networks
+
+*Network > Wi-Fi networks. Needs `wifi`.*
+
+The wifi networks. Each row is one network on one band: for one SSID on two
+bands, add it twice.
+
+### What you see
+
+**Global Wi-Fi settings** (the panel at the top): 802.11r fast roaming, FT over
+DS, generate FT keys locally, 802.11k neighbour reports, 802.11v BSS transition,
+time advertisement, time zone and mode. Every network set to **Global** uses
+them.
+
+**The table**, one row per network:
+
+| Column | |
+|---|---|
+| Name | the internal name: letters, digits and `_`. Also the OpenWrt interface name |
 | SSID | the name devices see |
-| Band | 2.4, 5 or 6 GHz (6 GHz needs WPA3 or OWE) |
+| Band | 2.4, 5 or 6 GHz |
 | VLAN | the VLAN it's bridged to |
-| Security | the encryption, named as in OpenWrt: WPA2-PSK, WPA-PSK/WPA2-PSK Mixed Mode, WPA-PSK, WPA3-SAE, WPA2-PSK/WPA3-SAE Mixed Mode, OWE (encrypted, no password) or No Encryption. Under it the **cipher**: *auto* (OpenWrt picks CCMP, i.e. AES), or forced CCMP, CCMP-256, GCMP, GCMP-256, TKIP, or TKIP and CCMP (TKIP not with WPA3 or OWE). A value written in the raw JSON that isn't in the list shows as *(custom)* |
+| Security | the encryption, named as in OpenWrt (see below), and under it the cipher |
 | Password | 👁 shows it |
-| On | off: kept but not broadcast |
-| usteer | steered by usteer between bands and APs |
-| Isolated | clients can't reach each other through the AP |
-| APs | All, or only the ticked ones |
-| Options | Global or Custom; **More options** shows the network's own 802.11 options and its **cron jobs** (e.g. turn it off at night; they run as root on the APs, so only an admin can change them) |
+| On | off: kept, but not broadcast |
+| usteer | usteer steers its clients between bands and APs |
+| Isolated | its clients can't reach each other through the AP |
+| APs | **All**, or only the ticked APs |
+| Options | **Global** or **Custom**. **More options** shows the network's own 802.11 options and its cron jobs |
 
-Two enabled networks with the **same SSID on the same band on the same AP** are
-refused (the red outline and message say which).
+**Security** choices:
 
-Before saving, the page also checks each network and outlines the field in red,
-with the reason above the table:
+| Choice | |
+|---|---|
+| WPA2-PSK | WPA2 with a password |
+| WPA2-PSK/WPA3-SAE Mixed Mode | WPA3, with WPA2 for older devices |
+| WPA3-SAE | WPA3 only |
+| WPA-PSK/WPA2-PSK Mixed Mode | WPA and WPA2 |
+| WPA-PSK | the old WPA only |
+| OWE | encrypted, without a password |
+| No Encryption | open |
 
-- **Name**: letters, digits and `_`, and no two networks with the same one;
-- **SSID**: not empty, at most 32 bytes (a letter like `é` takes two);
-- **Password**: 8 to 63 characters (or 64 hex digits) for WPA-PSK, WPA2-PSK and
-  the mixed modes, not empty for WPA3-SAE. A wrong one wouldn't stop the save
-  otherwise, but the AP wouldn't start that network;
+The **cipher** is *auto* (OpenWrt picks CCMP, which is AES) or a forced one:
+CCMP, CCMP-256, GCMP, GCMP-256, TKIP, or TKIP and CCMP. *auto* is right for
+almost everyone. TKIP can't be used with WPA3 or OWE, and makes the network slow.
+A value written by hand in `network.json` that isn't in the list shows as
+*(custom)*.
+
+### What you can do
+
+- **Add network**, or ✕ on a row to delete one.
+- Edit any field, then **Save** and apply.
+- **Cron jobs** (under **More options**): commands the APs run on a schedule,
+  one per line, e.g. to turn the network off at night. They run as root on the
+  APs, so only an admin can change them.
+
+### Good to know
+
+The page refuses to save while one of these is wrong, outlines the field in red
+and says why above the table:
+
+- **Name**: letters, digits and `_`, and no two networks with the same one.
+- **SSID**: not empty, and at most 32 bytes (a letter like `é` takes two).
+- **Password**: 8 to 63 characters (or 64 hex digits) for the PSK modes, not
+  empty for WPA3-SAE. Otherwise the AP wouldn't start the network.
 - **6 GHz**: only WPA3-SAE or OWE.
+- **Same SSID on the same band** on the same AP, for two networks that are on.
 
-Users without the `wifi` permission aren't stopped by these: they can't change
-the networks.
+Users without the `wifi` permission aren't stopped by these, since they can't
+change the networks.
 
-### VLANs
+---
 
-*Open it: Network > VLANs.*
+## VLANs
 
-- **Control plane** (dropdown): the VLAN the APs are managed on. Changing it asks
-  first: every AP needs an address on it, and new firmware is built for it.
-- **The table**, one row per VLAN:
+*Network > VLANs. Needs `vlans`.*
+
+The VLANs every AP has, and the firewall zones.
+
+### What you see
+
+**Control plane** (the dropdown at the top): the VLAN the APs are managed on.
+
+**The table**, one row per VLAN:
 
 | Column | |
 |---|---|
-| ID | 1-4094; *control* marks the control plane |
-| Description | shown in the Wi-Fi VLAN lists |
-| Mode | the APs' mode on it by default (each AP can pick its own on the Devices page). **static**: the APs can have an address of their own on it. **dhcp**: they get one from the router. **none**: only bridged, on every AP. The control plane is static or dhcp |
-| Network, Gateway | the network with its prefix (`192.168.0.0/24`) and the gateway: required on static, optional on dhcp (needed there only for APs set to static). Under it: the APs' addresses on it |
-| Firewall | the zone its interface is in on the APs |
+| ID | 1-4094. *control* marks the control plane |
+| Description | shown in the Wi-Fi page's VLAN lists |
+| Mode | the APs' mode on it, by default (each AP can pick its own on the Devices page): **static** (an address of its own), **dhcp** (an address from the router), or **none** (only bridged) |
+| Network, Gateway | the network with its prefix (`192.168.0.0/24`) and the router's address. Required on static, optional on dhcp. Under it: the APs' addresses on it |
+| Firewall | the firewall zone its interface is in on the APs |
 | LAN untagged | the LAN ports carry it without a tag (one VLAN at most) |
-| WAN tagged | the uplink carries it tagged; off: untagged (one VLAN at most) |
-| Used by | wifi networks, usteer, APs with an address on it |
+| WAN tagged | the uplink carries it with a tag. Off: untagged (one VLAN at most) |
+| Used by | the wifi networks, usteer, and the APs with an address on it |
 
-A VLAN used by a wifi network or usteer can't be deleted; the control plane is
-locked. Switching a VLAN to none removes its network, gateway, firewall zone,
-and the APs' addresses and modes on it (after asking). Switching it from static
-to dhcp removes the addresses of the APs that follow the VLAN's mode (not on the
-control plane, and not of APs set to static themselves).
+**Firewall zones** (the panel under the table): the APs get exactly these zones,
+which replace OpenWrt's own `lan` and `wan`.
 
-- **Firewall zones**: the APs get exactly these zones (OpenWrt's own lan / wan
-  zones are replaced). Per zone: **Input** (traffic to the AP itself: SSH, ping,
-  usteer), **Output**, **Forward**: ACCEPT, REJECT or DROP. The control plane's
-  zone must accept input.
+| Column | |
+|---|---|
+| Zone | its name |
+| Input | traffic to the AP itself (SSH, ping, usteer): ACCEPT, REJECT or DROP |
+| Output | traffic from the AP |
+| Forward | traffic routed between zones (wifi clients are bridged, not routed) |
+| Used by | the VLANs in it |
 
-### Devices
+### What you can do
 
-*Open it: Network > Devices.*
+- **Add VLAN**: type an id (2-4094) and press the button, or Enter. A new VLAN
+  is tagged everywhere and only bridged.
+- **Add zone**: type a name (a letter, then letters, digits or `_`, up to 11)
+  and press the button, or Enter. A new zone rejects input and forwarding.
+- **Change the control plane** with the dropdown. It asks first: every AP needs
+  an address on the new one, and new firmware is built for it.
+- ✕ deletes a VLAN or zone that nothing uses.
 
-- **Discovered**: APs flashed with firmware built here that announce themselves
-  on the network and aren't managed yet (checked with the server's SSH key
-  first): address, model and build, MAC, uptime, when last heard. Give one a
-  **Name** and **Adopt** it: it's added on the control plane by DHCP at its
-  current address (reserve it in your router) and set up by itself. ✕ hides it
-  until the server restarts. An AP that stops answering (switched off,
-  unplugged) leaves the list after the next search, about a minute. **Search now** asks the network at once. *What
-  discovery did* lists what was found, adopted, and APs followed to a new DHCP
-  address ([Firmware: Discovery](firmware.md#discovery)).
-- **Access points**: one row per AP:
-  - **Name**: becomes its hostname: letters, digits, `-` and `_` (up to 63), and
-    no two APs with the same one. A wrong name, or a missing or wrong address,
-    is outlined in red and explained in the box above the table.
-  - **Addresses**: one line per static or dhcp VLAN; **VLAN n ★** is the
-    control plane (required: HomeSDN connects there). Each line has the AP's
-    mode there, **static** or **dhcp** (*(default)* marks the VLAN's own), and
-    its address:
-    - **static**: its own address; empty on another VLAN than the control plane:
-      no address there, the AP only bridges it.
-    - **dhcp**: from the router. On the control plane, enter the address the
-      router gives it (reserve it there); elsewhere there's none to enter.
-  - **Type**: its OpenWrt device id, with ✓ / ✗ (is it in OpenWrt's list) and
-    **Detect** (read it from the AP).
-  - **Status**, **Model / OpenWrt** (and its build marker), **Uptime**,
-    **Settings saved** (flash, or RAM: lost on reboot).
-  - **Reboot**, ✕ (stop managing it).
+### Good to know
 
-  With only the `reboot` permission the list is read-only: Reboot is all you can
-  use there.
-- **Router**: managing the main router will come later.
+- The control plane can't be deleted, can't be *none*, and its zone must accept
+  input, or HomeSDN would lock itself out.
+- Switching a VLAN to *none* removes its network, gateway, zone, and the APs'
+  addresses on it (it asks first).
+- Switching a VLAN from static to dhcp removes the addresses of the APs that
+  follow the VLAN's mode (not on the control plane, and not of APs set to
+  static themselves). It asks first.
+- Changing VLANs restarts the network on the APs when applied.
 
-### Channels
+---
 
-*Open it: Network > Channels.*
+## Devices
 
-- **Wireless country**: sets the allowed channels and power on every radio. A
-  new setup has none: pick yours (it's the law where you are). It also goes
-  into the firmware's first-boot script.
-- **Plan channels**: finds which APs cover the same area (from the signal each AP
-  hears from the same devices: nothing is scanned) and picks channels and widths
-  so neighbours don't share one. Choose the samples, the channels per band, *only my
-  devices*, *keep widths*, *use channels with radar*. Review the plan, then
-  **Save plan** (saved to `network.json`, ready to apply) or **Only fill in the
-  table** (to adjust it first).
-- **Radios per AP**: channel (or auto), width and transmit power per AP and
-  band. Empty: left as it is on the AP. The check column says when a value isn't
-  allowed for that radio or country. **Re-read radios** asks the APs again. An
-  AP that is offline isn't asked (it shows *not reachable*, with what it last
-  said, if anything), so the page doesn't wait for it.
+*Network > Devices. Needs `access-points`; with only `reboot`, the list is
+read-only and Reboot is all you can use.*
 
-### Roaming
+The APs HomeSDN manages, and new ones it found on the network.
 
-*Open it: Network > Roaming.*
+### What you see
+
+**Discovered** (with `access-points`): APs flashed with firmware built here that
+announce themselves on the control plane and aren't managed yet. Each one was
+checked with the server's SSH key first.
+
+| Column | |
+|---|---|
+| Address | where it is now |
+| Model / OpenWrt | its model, OpenWrt version and build |
+| MAC | its own MAC address |
+| Uptime, Seen | how long it has been up, and when it was last heard |
+| Name | the name it gets when adopted |
+
+**Access points**, one row per AP:
+
+| Column | |
+|---|---|
+| Name | becomes its hostname: letters, digits, `-` and `_` (up to 63), unique |
+| Addresses | one line per VLAN with an address (see below). **VLAN n ★** is the control plane |
+| Type | its OpenWrt device id. ✓ / ✗ says whether OpenWrt knows it |
+| Status | online, offline (and why), rebooting, or reflashing |
+| Model / OpenWrt | its model, OpenWrt version and build marker |
+| Uptime | how long it has been up |
+| Settings saved | **flash**, or **RAM only**: then every reboot loses its settings |
+
+Each **Addresses** line has the AP's mode on that VLAN (*(default)* marks the
+VLAN's own) and its address:
+
+- **static**: its own address. Empty on a VLAN other than the control plane: no
+  address there, the AP only bridges it.
+- **dhcp**: an address from the router. On the control plane, enter the address
+  the router gives it, and reserve it there. On other VLANs there's nothing to
+  enter.
+
+**Router**: managing the main router will come later.
+
+### What you can do
+
+- **Adopt** a discovered AP: give it a name and press **Adopt**. It's added on
+  the control plane by DHCP at its current address (reserve that address in your
+  router) and set up by itself. ✕ hides it until the server restarts.
+  **Search now** asks the network at once; *What discovery did* lists what was
+  found, adopted, and followed to a new address.
+- **Add AP**: a new row to fill in by hand.
+- **Detect**: reads the AP's type from the AP itself.
+- **Reboot** an AP, or ✕ to stop managing it.
+- **Forget key** (admins, on an AP whose SSH host key changed): only after you
+  reflashed or reset that AP.
+
+### Good to know
+
+- A wrong name, or a missing or wrong address, is outlined in red and explained
+  in the box above the table. Saving waits until it's fixed.
+- An AP that stops answering leaves the Discovered list after the next search,
+  about a minute. More in [Firmware: Discovery](firmware.md#discovery).
+
+---
+
+## Channels
+
+*Network > Channels. Needs `channels`.*
+
+The country, and each AP's channels, widths and transmit power.
+
+### What you see
+
+**Wireless country** (at the top): sets the channels and power allowed on every
+radio. A new setup has none: pick yours, it's the law where you are. It also
+goes into new firmware images.
+
+**Radios per AP**, one row per AP and band:
+
+| Column | |
+|---|---|
+| Now on the AP | its channel, width and power right now |
+| Channel | a channel, or *auto*. Empty: left as it is |
+| Width | 20 to 320 MHz, as the radio allows. Empty: left as it is |
+| Power (dBm) | the transmit power, with the most allowed on that channel. Empty: left as it is |
+| Check | ✓, or what isn't allowed for that radio or country |
+
+### What you can do
+
+- **Plan channels**: finds which APs cover the same area, from the signal each
+  AP hears from the same devices (nothing is scanned, clients aren't disturbed),
+  and picks channels and widths so neighbours don't share one. Choose:
+  - **Samples**: how long to measure (about a second each).
+  - The channels to use per band: 2.4 GHz (1, 6, 11 or 1, 5, 9, 13), 5 GHz (all,
+    no weather radar, no radar) and 6 GHz (all, or only the preferred ones), or
+    your own list.
+  - *Only my devices*, *keep widths*, and *use channels with radar*.
+
+  Review the plan, then **Save plan** (saved, ready to apply) or **Only fill in
+  the table** (to adjust it first).
+- **Re-read radios**: asks the APs again what their radios can do.
+- **Show 6 GHz**: shows the 6 GHz rows (on by itself when an AP has 6 GHz).
+
+### Good to know
+
+- An offline AP isn't asked, so the page doesn't wait for it. It shows *not
+  reachable*, with what it last reported, if anything.
+- The page refuses to save a value the radio or country doesn't allow.
+
+---
+
+## Roaming
+
+*Network > Roaming. Needs `roaming`.*
 
 usteer's settings, the same on every AP: when a client is asked to look for a
-better AP, when it's moved, by how much better the other AP must be, band
-steering to 5 GHz, intervals, the VLAN usteer talks on, logging. The *Default*
-column shows the saved default copy (**Reset to defaults** goes back to it).
+better AP, when it's moved, how much better the other AP must be, band steering
+to 5 GHz, the intervals, the VLAN usteer talks on, and logging.
 
-**Calculate best values** reads, from all APs together, the signal each hears
-from your connected devices (nothing changes, clients aren't disturbed) and
-suggests values for your house.
+### What you see
 
-### Advanced
+One row per setting, with its value and the default. A value that differs from
+the default is marked.
 
-*Open it: Network > Advanced.*
+### What you can do
 
-The whole `network.json` as text, for what the other pages don't cover. It's
-checked before it's saved (the same checks as everywhere); the previous file is
-kept as `network.json.bak`. Admins only. An AP's address for HomeSDN (its
-*host*) isn't in it: it's always its address on the control plane (`addresses`).
+- Edit the values, then **Save** and apply. **Reset to defaults** puts the
+  defaults back.
+- **Calculate best values**: reads, from all APs together, the signal each hears
+  from your connected devices (nothing changes, clients aren't disturbed) and
+  suggests values for your home. Choose the samples (more take longer but give
+  better numbers), then **Save suggested values** or **Only fill in the table**.
+
+Which networks usteer steers is set on the [Wi-Fi networks](#wi-fi-networks)
+page (the *usteer* column).
+
+---
+
+## Advanced
+
+*Network > Advanced. Needs `admin`.*
+
+The whole `network.json` as text, for what the other pages don't cover.
+
+- **Save JSON** checks it the same way as every other page, then saves it. The
+  previous file is kept as `network.json.bak`.
+- An AP's *host* (the address HomeSDN connects to) isn't in it: it's always the
+  AP's address on the control plane, under `addresses`.
+
+The fields are described in the [Configuration reference](configuration.md).
 
 ---
 
 ## Apply
 
-*Open it: the Apply page.*
+*Apply. Needs `apply`.*
 
-- **After flashing**: flashed (and newly adopted) APs the server is setting up,
-  and where each is (waiting, settling, queued, applying, retry, gave up), with a
-  link to the job's log. Its timers are settings (Settings > Server > *After flashing*).
+Pushes what's saved to the APs, and shows the log.
+
+### What you see
+
+- **After flashing**: flashed or newly adopted APs the server is setting up, and
+  where each one is: waiting, settling, queued, applying, retry, or gave up. Each
+  has a link to its job's log.
 - **Changes since the last apply**: per AP, the steps waiting and why.
-  **Apply changes** runs exactly those (your unsaved edits are saved first).
-- **Or choose yourself**: pick steps and APs and **Apply selected**; it runs them
-  whether they changed or not (nothing restarts where nothing changes).
-- **Only when every AP is reachable**: off (default): offline APs are skipped
-  and stay pending. On: nothing is done if any AP is offline.
-- **Output**: the job's log, live.
+- **Output**: the running job's log, live.
 
-One job runs at a time (apply, build or flash).
+### What you can do
+
+- **Apply changes**: runs exactly the steps that changed, only on the APs they
+  affect. Your unsaved edits are saved first.
+- **Or choose yourself**: tick the steps (hostname, VLANs, Wi-Fi networks,
+  channels and transmit power, usteer, cron jobs) and the APs (or **All APs**),
+  then **Apply selected**. It runs them whether they changed or not; nothing
+  restarts where nothing changes.
+- **Only when every AP is reachable**: off (the default), offline APs are skipped
+  and stay pending. On, nothing is done while any AP is offline.
+
+### Good to know
+
+- One job runs at a time: an apply, a build or a flash.
+- The VLANs step restarts the network on an AP when something changed there.
+- The timers of the automatic setup after a flash are settings (Settings >
+  Server > After flashing).
 
 ---
 
 ## Firmware
 
-*Open it: the Firmware page.*
+*Firmware. Needs `firmware`.*
 
-See [Firmware](firmware.md) for the whole process.
+Builds OpenWrt images for your APs and flashes them. The whole process is in
+[Firmware](firmware.md).
 
-- **Version**, **package groups**: what to build.
-- **The APs**: type, what's running now, **On the AP** (its build marker: latest
-  build, an older one, or none), **Ready to flash** (the build a flash would use,
-  ✓ when it matches the current settings), **Build**, **Flash...**.
-- **Flash all...**: every AP, one after the other (you type *flash all* to confirm).
+### What you see
+
+- **OpenWrt version** and **Package groups**: what a build contains.
+- **The APs**:
+
+| Column | |
+|---|---|
+| Type | its OpenWrt device id |
+| Running now | its OpenWrt version |
+| On the AP | the build it was flashed with: the latest, an older one, or no marker |
+| Ready to flash | the build a flash would use, ✓ when it matches the current settings |
+
+- **Output**: the log of the build or flash running now, with a progress bar.
+- **Downloads**: the built images: the file a flash uploads, and the factory
+  files to install OpenWrt from the stock firmware. They're deleted after a day
+  by default (Settings > Server > Firmware builds).
+
+### What you can do
+
+- **Build** one AP's type, or **Build all types**.
+- **Flash...** one AP, or **Flash all...** (one after the other; you type *flash
+  all* to confirm). Flashing wipes the AP. When it's back, the server sets it up
+  again by itself.
 - **Build for another device**: any OpenWrt device, e.g. a new AP still on its
   stock firmware.
-- **Output**: the log of the build or flash running now, with a progress bar.
-- **Downloads**: the built images, with the file a flash uploads and the factory
-  files; deleted after a day (Settings).
-- **Package groups**: the packages in the images (editable; *required* groups are
-  always in). The default has two required groups: `unwanted` (what a dumb AP
-  doesn't need, removed) and `base-ap` (full wpad, usteer, umdns).
-- **SSH keys put on the APs**: your public keys, built into every image next
-  to the server's own (always there). Without one of yours, builds still work,
-  but only HomeSDN can log in to the APs.
+- **Package groups**: edit what goes into the images. *Required* groups are
+  always in; the others can be ticked per build. A package starting with `-`
+  removes one OpenWrt includes by default. **Reset to default** goes back to the
+  built-in list (`unwanted`, what an AP doesn't need, and `base-ap`: full wpad,
+  usteer, umdns).
+- **SSH keys put on the APs** (admins): add your public key, so you can log in
+  to the APs yourself. The server's own key is always in. Without one of yours,
+  builds still work, but only HomeSDN can log in.
 
 ---
 
-## Settings
+## Server settings
 
-### Server
+*Settings > Server. Needs `admin`.*
 
-*Open it: Settings > Server.*
+The server's own settings (`data/settings.json`), its SSH key, and backups.
 
-The server settings (`data/settings.json`), with their defaults, in groups: Web
-interface, Logins, AP status, History and roaming, Firmware builds, After
-flashing, Discovery, SSH. A setting that only matters for another one is shown
-under it, indented, and greyed out while that one is off (e.g. the setup timers
-under *Set up flashed APs by themselves*). Most take effect as soon as you save.
-Only the listen addresses need a restart: changed, they're marked
-**Restart required** (in red) until the server restarts. A number field can't
-be saved empty. Behind a reverse proxy, put its address in **Trusted reverse
-proxies** (Logins), so too many wrong passwords lock out only that client and
-not everyone ([Installation](installation.md#tell-homesdn-about-the-proxy)). See
+### What you see
+
+The settings with their defaults, in groups:
+
+| Group | What's in it |
+|---|---|
+| Web interface | the addresses the web UI listens on |
+| Logins | logging out when idle, wrong passwords before a lockout, the shortest password, **trusted reverse proxies** |
+| AP status | how often the APs are read, and offline ones retried |
+| History and roaming | how long the history is kept, 802.11k beacon requests |
+| Firmware builds | how long built images are kept, the OpenWrt servers |
+| After flashing | setting flashed APs up by themselves, and its timers |
+| Discovery | finding new APs on the network; this server's id |
+| SSH | also using this machine's SSH keys |
+
+A setting that only matters for another one is shown indented under it, and
+greyed out while that one is off. Every setting is described in the
 [Configuration reference](configuration.md#datasettingsjson).
 
-**The server's SSH key**: its fingerprint and public key. It goes into every
-image, and the server adds it to every AP it can reach that lacks it; **Check all
-APs now** does that right away.
+### What you can do
 
-**Backup and restore**:
-
-- **Export** downloads all of `data/` as a `.tar.gz`
-  (`homesdn-data-<date>-<time>.tar.gz`): your network (with the wifi
-  passwords), settings, users, the SSH keys (the server's private key too), the
+- **Save**: most settings work at once. The listen addresses only change after
+  a restart: until then they're marked **Restart required**.
+- **Reset to defaults**.
+- **Restart server**: starts it again with the same options; the page waits and
+  comes back (you stay logged in). Not while a job runs.
+- **The server's SSH key**: shows its fingerprint and public key. **Check all
+  APs now** adds the key to every AP that lacks it.
+- **Export**: downloads all of `data/` as a `.tar.gz`: the network with the wifi
+  passwords, the settings, users, SSH keys (the server's private key too), the
   history and the built firmware. Keep the file private.
-- **Import** takes such a file. Its files replace the ones in `data/` (what it
-  doesn't have stays), and the server **restarts by itself** to use them (the
-  page waits and comes back). While an apply, build or flash runs it can't
-  restart: the import then waits until the next restart.
+- **Import**: takes such a file. Its files replace the ones in `data/` (what it
+  doesn't have stays), and the server restarts by itself to use them. While a
+  job runs, the import waits for the next restart.
 
-**Restart server** (next to Save) starts the server again: same program, same
-options, the page waits and comes back by itself (you stay logged in). It
-applies a waiting import and the settings marked *Restart required*; the page
-offers it after saving those. Not while an apply, build or flash runs.
+### Good to know
 
-### Users
-
-*Open it: Settings > Users.*
-
-Add users with a password and permissions, change their permissions or
-password, remove them. The last user can't be removed (without users anyone
-could set the server up again). Permissions are explained in
-[How it works](how-it-works.md#logins-and-permissions).
+- A number field can't be saved empty.
+- Behind a reverse proxy, put its address in **Trusted reverse proxies**, so too
+  many wrong passwords lock out only that client, not everyone
+  ([Installation](installation.md#tell-homesdn-about-the-proxy)).
 
 ---
 
-## Help / Documentation
+## Users
 
-This manual, inside the web UI: the pages on the left, links between them
-work, and each page has its own address (`/help#firmware`,
-`/help#configuration/vlans` for a heading).
+*Settings > Users. Needs `admin`.*
 
-It's the documentation site of the version you're running, the `docs/` folder:
-`index.json` lists the pages in order (id, title, Markdown file in
-`docs/documentation/`), and `index.html` shows them. It's also at `/docs/` on
-its own, and works from any web server, e.g. `python3 -m http.server -d docs`.
-To add a page: put its `.md` file in `docs/documentation/` and add it to
-`index.json`.
+Who can log in, and what each user may do.
+
+### What you can do
+
+- **Add a user**: a name (letters, digits, `.`, `_`, `-`, up to 32), a password
+  (twice), and permissions.
+- **Change permissions**: tick or untick them on the user's row; it's saved at
+  once. **admin** includes all the others.
+- **Set password**: a new password for that user (their logins are logged out).
+- ✕ removes a user.
+
+### Good to know
+
+- The last user can't be removed: without users, anyone could set the server up
+  again. The last admin can't lose admin either.
+- What each permission allows is in
+  [How it works](how-it-works.md#logins-and-permissions).
+
+---
+
+## Help
+
+*Help / Documentation. Anyone who is logged in.*
+
+This documentation, inside the web UI. Links between pages work, and each page
+has its own address (`/help#firmware`, or `/help#configuration/vlans` for a
+heading).
+
+It's the documentation of the version you're running: the `docs/` folder. It's
+also at `/docs/` on its own, and works from any web server, e.g.
+`python3 -m http.server -d docs`. To add a page, put its `.md` file in
+`docs/documentation/` and add it to `docs/index.json`.
