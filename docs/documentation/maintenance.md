@@ -85,8 +85,9 @@ restart. The start message shows every address it listens on.
 doesn't pass the `Host` header: in nginx add `proxy_set_header Host $host;`.
 
 **An AP shows offline.** Can the HomeSDN machine reach its address on the
-control plane (`ping`, `ssh root@...`)? The Devices page says why (no answer,
-no route, connection refused, login refused, host key changed, ...).
+control plane (`ping`, `ssh root@...`)? The Devices page says why: *no answer
+(timed out)*, *unreachable (no route)*, *SSH not answering (booting?)*, *login
+refused*, *SSH host key changed*, or the error itself.
 
 - *Login refused: the server's SSH key isn't on this AP*. Turn on
   Settings > Server > *Also use this PC's SSH keys* if your key is on this
