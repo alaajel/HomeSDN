@@ -226,7 +226,7 @@ kept as `network.json.bak`. Admins only. An AP's address for HomeSDN (its
 
 - **After flashing**: flashed (and newly adopted) APs the server is setting up,
   and where each is (waiting, settling, queued, applying, retry, gave up), with a
-  link to the job's log. Its timers are settings (Settings → *After flashing*).
+  link to the job's log. Its timers are settings (Settings → Server → *After flashing*).
 - **Changes since the last apply**: per AP, the steps waiting and why.
   **Apply changes** runs exactly those (your unsaved edits are saved first).
 - **Or choose yourself**: pick steps and APs and **Apply selected**; it runs them

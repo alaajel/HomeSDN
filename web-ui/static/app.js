@@ -1628,7 +1628,7 @@ function renderDiscovery(d) {
   $("#disc-panel").hidden = false;
   const c = controlVlan();
   $("#disc-note").innerHTML = !d.enabled
-    ? `Discovery is off (Settings → <i>Find new APs on the network</i>).`
+    ? `Discovery is off (Settings → Server → <i>Find new APs on the network</i>).`
     : `APs flashed with firmware built here announce themselves on the control plane (VLAN ${esc(c)}); ` +
       `each one is checked over SSH with the server's key before it shows here. Adopting adds it on VLAN ${esc(c)} by DHCP ` +
       `at the address it has now (reserve it in your router), and sets it up by itself.` +

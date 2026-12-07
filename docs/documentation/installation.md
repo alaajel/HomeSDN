@@ -187,7 +187,7 @@ server {
 
 Behind a proxy every request comes from the proxy's address, so too many wrong
 passwords from anyone would lock out everyone. Add the proxy's address under
-Settings → Logins → **Trusted reverse proxies** (`login.trusted_proxies`), e.g.
+Settings → Server, in the **Logins** group: **Trusted reverse proxies** (`login.trusted_proxies`), e.g.
 `127.0.0.1` when the proxy runs on the same machine. HomeSDN then takes the
 client's address from the `X-Forwarded-For` header the proxy adds (Caddy adds
 it by itself). It ignores that header from anyone else.

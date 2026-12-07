@@ -27,7 +27,7 @@ build sends:
 It takes one to a few minutes (the build server may have a queue); the progress
 bar shows where it is. The images are downloaded and checked (sha256) into
 `data/images/<device>/<build id>/`, with a record of what went into them, and
-kept for a day (Settings → *Delete built firmware images after*).
+kept for a day (Settings → Server → *Delete built firmware images after*).
 
 **Build for another device** builds for any OpenWrt device by its id or name,
 e.g. for a new AP still on its stock firmware: download its **factory** image
@@ -91,7 +91,7 @@ names the build's folder and shows in Downloads.
    for a few minutes.
 4. Records which build the AP got (`data/flashed.json`) and that it needs setting
    up again; accepts the AP's new SSH host key once, within an hour of the flash
-   (Settings → *Accept a flashed AP's new SSH key for*).
+   (Settings → Server → *Accept a flashed AP's new SSH key for*).
 
 The AP comes back by DHCP on the control plane. Reserve its address in your
 router. If it comes back somewhere else, the server finds it again by itself
@@ -108,7 +108,7 @@ setup is tried again after 5 minutes, 3 times at most. These timers are
 settings (Settings → Server, `firmware.setup_*`, [Configuration](configuration.md#firmware)),
 used from the next check on.
 The Apply page (*After flashing*) and the navbar (*⚙ auto setup*) show where
-each AP is. It can be turned off: Settings → *Set up flashed APs by themselves*.
+each AP is. It can be turned off: Settings → Server → *Set up flashed APs by themselves*.
 
 ## Discovery
 
@@ -118,7 +118,7 @@ on the control plane. The server listens and asks now and then (Settings →
 
 **Only this HomeSDN's APs.** An image announces the id of the server that built
 it: a random UUID the server makes once and keeps in `data/settings.json`
-(`server_id`; shown read-only under Settings → Discovery, kept by saving and by
+(`server_id`; shown read-only under Settings → Server → Discovery, kept by saving and by
 Reset to defaults, carried by backups). APs of another HomeSDN on the same
 network announce another id: they are ignored (never logged in to, listed or
 adopted); the Devices page says how many. The id doesn't depend on the server's
