@@ -179,7 +179,6 @@ details summary { cursor: pointer; color: var(--muted); font-size: 12px; margin:
 .badge.running { background: var(--warn); color: #fff; } .badge.ok { background: var(--ok); color: #fff; }
 .badge.failed { background: var(--bad); color: #fff; }
 
-textarea#raw { width: 100%; height: 65vh; font: 12px/1.5 var(--mono); margin-bottom: 12px; }
 
 #savebar { position: fixed; left: 50%; bottom: 20px; transform: translateX(-50%); display: flex; gap: 10px;
   align-items: center; background: var(--panel); border: 1px solid var(--border); border-radius: 10px;

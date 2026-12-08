@@ -12,7 +12,7 @@
 PERMS is a comma separated list, e.g.  admin   or   overview,history,wifi
 (none = can only log in, change their password and log out):
 
-    admin          everything, including users and the raw JSON (Advanced)
+    admin          everything, including users and settings
     overview       see the Overview: APs, clients, status
     history        see the History: client moves between APs
     wifi           wifi networks: edit them and see their passwords
@@ -55,7 +55,7 @@ SCRYPT = {"n": 2 ** 14, "r": 8, "p": 1}
 NAME_RE = re.compile(r"[A-Za-z0-9_.-]{1,32}")
 
 PERMISSIONS = {
-    "admin": "everything, including users and the raw JSON",
+    "admin": "everything, including users and settings",
     "overview": "see the Overview: APs, clients, status",
     "history": "see the History: client moves between APs",
     "wifi": "wifi networks: edit them and see their passwords",

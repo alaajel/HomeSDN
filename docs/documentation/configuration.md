@@ -5,7 +5,7 @@ start; the web UI edits them.
 
 | File | What | Edited in the web UI |
 |---|---|---|
-| `data/network.json` | your network: APs, VLANs, firewall zones, wifi networks, radios, roaming | the Network pages, Network > Advanced (the whole file) |
+| `data/network.json` | your network: APs, VLANs, firewall zones, wifi networks, radios, roaming | the Network pages |
 | `data/settings.json` | the server: where it listens, timings, logins, firmware, SSH | Settings > Server |
 
 Both are JSON. Edit them in the web UI when you can: it checks everything before
@@ -14,7 +14,7 @@ saving. If you edit them by hand, see [Editing by hand](#editing-by-hand).
 Each starts with `"data_version": 1`, the version of its format (every JSON
 file in `data/` has one): leave it as it is. HomeSDN doesn't start with a file
 of another version ([Data versions](maintenance.md#data-versions)). The web UI
-doesn't show it: Network > Advanced edits the file without it.
+doesn't show it.
 
 ---
 
@@ -500,11 +500,11 @@ by hand, they're read when the server starts: restart it.
 
 ## Editing by hand
 
-- **network.json**: prefer Network > Advanced: it's the same file, checked
-  before it's saved, and the previous version is kept as `network.json.bak`. By
-  hand: stop HomeSDN or be quick (it reads the file whenever it needs it), keep
-  it valid JSON, and save it with the web UI once afterwards to check it.
-  Nothing reaches the APs until you apply.
+- **network.json**: prefer the Network pages: they check everything before it's
+  saved, and the previous version is kept as `network.json.bak`. By hand: stop
+  HomeSDN or be quick (it reads the file whenever it needs it), keep it valid
+  JSON, and save it with the web UI once afterwards to check it. Nothing
+  reaches the APs until you apply.
 - **settings.json**: stop HomeSDN, edit, start it. An option with the wrong type
   stops the start with a message saying which; an unknown option is ignored
   (with a note).

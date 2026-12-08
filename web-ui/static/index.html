@@ -37,7 +37,6 @@
     <button data-tab="devices" data-group="network">Devices</button>
     <button data-tab="channels" data-group="network">Channels</button>
     <button data-tab="usteer" data-group="network">Roaming</button>
-    <button data-tab="advanced" data-group="network">Advanced</button>
     <button data-tab="apply" data-group="apply">Apply</button>
     <button data-tab="firmware" data-group="firmware">Firmware</button>
     <button data-tab="settings" data-group="settings">Server</button>
@@ -471,12 +470,6 @@
     </div>
   </section>
 
-  <!-- Advanced -->
-  <section id="tab-advanced" class="tab">
-    <p class="muted">The whole network.json (VLANs, usteer and everything else), without its data_version (the version of its format, which HomeSDN writes itself). Saved after validation; the previous file is kept as network.json.bak.</p>
-    <textarea id="raw" aria-label="network.json" spellcheck="false"></textarea>
-    <div class="toolbar"><div class="right"><button id="raw-save" class="primary">Save JSON</button></div></div>
-  </section>
 
   <!-- Apply -->
   <section id="tab-apply" class="tab">

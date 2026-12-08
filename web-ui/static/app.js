@@ -43,7 +43,7 @@ function splitEncryption(value) {
   const i = s.indexOf("+");
   return i < 0 ? [s, ""] : [s.slice(0, i), s.slice(i + 1)];
 }
-// a value that isn't in the list (e.g. written in the raw JSON) is shown as it
+// a value that isn't in the list (e.g. written by hand in network.json) is shown as it
 // is, instead of the browser showing the first entry as if it were picked
 function withCurrent(list, value) {
   return list.some(([v]) => String(v) === String(value ?? "")) ? list
@@ -247,7 +247,7 @@ function toast(msg, bad = false) {
 // which permission(s) a tab needs (any one of them)
 const TAB_PERMS = {
   overview: ["overview"], history: ["history"], wifi: ["wifi"], vlans: ["vlans"], devices: ["access-points", "reboot"],
-  channels: ["channels"], usteer: ["roaming"], advanced: ["admin"], apply: ["apply"], users: ["admin"],
+  channels: ["channels"], usteer: ["roaming"], apply: ["apply"], users: ["admin"],
   firmware: ["firmware"], settings: ["admin"],
 };
 const tabAllowed = (name) => (TAB_PERMS[name] || []).some(can) || !TAB_PERMS[name];
@@ -305,7 +305,6 @@ function showTab(name, how = "push") {
   try { localStorage.setItem("lastInGroup", JSON.stringify(lastInGroup)); } catch (e) { /* no storage */ }
   document.querySelectorAll(".tab").forEach((s) => s.classList.toggle("active", s.id === `tab-${name}`));
   applyNav();
-  if (name === "advanced") $("#raw").value = rawJson(draft);
   if (name === "apply") { renderApplyDevices(); loadChanges(); }
   if (name === "history") loadHistory();
   if (name === "overview") treeShow();
@@ -2274,10 +2273,6 @@ function renderTune() {
   };
 }
 
-// network.json as it is on disk: an AP's "host" is only worked out from its control-plane address
-// (not saved), so it isn't shown (or editable) in the raw JSON
-const rawJson = (cfg) => JSON.stringify(cfg, (k, v) => (k === "host" && v !== null && typeof v !== "object" ? undefined : v), 4);
-
 function renderAll() {
   renderRadios();
   renderSteer();
@@ -2287,7 +2282,6 @@ function renderAll() {
   renderVlans();
   renderDevices();
   renderApplyDevices();
-  if ($("#tab-advanced").classList.contains("active")) $("#raw").value = rawJson(draft);
   updateDirty();
 }
 
@@ -2323,21 +2317,6 @@ $("#save").onclick = async () => {
   catch (e) { toast(`Not saved: ${e.message}`, true); }
 };
 $("#discard").onclick = () => { draft = clone(saved); renderAll(); };
-$("#raw-save").onclick = async () => {
-  let parsed;
-  try { parsed = JSON.parse($("#raw").value); }
-  catch (e) { return toast(`Invalid JSON: ${e.message}`, true); }
-  // the file's format version isn't part of what's edited here: the server sets it
-  if (parsed && typeof parsed === "object" && "data_version" in parsed) {
-    return toast('Not saved: leave "data_version" out. It\'s the version of network.json\'s format, which HomeSDN writes itself (a new format comes only with a new HomeSDN).', true);
-  }
-  // each AP's "host" (not in the raw JSON): its control-plane address, as the server works it out
-  for (const d of (parsed && parsed["access-points"]) || []) {
-    if (d && typeof d === "object") d.host = ((d.addresses || {})[String(parsed["control-vlan"] ?? "1")]) || "";
-  }
-  try { await save(parsed); toast("Saved to network.json."); }
-  catch (e) { toast(`Not saved: ${e.message}`, true); }
-};
 window.addEventListener("beforeunload", (ev) => { if (!$("#savebar").hidden) ev.preventDefault(); });
 
 /* ---------------- apply ---------------- */

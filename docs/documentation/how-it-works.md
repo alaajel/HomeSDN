@@ -151,7 +151,7 @@ HomeSDN sets it up again by itself. Details: [Firmware](firmware.md).
 
 | Permission | Allows |
 |---|---|
-| `admin` | everything, including users, settings and the raw JSON |
+| `admin` | everything, including users and settings |
 | `overview` | the Overview: APs, clients, status |
 | `history` | the History |
 | `wifi` | wifi networks: edit them and see their passwords (their cron jobs: `admin` only, they run as root on the APs) |

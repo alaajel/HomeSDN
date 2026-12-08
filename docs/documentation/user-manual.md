@@ -14,7 +14,6 @@ you can do on it.
 | [Devices](#devices) | Network > Devices | `access-points` or `reboot` | the APs: addresses, type, status; new APs to adopt |
 | [Channels](#channels) | Network > Channels | `channels` | country, channels, widths, transmit power |
 | [Roaming](#roaming) | Network > Roaming | `roaming` | usteer's roaming and band steering settings |
-| [Advanced](#advanced) | Network > Advanced | `admin` | the whole `network.json` as text |
 | [Apply](#apply) | Apply | `apply` | pushing the saved settings to the APs |
 | [Firmware](#firmware) | Firmware | `firmware` | building images and flashing APs |
 | [Server settings](#server-settings) | Settings > Server | `admin` | the server's settings, its SSH key, backups |
@@ -442,21 +441,6 @@ the default is marked.
 
 Which networks usteer steers is set on the [Wi-Fi networks](#wi-fi-networks)
 page (the *usteer* column).
-
----
-
-## Advanced
-
-*Network > Advanced. Needs `admin`.*
-
-The whole `network.json` as text, for what the other pages don't cover.
-
-- **Save JSON** checks it the same way as every other page, then saves it. The
-  previous file is kept as `network.json.bak`.
-- An AP's *host* (the address HomeSDN connects to) isn't in it: it's always the
-  AP's address on the control plane, under `addresses`.
-
-The fields are described in the [Configuration reference](configuration.md).
 
 ---
 
