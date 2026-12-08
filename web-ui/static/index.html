@@ -350,8 +350,10 @@
     <div class="panel" style="margin-top:16px">
       <h2>Downloads</h2>
       <p class="muted small">Built images, to flash by hand (e.g. the factory image through the stock firmware's web page).
-        Every build is kept in its own folder (data/images/&lt;type&gt;/&lt;build id&gt;/), and deleted
-        <span id="fw-keep"></span> after being built (Settings tab: firmware), then rebuilt when needed.</p>
+        Every build is kept in its own folder (data/images/&lt;type&gt;/&lt;build id&gt;/). The newest build of each device
+        and package groups that matches the current setup (packages, SSH keys, first-boot script) is kept until a newer
+        build replaces it or the setup changes; the others are deleted <span id="fw-keep"></span> after being built
+        (Settings &gt; Server, Firmware builds), then rebuilt when needed.</p>
       <div class="table-wrap"><table id="dl-table" class="edit stack">
         <thead><tr><th>Device</th><th>Version / build</th><th>Built</th><th>Deleted</th><th>Groups</th><th>Files</th></tr></thead>
         <tbody><tr class="loading-row"><td colspan="20">loading…</td></tr></tbody>

@@ -6,7 +6,9 @@ The build id is the build server's request hash (the same request gives the
 same id). Each build folder also has the first-boot script (ap-setup.sh) and
 build.json (when, version, package groups and packages, SSH keys, sha256 of
 each file). Builds are kept until they are older than settings
-firmware.keep_days.
+firmware.keep_days, except the current one of each device and package
+groups (see current_builds): it's kept until a newer build replaces it or it
+no longer matches what would be built now.
 """
 import difflib
 import hashlib
@@ -85,11 +87,33 @@ def image_file(profile_id, build_id, file_name):
     return None
 
 
+def current_builds(imgs=None):
+    """The dirs of the builds that never expire: for each device and set of
+    package groups, the newest build that matches what would be built now
+    with those groups (packages, SSH keys, first-boot script). A newer
+    matching build replaces it; a settings change that it no longer matches
+    ends it."""
+    imgs = list_images() if imgs is None else imgs
+    wants, keep = {}, {}
+    for img in sorted(imgs, key=lambda i: i["built"], reverse=True):
+        key = (img["profile"], tuple(sorted(img["groups"])))
+        if key in keep:
+            continue
+        if key[1] not in wants:
+            try:
+                wants[key[1]] = wanted(key[1])
+            except Exception:           # e.g. a group that no longer exists, no SSH keys
+                wants[key[1]] = None
+        if wants[key[1]] and matches(img, wants[key[1]]):
+            keep[key] = img["dir"]
+    return set(keep.values())
+
+
 def delete_old(max_age_s, log=print):
-    """Delete builds older than max_age_s seconds (by build time), and
-    folders that aren't a complete build (a download that broke off, or
-    without a full build record) once they're an hour old. Returns how many
-    were deleted."""
+    """Delete builds older than max_age_s seconds (by build time), except
+    the current ones (current_builds), and folders that aren't a complete
+    build (a download that broke off, or without a full build record) once
+    they're an hour old. Returns how many were deleted."""
     now, n = time.time(), 0
     listed = {i["dir"] for i in list_images()}
     root = fw_paths.IMAGES_DIR
@@ -99,9 +123,12 @@ def delete_old(max_age_s, log=print):
                 shutil.rmtree(d, ignore_errors=True) if d.is_dir() else d.unlink()
                 n += 1
                 log(f"deleted {d.relative_to(root)}: not a complete build")
-    for img in list_images():
+    imgs = list_images()
+    old = [i for i in imgs if now - i["built"] > max_age_s]
+    current = current_builds(imgs) if old else set()
+    for img in old:
         built = img["built"]
-        if now - built <= max_age_s:
+        if img["dir"] in current:
             continue
         shutil.rmtree(img["dir"], ignore_errors=True)
         n += 1

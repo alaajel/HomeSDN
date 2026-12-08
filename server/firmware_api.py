@@ -33,6 +33,7 @@ def info(access_points, groups=()):
     except Exception as e:          # e.g. no SSH keys, unknown group
         want, out["want_error"] = None, str(e)
     out["setup_id"] = want["setup_id"] if want else ""     # what an image built now gives an AP
+    imgs = images.list_images()
     out["images"] = [{"id": i["id"], "version": i["version"], "profile": i["profile"], "built": i["built"],
                       "groups": i["groups"], "file": os.path.basename(i["sysupgrade"]) if i["sysupgrade"] else None,
                       "files": [{"name": f, "size": i["sizes"][f], "flash": f == os.path.basename(i["sysupgrade"] or ""),
@@ -40,7 +41,10 @@ def info(access_points, groups=()):
                       "matches": bool(want) and images.matches(i, want),
                       "setup_id": i["setup_id"],
                       "mismatch": images.mismatch(i, want) if want else []}
-                     for i in images.list_images()]
+                     for i in imgs]
+    current = images.current_builds(imgs)
+    for img, i in zip(out["images"], imgs):
+        img["kept"] = i["dir"] in current       # never expires (until replaced or outdated)
     known = set()
     if out["stable"]:
         try:
@@ -56,7 +60,8 @@ def info(access_points, groups=()):
 
 
 class ImageCleaner(threading.Thread):
-    """Deletes built images older than settings firmware.keep_days, checked
+    """Deletes built images older than settings firmware.keep_days (except
+    the current build of each device and package groups), checked
     every 10 minutes; skipped while a job runs (it may be using an image)."""
 
     def __init__(self, jobs, keep_days):

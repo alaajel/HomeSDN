@@ -2438,7 +2438,7 @@ const SETTINGS_GROUPS = [
     ["beacon_requests.interval_s", "Ask every", "num", "seconds", "beacon_requests.enabled"],
   ]],
   ["Firmware builds", "building and keeping images", [
-    ["firmware.keep_days", "Delete built firmware images after", "num", "days (e.g. 1, or 0.5 for 12 hours)"],
+    ["firmware.keep_days", "Delete built firmware images after", "num", "days (e.g. 1, or 0.5 for 12 hours); the current build of each device is kept until it's replaced"],
     ["firmware.downloads_url", "OpenWrt downloads server", "text", "versions and device lists (a mirror works)"],
     ["firmware.build_url", "Image build server", "text", "the ASU server that builds the images (OpenWrt's, or your own)"],
   ]],
@@ -2703,7 +2703,8 @@ function renderDownloads() {
       : ` <br><span class="warn-text small">⚠ outdated: ${esc(i.mismatch.join("; ") || "other settings")}</span>`}</td>
       <td>${esc(i.version)}<br><span class="muted small" title="${esc(`build ${i.id}${i.setup_id ? `\nsetup ${i.setup_id}` : ""}\n(APs flashed with it have this in /etc/ap-setup)`)}"><code>${esc(i.id.slice(0, 12))}</code></span></td>
       <td class="small">${new Date(i.built * 1000).toLocaleString()}</td>
-      <td class="small">${fmtLeft(i.built + days * 86400 - now)}</td>
+      <td class="small">${i.kept ? '<span title="the newest build of this device and package groups that matches the current setup: kept until a newer build replaces it, or the setup changes">kept (current build)</span>'
+        : fmtLeft(i.built + days * 86400 - now)}</td>
       <td class="small">${esc((i.groups || []).join(", "))}</td>
       <td class="small">${i.files.map(link).join("<br>")}</td></tr>`;
   }).join("") : '<tr><td colspan="6" class="muted">No images built yet.</td></tr>';

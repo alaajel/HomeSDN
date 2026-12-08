@@ -454,7 +454,7 @@ machine only, because the web UI can show wifi passwords. Options of `./start`
 
 | Option | Default | Allowed | What |
 |---|---|---|---|
-| `firmware.keep_days` | `1` | 0.04-3650 | built images are deleted after this (`0.5` = 12 hours) |
+| `firmware.keep_days` | `1` | 0.04-3650 | built images are deleted after this (`0.5` = 12 hours), except the current build of each device and package groups ([Firmware](firmware.md#building)) |
 | `firmware.auto_apply` | `true` | | set flashed APs up again by themselves once they're back ([Firmware](firmware.md#the-automatic-setup)) |
 | `firmware.setup_wait_s` | `60` | 0-3600 | ... once the AP has been up this long (its first-boot setup finishing); `0`: as soon as it answers |
 | `firmware.setup_batch_s` | `30` | 0-600 | ... waiting this long at most for other flashed APs that are almost ready, to set them up in one job |

@@ -19,7 +19,7 @@ Read when the server starts: restart it after editing.
     beacon_requests.enabled       ask devices without 802.11k link measurement for beacon reports
     beacon_requests.interval_s    ... this often
     radio_info_cache_s            how long the Channels tab's radio info is reused
-    firmware.keep_days            built firmware images are deleted when older than this
+    firmware.keep_days            built firmware images are deleted when older than this (not the current build of a device)
     firmware.auto_apply           apply the settings to a flashed AP by itself once it's back
     firmware.setup_wait_s         ... once it has been up this long (its first boot finishing)
     firmware.setup_batch_s        ... waiting this long at most for other flashed APs almost ready

@@ -494,8 +494,10 @@ Builds OpenWrt images for your APs and flashes them. The whole process is in
 
 - **Output**: the log of the build or flash running now, with a progress bar.
 - **Downloads**: the built images: the file a flash uploads, and the factory
-  files to install OpenWrt from the stock firmware. They're deleted after a day
-  by default (Settings > Server > Firmware builds).
+  files to install OpenWrt from the stock firmware. The current build of each
+  device and package groups (the newest one that matches the current setup) is
+  kept until a newer build replaces it or the setup changes; the others are
+  deleted after a day by default (Settings > Server > Firmware builds).
 
 ### What you can do
 

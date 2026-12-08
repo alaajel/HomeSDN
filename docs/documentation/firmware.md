@@ -26,8 +26,14 @@ build sends:
 
 It takes one to a few minutes (the build server may have a queue); the progress
 bar shows where it is. The images are downloaded and checked (sha256) into
-`data/images/<device>/<build id>/`, with a record of what went into them, and
-kept for a day (Settings > Server > *Delete built firmware images after*).
+`data/images/<device>/<build id>/`, with a record of what went into them.
+
+The **current build** of each device and set of package groups (the newest one
+that matches what would be built now: its groups' packages, the SSH keys and the
+first-boot script) is kept until a newer build replaces it, or until a change
+(a VLAN, a key, a package group, ...) means it no longer matches. Every other
+build is deleted a day after it was built (Settings > Server > *Delete built
+firmware images after*).
 
 **Build for another device** builds for any OpenWrt device by its id or name,
 e.g. for a new AP still on its stock firmware: download its **factory** image
