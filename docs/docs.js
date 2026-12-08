@@ -249,8 +249,13 @@
       return;
     }
     $("#docs-title").textContent = index.title;
-    $("#docs-nav").innerHTML = index.pages.map((p) =>
-      `<a href="#${esc(p.id)}" data-id="${esc(p.id)}">${esc(p.title)}</a>`).join("");
+    // pages with a "section" (e.g. Contributors) are listed under its heading
+    let section = "";
+    $("#docs-nav").innerHTML = index.pages.map((p) => {
+      const head = (p.section || "") !== section ? `<div class="docs-nav-section">${esc(p.section || "")}</div>` : "";
+      section = p.section || "";
+      return `${head}<a href="#${esc(p.id)}" data-id="${esc(p.id)}">${esc(p.title)}</a>`;
+    }).join("");
     show();
   });
 })();

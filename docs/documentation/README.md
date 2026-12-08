@@ -28,4 +28,7 @@ UI; HomeSDN pushes it to the APs over SSH.
 
 This manual is also in the web UI: **Help / Documentation** in the navbar.
 
+Working on HomeSDN's code? See the [Contributors](overview.md) section: the
+architecture, the server's API, and the functions of its modules.
+
 To run it with Docker, see [Installation > Docker](installation.md#docker).

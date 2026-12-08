@@ -1,0 +1,110 @@
+# Apply steps
+
+**Apply** makes the APs match `network.json` in steps, each a script in
+`server/network/`. The scripts are the same whether the server runs them (a
+job) or someone runs them from the command line
+([Command line](command-line.md#applying-to-the-aps)).
+
+| Step | Script | Sets on the AP |
+|---|---|---|
+| `hostname` | `hostname.py` | the AP's name |
+| `vlans` | `vlans.py` | switch / bridge VLANs, the AP's addresses, firewall zones, discovery |
+| `wifi` | `wifi.py` | the wifi networks (one section per band) |
+| `radios` | `radios.py` | country, channel, width, transmit power |
+| `usteer` | `usteer.py` | band steering and roaming |
+| `crontab` | `crontab.py` | the wifi networks' cron jobs |
+
+The list, in the order they run, is `STEPS` in `server/network/apply.py`.
+
+## A step
+
+A step is a function:
+
+```python
+def apply(device, ssh, network, info=None):
+    ...
+```
+
+| Argument | Is |
+|---|---|
+| `device` | the AP from `network.json` (`name`, `host`, `addresses`, ...) |
+| `ssh` | an open SSH connection to it (paramiko) |
+| `network` | the whole `network.json` (read with `runner.load_network()`) |
+| `info` | what `device_info.get_device_info()` found on the AP (ports, switch type, which radio is which band); read on demand when `None` |
+
+What it must do:
+
+- **Read first, change only what differs.** Read the AP's current settings,
+  change only what's different, so a second run changes nothing.
+- **Reload only what changed.** With `uci_util`: take a `snapshot()` before,
+  make the changes, then `commit_if_changed()`: it commits and reloads only
+  when something changed, and drops the no-op changes otherwise.
+- **Quote every value** that goes into a command with `q()`.
+- **Print what it does**, starting with `[<AP name>]`: it's the job's log the
+  user reads.
+- **Raise on failure** with a message for the user; the runner reports it for
+  that AP and carries on with the others.
+
+At the end of the script, so it also runs on its own:
+
+```python
+if __name__ == "__main__":
+    import sys
+    from runner import run_steps
+    sys.exit(run_steps([apply], description=__doc__))
+```
+
+## runner.py
+
+Loads `network.json`, connects, and runs steps on the APs in parallel.
+
+| Function | Does |
+|---|---|
+| `run_steps(steps, argv=None, description=None)` | the command line: `[device names...] [--skip-unreachable] [--jobs N] [--config FILE]`; returns an exit code. The server's jobs call it too |
+| `load_network(path)` | `network.json`, read through `data_format` (the version is checked), with each AP's `host` filled in |
+| `ensure_config(path)` | makes `data/network.json` from the defaults (`defaults.py`) when it's missing |
+| `select_devices(network, names)` | all APs, or the named ones (an unknown name is an error) |
+| `connect(manager, devices, skip_unreachable)` | connects to every AP first; the reachable ones, or `None` if one failed and not skipping |
+| `run_on_devices(steps, network, devices, manager, jobs=0)` | every step on every AP, `jobs` APs at a time (0: all at once); `{AP name: error}` |
+
+The output of APs running in parallel is kept apart line by line
+(`_DeviceOutput`), so the log stays readable.
+
+## uci_util.py
+
+| Function | Does |
+|---|---|
+| `q(value)` | a value as one shell word, safe for any text (quotes, `$`, `;`) |
+| `run(ssh, cmd, timeout=180)` | runs a command, returns its output; raises on a timeout |
+| `run_script(ssh, cmds)` | several commands as one script (one round trip) |
+| `snapshot(ssh, config)` | a uci config as it is now, uncommitted changes included |
+| `parse_uci_show(text)` | `uci show` output as `{section: {"_type": type, option: value}}` |
+| `commit_if_changed(device, ssh, config, before, reload_cmd)` | commits and runs `reload_cmd` when the config differs from `before`, else reverts; `True` when it changed |
+
+## ssh_manager.py
+
+`SSHSessionManager` keeps one connection per AP, shared by the status
+monitor, jobs and the rest: `get_session(host)` (reconnects if it dropped),
+`connect_all(devices)`, `close_session(host)`, `close_all()`. It logs in with
+the server's key and checks the AP's host key against `data/ssh/known_hosts`
+(`known_hosts.py`).
+
+## What needs applying
+
+`server/changes.py` decides which steps are pending for which AP (the
+*Apply changes* button). After a step runs, `record()` keeps a fingerprint of
+exactly the part of `network.json` that step used for that AP
+(`step_inputs()`) in `applied.json`. A step is pending when its fingerprint
+differs, it never ran, or the AP looks reset or was flashed. Wifi is tracked
+per band of each network (`wifi:<section>`), so one changed network only
+re-applies that one ([Core modules > changes](core-modules.md#changespy)).
+
+## Adding a step
+
+1. Write the script in `server/network/` with its `apply()` (above).
+2. Add it to `STEPS` in `server/network/apply.py`, where it should run.
+3. In `server/changes.py`: what it reads, in `step_inputs()`, and why it's
+   pending, in `REASONS`.
+4. Its name on the Apply page: `STEP_LABELS` in `web-ui/static/app.js`.
+5. Describe it in [How it works](how-it-works.md#applying) and the
+   [User manual](user-manual.md#apply).

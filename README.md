@@ -55,6 +55,7 @@ Needs Python 3.11+ and `paramiko`. Everything else is in the
 - [Command line](docs/documentation/command-line.md)
 - [Maintenance](docs/documentation/maintenance.md)
 - [Glossary](docs/documentation/glossary.md)
+- For contributors: [the code](docs/contributors/overview.md) (architecture, the server API, the modules)
 
 HomeSDN is free software under the [AGPL-3.0-only](LICENSE); see
 [CONTRIBUTING](CONTRIBUTING.md) to take part.

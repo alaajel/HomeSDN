@@ -2,6 +2,15 @@
 
 Thanks for helping! This is how contributions work here.
 
+## Working on the code
+
+The **Contributors** section of the documentation (`docs/contributors/`, also
+under Help / Documentation in the web UI) describes how the code fits
+together: the architecture, the server's API (`server/service.py`), the web
+interface, the data files and their versions, the Apply steps and the core
+modules, and what to check before sending a change. Start with
+[`docs/contributors/overview.md`](docs/contributors/overview.md).
+
 ## License
 
 The project is licensed under the **GNU Affero General Public License,

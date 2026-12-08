@@ -1,0 +1,128 @@
+# Data files
+
+Everything that is the user's is in `data/`. Every file there has a **data
+version** (the version of its format), and every read and write goes through
+`server/network/data_format.py`. Never open a file in `data/` directly: the
+version check would be skipped.
+
+How this looks to users: [Maintenance > Data versions](maintenance.md#data-versions).
+
+## The files
+
+| Object in `data_format` | File | Version | Contents under | Mode |
+|---|---|---|---|---|
+| `NETWORK` | `network.json` | 1 | the top level | 600 |
+| `SETTINGS` | `settings.json` | 1 | the top level | 644 |
+| `USERS` | `users.json` | 1 | `"users"` | 600 |
+| `SESSIONS` | `sessions.json` | 1 | `"sessions"` | 600 |
+| `APPLIED` | `applied.json` | 1 | `"aps"` | 644 |
+| `FLASHED` | `flashed.json` | 1 | `"aps"` | 644 |
+| `EXPECT_NEW_KEY` | `ssh/known_hosts.expect-new.json` | 1 | `"hosts"` | 644 |
+| `PACKAGES` | `build-packages-AP.json` (when edited) | 1 | `"groups"` | 644 |
+| `BUILD` | `images/*/*/build.json` (one per build) | 1 | the top level | 644 |
+| `HISTORY` | `history.db` (SQLite) | 1 | `PRAGMA user_version` | |
+
+A file whose contents are a mapping of names (sessions, APs, hosts) keeps
+them under a key, so a name can never be `data_version`. Files that are in
+someone else's format aren't versioned: `ssh/known_hosts` and the SSH keys
+(OpenSSH's), the built images.
+
+A JSON file on disk:
+
+```json
+{
+    "data_version": 1,
+    "sessions": { "...": { "user": "admin", "created": 1765300000, "expires": 1765900000 } }
+}
+```
+
+## data_format.py
+
+```python
+from data_format import NETWORK, SESSIONS, DataVersionError
+
+network = NETWORK.read()                    # the contents, without "data_version"
+NETWORK.write(network)                      # written with the current version
+sessions = SESSIONS.read(missing={})        # {} when the file doesn't exist
+```
+
+| Name | Does |
+|---|---|
+| `KEY` | `"data_version"` |
+| `DATA_DIR` | the `data/` folder |
+| `JsonFile(rel, version, wrap=None, mode=0o644, indent=4)` | one kind of JSON file; `wrap`: the key holding the contents |
+| `JsonFile.read(path=None, missing=...)` | the contents, without `data_version`. Raises `DataVersionError` for another version, `ValueError` for a file that isn't valid, `FileNotFoundError` when it's missing (unless `missing` is given: then that) |
+| `JsonFile.write(body, path=None)` | writes the contents with the current version, atomically (a temporary file, then renamed). An existing file keeps its permissions; a new one gets `mode`. A `data_version` in `body` is ignored |
+| `JsonFile.path(data_dir=None)`, `.paths(data_dir=None)` | the file's path; the ones that exist (several for a pattern like `BUILD`) |
+| `JsonFile.version_of(path)` | the version a file says it has (`None`: none) |
+| `SqliteFile(rel, version)` | an SQLite database; its version is `user_version` |
+| `SqliteFile.check_open(db, path=None)` | for the code that opens it, before creating tables: a new database gets the version, an existing one must have it |
+| `FILES` | every kind of file, with the version this HomeSDN reads |
+| `check(data_dir=None)` | `[(path, found, wanted)]` for the files with another version (`found` `None`: no version) |
+| `problems(data_dir=None)` | `check()` as messages for the user |
+| `describe(path, found, wanted)` | one such message (what's wrong, and what to do) |
+| `refuse_key(body, name)` | raises `ValueError` when contents sent to be saved carry a `data_version` (the API and the web UI) |
+| `write_json(path, raw, mode, indent)` | the atomic write behind `write()` |
+| `DataVersionError` | a `ValueError`: the file is in another format |
+
+Readers that may skip a broken file (`applied.json`, `sessions.json`, the
+build records, ...) still let `DataVersionError` through: a file in another
+format is never taken for a broken or missing one.
+
+## Who checks
+
+- **The server**, when it starts (`server/server.py`): `data_format.problems()`;
+  any problem stops the start with the messages. It never converts.
+- **Every read**, through `read()`: the command line scripts too.
+- **An import** (Settings > Backup and restore): `backup.stage_import()` checks
+  the export's files and refuses one with other versions, before anything is
+  replaced.
+- **The API**: `save_config()` and `save_settings()` refuse a `data_version`
+  sent with the contents (`refuse_key`).
+
+## server/upgrade_data.py
+
+Converts `data/` to the versions this HomeSDN reads, with HomeSDN stopped. It
+uses `FILES` from `data_format.py`.
+
+| Name | Does |
+|---|---|
+| `CONVERTERS` | `{kind: {n: converter}}`: the converter from version `n` to `n + 1` of that kind of file; `0` is a file from before data versions |
+| `plan(data_dir)` | `[(kind, path, from, to)]` to convert; raises `DataVersionError` for a newer file or a missing converter (nothing is converted then) |
+| `convert(kind, path, start, wanted)` | runs the converters one version at a time and writes the file |
+| `main(argv)` | the command: `--check`, `--data DIR`; copies the files as they were to `data/upgrade-backups/<time>/` first |
+
+A JSON converter gets the whole file (a dict, `data_version` included) and
+returns the next version's; `data_version` is set by `convert()`. An SQLite
+converter gets the connection and changes the database; `user_version` is set
+afterwards, in the same transaction.
+
+## Changing a format
+
+1. Raise the file's version in `data_format.py` (its object in `FILES`).
+2. Change its readers and writers to the new format.
+3. Add the converter from the old version to `CONVERTERS` in
+   `server/upgrade_data.py`. For example (a made-up change):
+
+   ```python
+   def _settings_1(raw):
+       """Version 1 -> 2: login.max_fails is now login.lockout.fails."""
+       raw["login"]["lockout"] = {"fails": raw["login"].pop("max_fails", 5)}
+       return raw
+
+   CONVERTERS = {
+       df.SETTINGS: {0: _as_is, 1: _settings_1},
+       ...
+   }
+   ```
+
+4. Try it on a copy: `python3 server/upgrade_data.py --data <a copy of data/>`.
+5. Document the new format (the [Configuration reference](configuration.md)
+   for `network.json` and `settings.json`), and tell users in the release
+   notes to run `python3 server/upgrade_data.py` after upgrading.
+
+A **new file** in `data/` gets its own object in `data_format.py` at version
+1, added to `FILES`; with no old files to convert, it needs no converter.
+
+Converters are never removed: someone may upgrade from an old version
+straight to the newest, through every step.

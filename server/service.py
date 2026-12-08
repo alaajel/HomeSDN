@@ -213,7 +213,8 @@ class Server:
 
     def doc_file(self, rel):
         """A file of the documentation site (docs/: index.html, docs.js,
-        docs.css, index.json, documentation/*.md) -> (bytes, content type).
+        docs.css, index.json, documentation/*.md, contributors/*.md) ->
+        (bytes, content type).
         Anyone may read it; nothing outside docs/, only those kinds of files."""
         root = paths.DOCS_DIR.resolve()
         path = (root / (rel or "index.html")).resolve()

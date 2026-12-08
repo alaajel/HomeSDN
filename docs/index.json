@@ -11,6 +11,14 @@
         { "id": "configuration",   "title": "Configuration reference", "file": "documentation/configuration.md" },
         { "id": "command-line",    "title": "Command line",            "file": "documentation/command-line.md" },
         { "id": "maintenance",     "title": "Maintenance",             "file": "documentation/maintenance.md" },
-        { "id": "glossary",        "title": "Glossary",                "file": "documentation/glossary.md" }
+        { "id": "glossary",        "title": "Glossary",                "file": "documentation/glossary.md" },
+
+        { "id": "contributors",    "title": "Overview",                "file": "contributors/overview.md",      "section": "Contributors" },
+        { "id": "architecture",    "title": "Architecture",            "file": "contributors/architecture.md",  "section": "Contributors" },
+        { "id": "server-api",      "title": "Server API",              "file": "contributors/server-api.md",    "section": "Contributors" },
+        { "id": "web-interface",   "title": "Web interface",           "file": "contributors/web-interface.md", "section": "Contributors" },
+        { "id": "data-files",      "title": "Data files",              "file": "contributors/data-files.md",    "section": "Contributors" },
+        { "id": "apply-steps",     "title": "Apply steps",             "file": "contributors/apply-steps.md",   "section": "Contributors" },
+        { "id": "core-modules",    "title": "Core modules",            "file": "contributors/core-modules.md",  "section": "Contributors" }
     ]
 }
