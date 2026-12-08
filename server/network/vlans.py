@@ -309,9 +309,9 @@ def discovery_service(server_id):
 
 def ensure_discovery_tag(ssh):
     """An AP with discovery (umdns) announces this server's id (server_id.py):
-    one that announces another (an image built before the id existed, or
-    from a backup of another server) gets this one. Returns True when it was
-    changed (umdns reloaded)."""
+    one that announces another (e.g. built by a server whose backup this one
+    was restored from) gets this one. Returns True when it was changed (umdns
+    reloaded)."""
     import server_id
     sid = server_id.get()
     tag = 'server=' + sid + '"'                     # the whole value in the file (not a prefix of it)
@@ -324,8 +324,8 @@ def ensure_discovery_tag(ssh):
 def apply_discovery(device, ssh, network):
     """umdns announces the AP for the server's discovery (firmware:
     discovery.sh) on the control plane only: when the control-plane VLAN
-    changes, it moves with it. APs without umdns (flashed before discovery
-    existed) are left alone."""
+    changes, it moves with it. APs without umdns (not flashed with an image
+    built here) are left alone."""
     name = device["name"]
     if not run(ssh, "[ -f /etc/config/umdns ] && uci -q get umdns.@umdns[0] >/dev/null && echo yes").strip():
         return

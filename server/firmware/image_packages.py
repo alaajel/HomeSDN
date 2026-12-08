@@ -86,8 +86,6 @@ def validate(groups):
         if not isinstance(g, dict):
             raise ValueError(f"group {name}: wrong format")
         pkgs = g.get("packages", [])
-        if isinstance(pkgs, str):
-            pkgs = pkgs.split()
         if not isinstance(pkgs, list):
             raise ValueError(f"group {name}: packages must be a list")
         bad = [p for p in pkgs if not PACKAGE.fullmatch(str(p))]

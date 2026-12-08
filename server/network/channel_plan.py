@@ -195,10 +195,8 @@ def parse_channels(band, spec):
 
 
 def _chan(chan, band):
-    """Accept the old list-of-2.4-GHz-channels argument as well as a dict."""
-    if isinstance(chan, dict):
-        return chan.get(band, DEFAULT_2G if band == "2_4G" else "all")
-    return (chan or DEFAULT_2G) if band == "2_4G" else "all"
+    """The channel choice for this band ({band: choice, "avoid": ...})."""
+    return chan.get(band, DEFAULT_2G if band == "2_4G" else "all")
 
 
 def candidates(band, info, chan):
@@ -207,7 +205,7 @@ def candidates(band, info, chan):
     width, allowed = info["width"], info["allowed"]
     choice = _chan(chan, band)
     # channels where an AP detected radar: hostapd has to leave them, avoid
-    avoid = chan.get("avoid", {}).get(band, set()) if isinstance(chan, dict) else set()
+    avoid = chan.get("avoid", {}).get(band, set())
     if avoid:
         without = candidates(band, info, {**chan, "avoid": {}})
         kept = {c: v for c, v in without.items()
