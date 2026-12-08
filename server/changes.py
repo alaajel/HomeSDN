@@ -9,8 +9,9 @@ data/applied.json; a step is "changed" for an AP when its fingerprint differs,
 when it was never applied from the GUI, or when the AP looks reset (its
 hostname isn't the name it should have, e.g. after a reflash).
 
-Wifi is tracked per network: "wifi:<name>" is one wifi network on one AP,
-so changing one SSID only re-applies that SSID ("Apply changes" runs them
+Wifi is tracked per band of a network: "wifi:<section>" is one band of one
+wifi network on one AP (its section name: see wifi.wifi_sections), so changing
+one SSID only re-applies that SSID ("Apply changes" runs them
 with server/wifi_partial.py). A full "wifi" apply records all of them.
 
 The network/ scripts are not changed: this only decides which steps to run
@@ -26,7 +27,7 @@ import time
 import paths
 from usteer import usteer_ssids
 from vlans import control_vlan
-from wifi import networks_for_device
+from wifi import band_entries, networks_for_device
 
 APPLIED_PATH = paths.DATA_DIR / "applied.json"
 _lock = threading.Lock()
@@ -54,7 +55,7 @@ def step_inputs(step, device, network):
         return out
     if step.startswith("wifi:"):
         name = step[5:]
-        w = next((w for w in networks_for_device(device, network) if w["name"] == name), None)
+        w = next((w for w in band_entries(networks_for_device(device, network)) if w["name"] == name), None)
         if w is None:
             return None   # not (or no longer) meant for this AP
         return {"network": {k: v for k, v in w.items() if k not in ("crontab", "devices")},
@@ -82,7 +83,7 @@ def load_applied():
 
 
 def wifi_steps(device, network):
-    return [f"wifi:{w['name']}" for w in networks_for_device(device, network)]
+    return [f"wifi:{w['name']}" for w in band_entries(networks_for_device(device, network))]
 
 
 def record(network, device_names, steps):

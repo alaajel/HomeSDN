@@ -11,6 +11,11 @@ next one is the 5 GHz radio's address):
     {"name": "ap-bedroom", ..., "macaddr": {"home_iot": "02:00:00:00:00:01"}}
 Networks without an entry use OpenWrt's automatic address (an old fixed one
 is removed).
+
+A network has a list of "bands". On the AP each band is its own wifi-iface
+section: the network's name for its first band, the name plus "_2ghz",
+"_5ghz" or "_6ghz" for the others (wifi_sections). A "macaddr" entry and a
+cron job name these sections.
 """
 import re
 
@@ -18,7 +23,32 @@ from device_info import get_device_info
 from uci_util import q, run, run_script, snapshot, commit_if_changed
 
 BAND_RADIOS = {"2_4G": "RADIO_2_4G", "5G": "RADIO_5G", "6G": "RADIO_6G"}
-MAC_RE = re.compile(r"[0-9a-f]{2}(:[0-9a-f]{2}){5}")
+BAND_SUFFIX = {"2_4G": "_2ghz", "5G": "_5ghz", "6G": "_6ghz"}
+
+
+def wifi_sections(w):
+    """[(section name, band)] of one network: its name on its first band,
+    name + suffix on the others. A network without a list of bands is an
+    error (rather than none: apply would delete it from the APs)."""
+    bands = w.get("bands")
+    if not isinstance(bands, list) or not bands:
+        raise ValueError(f"wifi {w.get('name')}: \"bands\" must be a list of 2_4G, 5G and / or 6G")
+    return [(w["name"] if i == 0 else w["name"] + BAND_SUFFIX.get(b, "_" + str(b)), b)
+            for i, b in enumerate(bands)]
+
+
+def band_entries(networks):
+    """One entry per section (the network's settings with "name" and "band"
+    of that section, without "bands"); the cron jobs only on the first."""
+    out = []
+    for w in networks:
+        for i, (name, band) in enumerate(wifi_sections(w)):
+            e = {k: v for k, v in w.items() if k != "bands"}
+            e.update(name=name, band=band)
+            if i:
+                e.pop("crontab", None)
+            out.append(e)
+    return out
 
 
 def validate_macaddr(device, network):
@@ -26,10 +56,10 @@ def validate_macaddr(device, network):
     fixed = device.get("macaddr", {})
     if not isinstance(fixed, dict):
         raise ValueError(f"{device['name']}: macaddr must be an object (wifi name -> MAC)")
-    names = {w["name"] for w in network.get("wifi-networks", [])}
+    names = {name for w in network.get("wifi-networks", []) for name, _ in wifi_sections(w)}
     for wifi, mac in fixed.items():
         if wifi not in names:
-            raise ValueError(f"{device['name']}: macaddr for unknown wifi network {wifi}")
+            raise ValueError(f"{device['name']}: macaddr for unknown wifi network {wifi} (a network, or one band of it: name_5ghz, ...)")
         mac = str(mac).lower()
         if not MAC_RE.fullmatch(mac):
             raise ValueError(f"{device['name']}: macaddr {mac} is not a MAC address (aa:bb:cc:dd:ee:ff)")
@@ -60,7 +90,8 @@ def delete_not_configured_wifi(device, ssh, keep):
 
 
 def create_wifi(device, info, wifi_config, ssh):
-    """Create or update one wifi network (not committed)."""
+    """Create or update one band of a wifi network (an entry of band_entries:
+    its section's "name" and "band"), not committed."""
     device_name = device["name"]
     name = wifi_config["name"]
     band = wifi_config["band"]
@@ -130,9 +161,10 @@ def apply(device, ssh, network, info=None):
         if wifi_config not in wanted:
             print(f"[{device['name']}]: skipping {wifi_config['ssid']}: not meant for this AP")
 
-    for wifi_config in wanted:
+    entries = band_entries(wanted)
+    for wifi_config in entries:
         create_wifi(device, info, wifi_config, ssh)
-    delete_not_configured_wifi(device, ssh, [w["name"] for w in wanted])
+    delete_not_configured_wifi(device, ssh, [e["name"] for e in entries])
     commit_if_changed(device, ssh, "wireless", before, "/sbin/wifi reload")
 
 

@@ -212,22 +212,19 @@ A value written by hand in `network.json` that isn't in the list shows as
 
 ### One network on several bands
 
-`network.json` keeps one entry per band. A network named `home` is saved as
-`home` on its first band, and each other band ticked as its own entry with the
-band in its name: `home_2ghz`, `home_5ghz`, `home_6ghz`. The page shows them as
-one row as long as everything but the band is the same, and every change on
-the row goes to all its bands. **More options** shows what each band is saved
-as.
+A network is one entry in `network.json` with the list of its bands. On the
+APs each band is its own section (OpenWrt needs one per radio): the network's
+name on its first band, and the name plus `_2ghz`, `_5ghz` or `_6ghz` on the
+others. **More options** shows them, e.g. *2.4 GHz is wireless.home, 5 GHz is
+wireless.home_5ghz*.
 
-- Each band is its own section on the AP (`wireless.home`, `wireless.home_5ghz`),
-  so a cron job that switches the whole network off names each of them.
-- Ticking a band is refused when another network already has that name (e.g. a
-  separate `home_5ghz`), when another network already has the same SSID on that
-  band, or for 6 GHz when the security isn't WPA3-SAE or OWE.
-- Unticking the band of the network's own entry (`home`) moves that entry to
-  one of the other bands. The last band can't be unticked: delete the network.
-- Entries that differ in something else (e.g. another password), or whose names
-  don't follow the pattern, are shown as separate rows, as before.
+- A cron job that switches the whole network off names each section.
+- Ticking a band is refused when its section name is already another network's
+  (e.g. a separate network called `home_5ghz`), when another network already
+  has the same SSID on that band, or for 6 GHz when the security isn't WPA3-SAE
+  or OWE.
+- Unticking the first band moves the network's own section to the next band.
+  The last band can't be unticked: delete the network.
 
 ### Good to know
 

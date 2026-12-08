@@ -66,7 +66,10 @@ Network > Wi-Fi networks > **More options** on it > *Cron jobs*, one line each
 ```
 
 (`kids` is the network's **Name**: on the AP it's the name of its
-`wireless` section.) **Save**, **Apply changes**: the lines are installed on
+`wireless` section for its first band. Its other bands are `kids_5ghz`,
+`kids_6ghz` or `kids_2ghz`, shown under **More options**: on two bands, set
+both in the same line, `uci set wireless.kids.disabled=1 && uci set
+wireless.kids_5ghz.disabled=1 && ...`.) **Save**, **Apply changes**: the lines are installed on
 every AP that has the network. `wifi reload` briefly restarts the AP's other
 networks too. The APs need the right time: they get it by NTP from the internet.
 

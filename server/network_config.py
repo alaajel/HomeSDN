@@ -16,8 +16,9 @@ import paths
 from radios import validate_country, validate_radios
 from runner import ensure_config, select_devices
 from vlans import fill_hosts, validate_vlans
-from wifi import validate_macaddr
+from wifi import band_entries, validate_macaddr, wifi_sections
 
+BAND_NAMES = {"2_4G": "2.4 GHz", "5G": "5 GHz", "6G": "6 GHz"}
 REQUIRED_KEYS = ("access-points", "vlans", "wifi-networks", "usteer")
 USTEER_OPTION = re.compile(r"[a-z][a-z0-9_]{0,63}")
 # wifi options that can come from the global "wifi-defaults" section.
@@ -28,10 +29,9 @@ WIFI_OPTION_KEYS = ("mode", "ieee80211r", "ft-over-ds", "ft-psk-generate-local",
 
 
 def same_ssid_same_band(wifis):
-    """Two enabled networks with the same SSID on the same band of the same AP
-    (e.g. both halves of a 2.4 + 5 GHz pair set to 2.4 GHz)."""
+    """Two enabled networks with the same SSID on the same band of the same AP."""
     out = []
-    on = [w for w in wifis if str(w.get("disabled", "0")) != "1"]
+    on = [w for w in band_entries(wifis) if str(w.get("disabled", "0")) != "1"]
     for i, a in enumerate(on):
         for b in on[i + 1:]:
             if a.get("ssid") != b.get("ssid") or a.get("band") != b.get("band"):
@@ -39,9 +39,9 @@ def same_ssid_same_band(wifis):
             da, db = set(a.get("devices") or []), set(b.get("devices") or [])
             if da and db and not da & db:
                 continue          # never on the same AP
-            band = {"2_4G": "2.4 GHz", "5G": "5 GHz", "6G": "6 GHz"}.get(a.get("band"), a.get("band"))
+            band = BAND_NAMES.get(a.get("band"), a.get("band"))
             out.append(f"wifi {a['name']} and {b['name']} are both SSID '{a['ssid']}' on {band} "
-                       f"on the same AP: give one of them another band")
+                       f"on the same AP: take that band off one of them")
     return out
 
 
@@ -99,6 +99,9 @@ def validate_config(network):
         raise ValueError(f"wifi-defaults time-zone {zone!r} is not a POSIX TZ string, e.g. <+04>-4 or UTC0")
     validate_vlans(network)
     vlan_ids = {str(v) for v in network["vlans"]}
+    for w in network["wifi-networks"]:
+        if not isinstance(w, dict):
+            raise ValueError("every wifi network must be an object")
     wifi_names = [w.get("name") for w in network["wifi-networks"]]
     for w in network["wifi-networks"]:
         if not w.get("name") or not w.get("ssid"):
@@ -111,11 +114,14 @@ def validate_config(network):
             raise ValueError(f"wifi {w['name']}: isolate must be 0 or 1")
         if not isinstance(w.get("usteer", False), bool):
             raise ValueError(f"wifi {w['name']}: usteer must be true or false")
-        if w.get("band") not in ("2_4G", "5G", "6G"):
-            raise ValueError(f"wifi {w['name']}: band must be 2_4G, 5G or 6G")
+        bands = w.get("bands")
+        if not isinstance(bands, list) or not bands or any(b not in ("2_4G", "5G", "6G") for b in bands):
+            raise ValueError(f"wifi {w['name']}: bands must be a list of 2_4G, 5G and / or 6G")
+        if len(set(bands)) != len(bands):
+            raise ValueError(f"wifi {w['name']}: a band is listed twice")
         # "psk2+tkip+ccmp": the security, then OpenWrt's cipher suffix (if any)
         security, _, cipher = str(w.get("encryption") or "").partition("+")
-        if w["band"] == "6G" and security not in ("sae", "owe"):
+        if "6G" in bands and security not in ("sae", "owe"):
             raise ValueError(f"wifi {w['name']}: 6 GHz only allows WPA3 (sae) or OWE")
         if "tkip" in cipher.split("+") and security in ("sae", "sae-mixed", "owe"):
             raise ValueError(f"wifi {w['name']}: TKIP can't be used with WPA3 or OWE")
@@ -125,6 +131,14 @@ def validate_config(network):
     dupes = {n for n in wifi_names if wifi_names.count(n) > 1}
     if dupes:
         raise ValueError(f"duplicate wifi names: {', '.join(sorted(dupes))}")
+    # each band is a section on the APs: home's 5 GHz band is "home_5ghz", which can't also be a network's name
+    owner = {}
+    for w in network["wifi-networks"]:
+        for name, band in wifi_sections(w):
+            if name in owner:
+                raise ValueError(f"wifi {w['name']}: its {BAND_NAMES.get(band, band)} band is saved on the APs as {name}, "
+                                 f"which {owner[name]} also uses: rename one of them")
+            owner[name] = w["name"] if name == w["name"] else f"{w['name']}'s {BAND_NAMES.get(band, band)} band"
     for w in network["wifi-networks"]:
         # cron lines run as root on the APs: one line each (a newline would add another job)
         cron = w.get("crontab", [])

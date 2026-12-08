@@ -22,7 +22,8 @@ def make_step(names):
         wifi.validate_macaddr(device, network)
         info = info or get_device_info(device, ssh)
         before = snapshot(ssh, "wireless")
-        wanted = {w["name"]: w for w in wifi.networks_for_device(device, network)}
+        # names: sections (one band of a network each, see wifi.wifi_sections)
+        wanted = {e["name"]: e for e in wifi.band_entries(wifi.networks_for_device(device, network))}
         for name in names:
             if name in wanted:
                 wifi.create_wifi(device, info, wanted[name], ssh)

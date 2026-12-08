@@ -166,9 +166,11 @@ static or dhcp (not on `none` VLANs). Static on a dhcp VLAN needs that VLAN's
 A band or a field that isn't there is left as it is on the AP. A band the AP
 doesn't have is ignored.
 
-**`macaddr`**: for each wifi network name, a fixed BSSID (MAC address) for it on this AP:
-`{ "iot": "02:00:00:00:00:2f" }`. Only for radios whose automatic addresses
-collide (e.g. the Archer C50's 2.4 GHz radio). The network must exist; the
+**`macaddr`**: for each wifi section (a network's name, or one of its other
+bands: `home_5ghz`, see [wifi-networks](#wifi-networks)), a fixed BSSID (MAC
+address) for it on this AP: `{ "iot": "02:00:00:00:00:2f" }`. Only for radios
+whose automatic addresses collide (e.g. the Archer C50's 2.4 GHz radio). The
+section must exist; the
 address must be `aa:bb:cc:dd:ee:ff` and not a multicast one (the first byte even).
 Remove it to go back to the automatic address.
 
@@ -241,17 +243,14 @@ Each policy is `ACCEPT`, `REJECT` or `DROP`. A VLAN joins a zone with its
 
 ### wifi-networks
 
-A list, one object per wifi network per band: one SSID on 2.4 and 5 GHz is two
-entries with the same `ssid`. The web UI shows the entries `x`, `x_2ghz`,
-`x_5ghz` and `x_6ghz` as one network when each is on the band its name says and
-everything else but `crontab` is the same (the cron jobs stay on `x`).
+A list, one object per wifi network, with the bands it's on.
 
 ```json
 "wifi-networks": [
     {
         "name": "home",
         "ssid": "MyWiFi",
-        "band": "2_4G",
+        "bands": ["2_4G", "5G"],
         "vlan": "1",
         "encryption": "sae-mixed",
         "key": "a long password",
@@ -260,7 +259,7 @@ everything else but `crontab` is the same (the cron jobs stay on `x`).
         "usteer": true,
         "devices": [],
         "use-defaults": true,
-        "crontab": ["0 1 * * * uci set wireless.home.disabled=1 && uci commit wireless && wifi reload"]
+        "crontab": ["0 1 * * * uci set wireless.home.disabled=1 && uci set wireless.home_5ghz.disabled=1 && uci commit wireless && wifi reload"]
     }
 ]
 ```
@@ -270,9 +269,9 @@ everything else but `crontab` is the same (the cron jobs stay on `x`).
 
 | Field | Required | What |
 |---|---|---|
-| `name` | yes | letters, digits, `_`; unique. Also its section's name in the AP's `wireless` config (e.g. `wireless.home` in a cron job) |
+| `name` | yes | letters, digits, `_`; unique. Also its sections' names on the APs (see below) |
 | `ssid` | yes | the network's name, as devices see it |
-| `band` | yes | `2_4G`, `5G` or `6G` |
+| `bands` | yes | one or more of `2_4G`, `5G`, `6G`, each once. The first one is the network's own section (see below) |
 | `vlan` | yes | the VLAN it's bridged to (an id from `vlans`) |
 | `encryption` | yes | as in OpenWrt: `psk2` (WPA2-PSK), `psk-mixed` (WPA-PSK/WPA2-PSK), `psk` (WPA-PSK), `sae` (WPA3-SAE), `sae-mixed` (WPA2-PSK/WPA3-SAE), `owe` (OWE), `none` (no encryption), or another OpenWrt value. A cipher can follow, as in OpenWrt: `+ccmp`, `+ccmp256`, `+gcmp`, `+gcmp256`, `+tkip`, `+tkip+ccmp` (TKIP not with WPA3 or OWE), e.g. `psk2+ccmp`; without one OpenWrt picks (CCMP / AES). 6 GHz: only `sae` or `owe` |
 | `key` | for PSK / SAE | the password |
@@ -291,8 +290,17 @@ everything else but `crontab` is the same (the cron jobs stay on `x`).
 | `time-advertisement` | no | `"2"`: tell clients the time and time zone; `"0"`: don't |
 | `time-zone` | no | the time zone as a POSIX TZ string, e.g. `<+04>-4` or `CET-1CEST,M3.5.0,M10.5.0/3`; `UTC0` in a new `network.json`. The one in `wifi-defaults` also becomes the APs' own time zone (first-boot script) |
 
+**Sections on the APs**: OpenWrt needs one wifi section per radio, so each band
+is its own section in the AP's `wireless` config: the network's `name` for the
+first band in `bands`, and `name_2ghz`, `name_5ghz` or `name_6ghz` for the
+others. Above, `home` on 2.4 GHz is `wireless.home` and its 5 GHz band is
+`wireless.home_5ghz`. These are the names a cron job and `macaddr` use. Taking
+the first band out of `bands` moves the network's own section to the next one.
+No two networks may end up with the same section name (e.g. a network called
+`home_5ghz` next to `home` on 5 GHz).
+
 Two enabled networks with the **same SSID on the same band on the same AP** are
-refused: give one of them another band or other APs.
+refused: take that band off one of them, or give them other APs.
 
 ### wifi-defaults
 
