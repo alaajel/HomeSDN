@@ -628,8 +628,7 @@ function buildTag(s) {
   if (s.build_id) {
     return `<span class="build-tag" title="${esc(`build ${s.build_id}\nsetup ${s.setup_id || "?"}\n(from the AP's /etc/ap-setup)`)}">build <code>${esc(s.build_id.slice(0, 12))}</code></span>`;
   }
-  if (s.setup_id) return `<span class="build-tag" title="${esc(`setup ${s.setup_id}\n(an older marker: no build id)`)}">setup <code>${esc(s.setup_id.slice(0, 12))}</code></span>`;
-  return `<span class="build-tag muted" title="no /etc/ap-setup on the AP: flashed before markers existed, or some other way">no build marker</span>`;
+  return `<span class="build-tag muted" title="no build marker in the AP's /etc/ap-setup: not flashed with an image built here">no build marker</span>`;
 }
 
 function renderAp(d) {
@@ -2766,12 +2765,8 @@ function renderFwTable() {
     const short = (id) => `<code>${esc(id.slice(0, 12))}</code>`;
     let flashedTxt;
     if (!st || !st.online) flashedTxt = f ? `<span class="muted">${esc(when)}</span>` : '<span class="muted">—</span>';
-    else if (!st.build_id && !st.setup_id) {
-      flashedTxt = `<span class="muted" title="no /etc/ap-setup on the AP: flashed before markers existed, or some other way">no marker</span>${sub(esc(when))}`;
-    } else if (!st.build_id) {   // a marker from before build ids: only the setup
-      flashedTxt = st.setup_id === fw.setup_id
-        ? `<span class="ok-text">✓ current setup</span>${sub("no build id (an older marker)")}`
-        : `<span class="warn-text">⚠ older setup</span>${sub("no build id (an older marker)")}`;
+    else if (!st.build_id) {
+      flashedTxt = `<span class="muted" title="no build marker in the AP's /etc/ap-setup: not flashed with an image built here">no marker</span>${sub(esc(when))}`;
     } else {
       const from = fw.images.find((i) => i.id === st.build_id);
       flashedTxt = img && st.build_id === img.id
@@ -2811,7 +2806,7 @@ function renderDownloads() {
       f.flash ? " · <b>what Flash uploads</b>" : f.type === "factory" ? " · install from stock firmware" : ""}</span>`;
     return `<tr><td><b>${esc(i.profile)}</b>${i.matches ? ' <span class="ok-text" title="matches the current packages, SSH keys and setup">✓</span>'
       : ` <br><span class="warn-text small">⚠ outdated: ${esc(i.mismatch.join("; ") || "other settings")}</span>`}</td>
-      <td>${esc(i.version)}<br><span class="muted small" title="${esc(`build ${i.id}${i.setup_id ? `\nsetup ${i.setup_id}` : ""}\n(APs flashed with it have this in /etc/ap-setup)`)}"><code>${esc(i.id.slice(0, 12))}</code></span></td>
+      <td>${esc(i.version)}<br><span class="muted small" title="${esc(`build ${i.id}\nsetup ${i.setup_id}\n(APs flashed with it have this in /etc/ap-setup)`)}"><code>${esc(i.id.slice(0, 12))}</code></span></td>
       <td class="small">${new Date(i.built * 1000).toLocaleString()}</td>
       <td class="small">${i.kept ? '<span title="the newest build of this device and package groups that matches the current setup: kept until a newer build replaces it, or the setup changes">kept (current build)</span>'
         : fmtLeft(i.built + days * 86400 - now)}</td>

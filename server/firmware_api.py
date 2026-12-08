@@ -32,7 +32,6 @@ def info(access_points, groups=()):
         want = images.wanted(groups)
     except Exception as e:          # e.g. no SSH keys, unknown group
         want, out["want_error"] = None, str(e)
-    out["setup_id"] = want["setup_id"] if want else ""     # what an image built now gives an AP
     imgs = images.list_images()
     out["images"] = [{"id": i["id"], "version": i["version"], "profile": i["profile"], "built": i["built"],
                       "groups": i["groups"], "file": os.path.basename(i["sysupgrade"]) if i["sysupgrade"] else None,

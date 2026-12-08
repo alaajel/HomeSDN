@@ -37,7 +37,8 @@ def _version_key(v):
 
 
 # what build.json must have (written by build_image)
-RECORD_KEYS = ("version", "built", "files", "types", "sysupgrade", "packages", "defaults_sha256", "ssh_keys", "sha256")
+RECORD_KEYS = ("version", "built", "files", "types", "sysupgrade", "groups", "packages", "defaults_sha256", "ssh_keys",
+               "sha256", "setup_id")
 ID_RE = re.compile(r"[A-Za-z0-9_-]{1,80}")
 
 
@@ -68,11 +69,11 @@ def list_images():
                         "sizes": {f: (pdir / f).stat().st_size for f in files},
                         "types": meta["types"],
                         "sysupgrade": str(pdir / sysup) if sysup else None,
-                        "built": meta["built"], "groups": meta.get("groups") or [], "packages": meta["packages"],
+                        "built": meta["built"], "groups": meta["groups"], "packages": meta["packages"],
                         "defaults_sha256": meta["defaults_sha256"], "ssh_keys": meta["ssh_keys"],
                         "sha256": meta["sha256"],
-                        # the marker its APs get (builds from before markers: none)
-                        "setup_id": meta.get("setup_id", "")})
+                        # the marker its APs get
+                        "setup_id": meta["setup_id"]})
     out.sort(key=lambda i: (_version_key(i["version"]), i["built"]), reverse=True)
     return out
 

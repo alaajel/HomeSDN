@@ -81,8 +81,7 @@ setup=<fingerprint>   the first-boot setup (the same for every device type)
 
 The server reads it with the status, so the Firmware page (*On the AP*), the
 Devices page and the Overview show what each AP really runs, however it was
-flashed: ✓ latest build, an older build, or *no marker* (flashed another way, or
-before markers existed). The build id is HomeSDN's own (the build server's id
+flashed: ✓ latest build, an older build, or *no marker* (flashed another way). The build id is HomeSDN's own (the build server's id
 can't be in the image: it's a hash of the request, the script included); it
 names the build's folder and shows in Downloads.
 

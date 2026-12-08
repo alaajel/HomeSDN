@@ -188,7 +188,7 @@ def parse_status(text):
             result["release"] = body
         elif marker == "SETUP":
             # the first-boot marker: "build=<id>" and "setup=<id>" ("" = flashed some
-            # other way, or before markers)
+            # other way)
             m = re.search(r"setup=([0-9a-f]{64})", body)
             result["setup_id"] = m.group(1) if m else ""
             m = re.search(r"build=([0-9a-f]{64})", body)
