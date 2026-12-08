@@ -23,6 +23,7 @@ import argparse
 import paths   # noqa: F401  (network/, firmware/ and web-ui/ on sys.path)
 import backup
 import data_format
+import upgrade_data
 import firmware_api
 import settings
 import ssh_identity
@@ -56,12 +57,16 @@ def main():
     # an import (Settings -> Backup and restore) waiting since the last run: first,
     # before anything reads or opens a file of data/
     backup.apply_pending()
-    # every file in data/ must be in the format this version reads: the server
-    # never converts them (server/upgrade_data.py does, with the server stopped)
-    wrong = data_format.problems()
-    if wrong:
-        parser.exit(1, "data/ isn't in the format this HomeSDN reads, not starting:\n  "
-                    + "\n  ".join(wrong) + "\n")
+    # every file in data/ in the format this version reads: older ones are
+    # converted now (server/upgrade_data.py, forward only, keeping the old files);
+    # one from a newer HomeSDN (or that can't be converted) stops the start
+    try:
+        upgrade_data.upgrade(log=lambda m: print(m, flush=True))
+    except data_format.DataVersionError as e:
+        parser.exit(1, "data/ isn't in a format this HomeSDN can read, not starting:\n  "
+                    + str(e).replace("\n", "\n  ") + "\n")
+    except (OSError, ValueError) as e:
+        parser.exit(1, f"data/ couldn't be converted to this version's formats, not starting: {e}\n")
     try:
         conf = settings.load()
     except ValueError as e:

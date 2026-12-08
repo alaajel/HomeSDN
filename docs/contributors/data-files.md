@@ -14,7 +14,7 @@ How this looks to users: [Maintenance > Data versions](maintenance.md#data-versi
 | `NETWORK` | `network.json` | 1 | the top level | 600 |
 | `SETTINGS` | `settings.json` | 1 | the top level | 644 |
 | `USERS` | `users.json` | 1 | `"users"` | 600 |
-| `SESSIONS` | `sessions.json` | 1 | `"sessions"` | 600 |
+| `SESSIONS` | `sessions.json` | 2 | `"sessions"` | 600 |
 | `APPLIED` | `applied.json` | 1 | `"aps"` | 644 |
 | `FLASHED` | `flashed.json` | 1 | `"aps"` | 644 |
 | `EXPECT_NEW_KEY` | `ssh/known_hosts.expect-new.json` | 1 | `"hosts"` | 644 |
@@ -31,8 +31,11 @@ A JSON file on disk:
 
 ```json
 {
-    "data_version": 1,
-    "sessions": { "...": { "user": "admin", "created": 1765300000, "expires": 1765900000 } }
+    "data_version": 2,
+    "sessions": {
+        "<sha256 of the token>": { "user": "admin", "fp": "...", "created": 1765300000, "expires": 1765900000,
+                                   "last": 1765310000, "address": "192.0.2.10", "agent": "Mozilla/5.0 ..." }
+    }
 }
 ```
 
@@ -71,18 +74,23 @@ format is never taken for a broken or missing one.
 
 ## Who checks
 
-- **The server**, when it starts (`server/server.py`): `data_format.problems()`;
-  any problem stops the start with the messages. It never converts.
-- **Every read**, through `read()`: the command line scripts too.
-- **An import** (Settings > Backup and restore): `backup.stage_import()` checks
-  the export's files and refuses one with other versions, before anything is
-  replaced.
+- **The server**, when it starts (`server/server.py`): it calls
+  `upgrade_data.upgrade()`, which converts the older files; a newer file (or a
+  missing converter) stops the start with the messages.
+- **Every read**, through `read()`: the command line scripts too. They don't
+  convert: an older file is refused, with a message to start the server or run
+  the tool.
+- **An import** (Settings > Backup and restore): `backup.stage_import()` runs
+  `upgrade_data.plan()` on the export's files: an older export is accepted (the
+  restart converts it), one that can't be converted is refused before anything
+  is replaced.
 - **The API**: `save_config()` and `save_settings()` refuse a `data_version`
   sent with the contents (`refuse_key`).
 
 ## server/upgrade_data.py
 
-Converts `data/` to the versions this HomeSDN reads, with HomeSDN stopped. It
+Converts `data/` to the versions this HomeSDN reads. The server calls
+`upgrade()` when it starts; it's also a command (with HomeSDN stopped). It
 uses `FILES` from `data_format.py`.
 
 | Name | Does |
@@ -90,7 +98,8 @@ uses `FILES` from `data_format.py`.
 | `CONVERTERS` | `{kind: {n: converter}}`: the converter from version `n` to `n + 1` of that kind of file; `0` is a file from before data versions |
 | `plan(data_dir)` | `[(kind, path, from, to)]` to convert; raises `DataVersionError` for a newer file or a missing converter (nothing is converted then) |
 | `convert(kind, path, start, wanted)` | runs the converters one version at a time and writes the file |
-| `main(argv)` | the command: `--check`, `--data DIR`; copies the files as they were to `data/upgrade-backups/<time>/` first |
+| `upgrade(data_dir=None, log=print)` | the one function the server calls: plans, copies the files as they were to `data/upgrade-backups/<time>/`, converts, checks again; returns `[(file, from, to)]`, raises `DataVersionError` (nothing converted) when it can't |
+| `main(argv)` | the command: `--check`, `--data DIR`; calls `upgrade()` |
 
 A JSON converter gets the whole file (a dict, `data_version` included) and
 returns the next version's; `data_version` is set by `convert()`. An SQLite
@@ -118,11 +127,18 @@ afterwards, in the same transaction.
 
 4. Try it on a copy: `python3 server/upgrade_data.py --data <a copy of data/>`.
 5. Document the new format (the [Configuration reference](configuration.md)
-   for `network.json` and `settings.json`), and tell users in the release
-   notes to run `python3 server/upgrade_data.py` after upgrading.
+   for `network.json` and `settings.json`) and mention it in the release
+   notes: users' `data/` is converted when the new version starts.
 
 A **new file** in `data/` gets its own object in `data_format.py` at version
 1, added to `FILES`; with no old files to convert, it needs no converter.
 
 Converters are never removed: someone may upgrade from an old version
 straight to the newest, through every step.
+
+## Version history
+
+| File | Version | Change |
+|---|---|---|
+| every file | 1 | the first data versions; before them files had none (converter `0`: the version is added; `sessions`, `applied`, `flashed` and the expected host keys move their entries under a key) |
+| `sessions.json` | 2 | each session also has `address`, `agent` (the browser or app) and `last` (last used), for the sessions lists; converter `_sessions_1` fills them in (empty, and `last` = when it started) |

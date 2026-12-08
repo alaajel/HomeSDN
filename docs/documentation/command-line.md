@@ -93,6 +93,9 @@ After a flash from the command line, apply the settings to the AP yourself
 python3 server/upgrade_data.py --check   # which files of data/ aren't in this version's format
 python3 server/upgrade_data.py           # convert them (HomeSDN stopped; the old files go to data/upgrade-backups/)
 python3 server/upgrade_data.py --data DIR
+
+The server does the same when it starts; this is for looking first, or for
+another folder.
 ```
 
 See [Maintenance](maintenance.md#data-versions).

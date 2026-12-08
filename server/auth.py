@@ -50,7 +50,9 @@ from data_format import SESSIONS, USERS, DataVersionError
 
 USERS_PATH = paths.DATA_DIR / "users.json"
 SESSIONS_PATH = paths.DATA_DIR / "sessions.json"
-SAVE_EVERY = 300            # s: save a session's new expiry at most this often
+SAVE_EVERY = 300            # s: save a session's new expiry and last use at most this often
+# what's kept of a session in data/sessions.json
+SESSION_FIELDS = ("user", "fp", "created", "expires", "last", "address", "agent")
 SCRYPT = {"n": 2 ** 14, "r": 8, "p": 1}
 NAME_RE = re.compile(r"[A-Za-z0-9_.-]{1,32}")
 
@@ -216,6 +218,17 @@ def _token_id(token):
     return hashlib.sha256(token.encode()).hexdigest()
 
 
+def session_id(key):
+    """The id a session is shown and ended by: the start of its stored hash
+    (the hash of the token, so it can't be turned back into a login)."""
+    return key[:16]
+
+
+def token_session_id(token):
+    """The id of the session this token belongs to."""
+    return session_id(_token_id(token)) if token else None
+
+
 def _hash_fp(stored):
     """A short fingerprint of a password hash (not the hash itself)."""
     return hashlib.sha256(str(stored).encode()).hexdigest()[:16]
@@ -233,7 +246,8 @@ class Auth:
     def __init__(self, no_login=False):
         self.no_login = no_login
         self.lock = threading.Lock()
-        # sha256(token) -> {"user", "fp", "created", "expires", "saved"}
+        # sha256(token) -> {"user", "fp", "created", "expires", "last", "address", "agent"}
+        # (and, in memory only, "saved" / "saved_last": what's in the file)
         self.sessions = self._load()
         self.fails = {}      # address -> (count, first fail time)
 
@@ -295,19 +309,19 @@ class Auth:
         now = time.time()
         users = load_users()
         # drop expired ones, and ones of removed users or changed passwords
-        return {k: {**s, "saved": s.get("expires") or 0} for k, s in data.items()
+        return {k: {**s, "saved": s.get("expires") or 0, "saved_last": s.get("last") or 0} for k, s in data.items()
                 if "expires" in s and self._alive(s, now)
                 and s.get("fp") == _hash_fp(users.get(s.get("user"), {}).get("hash"))}
 
     def _save(self):
         """Write the sessions (call with self.lock held)."""
         now = time.time()
-        keep = {k: {f: s[f] for f in ("user", "fp", "created", "expires")}
+        keep = {k: {f: s.get(f) for f in SESSION_FIELDS}
                 for k, s in self.sessions.items() if self._alive(s, now)}
         SESSIONS.write(keep, SESSIONS_PATH)
         os.chmod(SESSIONS_PATH, 0o600)
         for s in self.sessions.values():
-            s["saved"] = s["expires"] or 0
+            s["saved"], s["saved_last"] = s["expires"] or 0, s.get("last") or 0
 
     @staticmethod
     def enabled():
@@ -324,8 +338,9 @@ class Auth:
                 self.fails.pop(address, None)
         return 0
 
-    def login(self, address, name, password):
-        """Returns a session token, or None."""
+    def login(self, address, name, password, agent=""):
+        """Returns a session token, or None. agent: the browser or app (its
+        User-Agent), shown in the sessions list."""
         users = load_users()
         stored = users.get(name, {}).get("hash") if isinstance(name, str) else None
         ok = check_password(str(password or ""), stored or _DUMMY) and stored is not None
@@ -342,16 +357,18 @@ class Auth:
                         del self.fails[a]
                 return None
             self.fails.pop(address, None)
-        return self.start_session(name)
+        return self.start_session(name, address, agent)
 
-    def start_session(self, name):
+    def start_session(self, name, address="", agent=""):
         """A new session token for name (after a login or the first-run setup)."""
         stored = load_users().get(name, {}).get("hash")
         token = secrets.token_urlsafe(32)
         now = time.time()
         with self.lock:
             self.sessions[_token_id(token)] = {"user": name, "fp": _hash_fp(stored), "created": now,
-                                               "expires": self._expires(now), "saved": 0}
+                                               "expires": self._expires(now), "last": now,
+                                               "address": str(address or "")[:64], "agent": str(agent or "")[:200],
+                                               "saved": 0, "saved_last": 0}
             self._save()
         return token
 
@@ -371,8 +388,10 @@ class Auth:
                 return None
             was = s["expires"]
             s["expires"] = self._expires(now)
-            # save the new expiry now and then (and when it starts or stops being forever)
-            if (s["expires"] is None) != (was is None) or (s["expires"] or 0) - s["saved"] > SAVE_EVERY:
+            s["last"] = now
+            # save the new expiry and last use now and then (and when it starts or stops being forever)
+            if ((s["expires"] is None) != (was is None) or (s["expires"] or 0) - s["saved"] > SAVE_EVERY
+                    or now - s["saved_last"] > SAVE_EVERY):
                 self._save()
             user, fp = s["user"], s["fp"]
         # a removed user or a changed password ends the session
@@ -387,6 +406,47 @@ class Auth:
         with self.lock:
             if self.sessions.pop(_token_id(token), None):
                 self._save()
+
+    # ---------- session management ----------
+
+    def session_list(self, user=None):
+        """The live sessions ([{"id", "user", "created", "last", "expires",
+        "address", "agent"}], newest use first), of one user or (None) all.
+        "id" is a short part of the stored hash: it names a session, but
+        can't be used to log in."""
+        now = time.time()
+        with self.lock:
+            out = [{"id": session_id(k), "user": s["user"], "created": s.get("created"), "last": s.get("last"),
+                    "expires": s.get("expires"), "address": s.get("address", ""), "agent": s.get("agent", "")}
+                   for k, s in self.sessions.items()
+                   if self._alive(s, now) and (user is None or s["user"] == user)]
+        return sorted(out, key=lambda s: -(s["last"] or 0))
+
+    def session_user(self, sid):
+        """The user of the session with this id, or None."""
+        with self.lock:
+            return next((s["user"] for k, s in self.sessions.items() if session_id(k) == sid), None)
+
+    def end_session(self, sid):
+        """Log out the session with this id; True when there was one."""
+        with self.lock:
+            key = next((k for k in self.sessions if session_id(k) == sid), None)
+            if key is None:
+                return False
+            del self.sessions[key]
+            self._save()
+        return True
+
+    def end_user_sessions(self, user, keep_token=None):
+        """Log out every session of a user but keep_token's; how many ended."""
+        keep = _token_id(keep_token) if keep_token else None
+        with self.lock:
+            gone = [k for k, s in self.sessions.items() if s["user"] == user and k != keep]
+            for k in gone:
+                del self.sessions[k]
+            if gone:
+                self._save()
+        return len(gone)
 
     def refresh(self, token):
         """After changing your own password: keep this session going."""

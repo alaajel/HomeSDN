@@ -40,7 +40,7 @@ STATIC_DIR = Path(__file__).resolve().parent / "static"
 
 # the page's tabs: each has its own address (/overview, /history, ...)
 TABS = {"overview", "history", "wifi", "vlans", "devices", "channels", "usteer", "apply",
-        "firmware", "users", "settings", "help"}
+        "firmware", "users", "settings", "profile", "help"}
 # reachable without logging in (the login and setup pages)
 PUBLIC_GET = {"/login", "/setup", "/license", "/api/project", "/static/login.js", "/static/setup.js", "/static/style.css",
               "/static/theme.js"}
@@ -177,6 +177,10 @@ class Handler(BaseHTTPRequestHandler):
         cookie = SimpleCookie(self.headers.get("Cookie") or "")
         return cookie[COOKIE].value if COOKIE in cookie else None
 
+    def _agent(self):
+        """The browser or app asking (its User-Agent), for the sessions list."""
+        return (self.headers.get("User-Agent") or "")[:200]
+
     def _user(self):
         """Logged in user, "" when login is off (--no-login and no users),
         None when not logged in (or setup is needed)."""
@@ -296,6 +300,8 @@ class Handler(BaseHTTPRequestHandler):
             "/api/usteer/defaults": lambda: api.usteer_defaults(user),
             "/api/about": lambda: api.about(user),
             "/api/discovery": lambda: api.discovered(user),
+            "/api/sessions": lambda: api.sessions(user, self._token()),
+            "/api/sessions/all": lambda: api.all_sessions(user, self._token()),
         }
         if p in reads:
             return self._send(200, reads[p]())
@@ -306,10 +312,10 @@ class Handler(BaseHTTPRequestHandler):
         address = self._client()
         if p == "/api/login":
             body = self._obj()
-            return self._send_session(api.login(address, body.get("username"), body.get("password")))
+            return self._send_session(api.login(address, body.get("username"), body.get("password"), self._agent()))
         if p == "/api/setup":
             body = self._obj()
-            return self._send_session(api.setup(address, body.get("username"), body.get("password")))
+            return self._send_session(api.setup(address, body.get("username"), body.get("password"), self._agent()))
         if p == "/api/setup/import":                # first run: restore a backup instead
             with self._upload() as upload:
                 return self._send(200, api.setup_import(address, upload))
@@ -324,6 +330,8 @@ class Handler(BaseHTTPRequestHandler):
         if p == "/api/server/restart":
             return self._send(200, api.restart(user))
         body = self._obj()
+        if p == "/api/sessions/end-others":
+            return self._send(200, api.end_other_sessions(user, self._token()))
         if p == "/api/me/password":
             api.change_password(user, self._token(), body.get("current"), body.get("new"))
             return self._ok()
@@ -393,6 +401,8 @@ class Handler(BaseHTTPRequestHandler):
         if p.startswith("/api/ssh-keys/"):
             api.delete_ssh_key(user, unquote(p[len("/api/ssh-keys/"):]))
             return self._ok()
+        if p.startswith("/api/sessions/"):
+            return self._send(200, api.end_session(user, self._token(), unquote(p[len("/api/sessions/"):])))
         if p.startswith("/api/users/"):
             api.remove_user(user, unquote(p[len("/api/users/"):]))
             return self._ok()

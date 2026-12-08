@@ -104,7 +104,6 @@ async function showUser() {
   for (const id of ["#whoami-box", "#logout"]) $(id).hidden = !me.login;
   if (me.login) {
     $("#whoami").textContent = me.user;
-    $("#whoami-box").title = me.permissions.length ? `permissions: ${me.permissions.join(", ")}` : "no permissions";
   }
   // start on the first tab this user may open (Overview if allowed);
   // nothing at all: the 403 page (log out / change password still work)
@@ -147,6 +146,76 @@ $("#my-password").onclick = async () => {
     await api("POST", "/api/me/password", v);
     toast("Password changed. Your other logins are logged out.");
   } catch (e) { toast(`Not changed: ${e.message}`, true); }
+  loadProfile();
+};
+
+// ---- Profile: your account and your sessions ----
+$("#whoami-box").onclick = () => showTab("profile");
+
+// "Firefox on Linux" from a User-Agent (the whole text on hover)
+function agentName(ua) {
+  if (!ua) return "unknown";
+  const browser = /Edg\//.test(ua) ? "Edge" : /OPR\//.test(ua) ? "Opera" : /Firefox\//.test(ua) ? "Firefox"
+    : /Chrome\//.test(ua) ? "Chrome" : /Safari\//.test(ua) ? "Safari" : (/^([\w.-]+)\//.exec(ua) || [, "an app"])[1];
+  const os = /Android/.test(ua) ? "Android" : /iPhone|iPad|iOS/.test(ua) ? "iOS" : /Windows/.test(ua) ? "Windows"
+    : /Mac OS X|Macintosh/.test(ua) ? "macOS" : /CrOS/.test(ua) ? "ChromeOS" : /Linux/.test(ua) ? "Linux" : "";
+  return os ? `${browser} on ${os}` : browser;
+}
+const fmtWhen = (t) => (t ? new Date(t * 1000).toLocaleString() : "–");
+function sessionRow(s, withUser) {
+  return `<tr${s.current ? ' class="current"' : ""}>
+    ${withUser ? `<td><b>${esc(s.user)}</b></td>` : ""}
+    <td title="${esc(s.agent)}">${esc(agentName(s.agent))}${s.current ? ' <span class="pill current-pill">this one</span>' : ""}</td>
+    <td>${esc(s.address || "–")}</td>
+    <td class="small">${esc(fmtWhen(s.created))}</td>
+    <td class="small">${esc(fmtWhen(s.last))}</td>
+    <td class="small" title="if it isn't used before then">${s.expires ? esc(fmtWhen(s.expires)) : "when logged out"}</td>
+    <td><button data-end-session="${esc(s.id)}" data-current="${s.current ? 1 : ""}">${s.current ? "Log out" : "End"}</button></td></tr>`;
+}
+async function loadProfile() {
+  if (!me.login) return;
+  $("#prof-who").innerHTML = `Logged in as <b>${esc(me.user)}</b>.`;
+  $("#prof-perms").innerHTML = can("admin") ? "Permissions: <b>admin</b> (everything)."
+    : me.permissions.length ? `Permissions: ${me.permissions.map((p) => `<b>${esc(p)}</b>`).join(", ")}.
+      Pages that need others aren't shown; ask an admin for them.`
+    : "You have no permissions yet: ask an admin for the pages you need.";
+  try {
+    const r = await api("GET", "/api/sessions");
+    $("#my-sessions tbody").innerHTML = r.sessions.map((s) => sessionRow(s, false)).join("")
+      || '<tr><td colspan="6" class="muted">No sessions.</td></tr>';
+    $("#end-others").disabled = r.sessions.length < 2;
+  } catch (e) { toast(e.message, true); }
+}
+async function loadAllSessions() {
+  if (!can("admin")) return;
+  try {
+    const r = await api("GET", "/api/sessions/all");
+    $("#all-sessions tbody").innerHTML = r.sessions.map((s) => sessionRow(s, true)).join("")
+      || '<tr><td colspan="7" class="muted">Nobody is logged in.</td></tr>';
+  } catch (e) { /* not an admin */ }
+}
+// End / Log out in either list
+async function endSession(ev) {
+  const b = ev.target.closest("[data-end-session]");
+  if (!b) return;
+  if (b.dataset.current) return $("#logout").click();       // this one: log out
+  try {
+    await api("DELETE", `/api/sessions/${encodeURIComponent(b.dataset.endSession)}`);
+    toast("Session ended: that browser or app is logged out.");
+  } catch (e) { toast(e.message, true); }
+  loadProfile();
+  loadAllSessions();
+}
+$("#my-sessions").addEventListener("click", endSession);
+$("#all-sessions").addEventListener("click", endSession);
+$("#end-others").onclick = async () => {
+  if (!confirm("Log out every other browser and app logged in as you?")) return;
+  try {
+    const r = await api("POST", "/api/sessions/end-others");
+    toast(r.ended ? `Logged out ${r.ended} other session${r.ended === 1 ? "" : "s"}.` : "There were no other sessions.");
+  } catch (e) { toast(e.message, true); }
+  loadProfile();
+  loadAllSessions();
 };
 
 // ---- Users tab (admin) ----
@@ -250,7 +319,8 @@ const TAB_PERMS = {
   channels: ["channels"], usteer: ["roaming"], apply: ["apply"], users: ["admin"],
   firmware: ["firmware"], settings: ["admin"],
 };
-const tabAllowed = (name) => (TAB_PERMS[name] || []).some(can) || !TAB_PERMS[name];
+// Profile: every logged-in user (there's none with login off)
+const tabAllowed = (name) => (name === "profile" ? !!me.login : (TAB_PERMS[name] || []).some(can) || !TAB_PERMS[name]);
 const canStatus = () => ["overview", "access-points", "reboot"].some(can);
 
 // 403: this user may not open any tab (log out and change password still work)
@@ -277,6 +347,7 @@ try { Object.assign(lastInGroup, JSON.parse(localStorage.getItem("lastInGroup") 
 function markNav(name) {
   const group = groupOf(name);
   document.querySelectorAll("#tabs button").forEach((b) => b.classList.toggle("active", b.dataset.group === group));
+  $("#whoami-box").classList.toggle("active", group === "profile");     // Profile: the name in the navbar
   document.querySelectorAll("#subtabs button").forEach((b) => {
     b.classList.toggle("active", b.dataset.tab === name);
     b.style.display = b.dataset.group === group ? "" : "none";
@@ -315,6 +386,8 @@ function showTab(name, how = "push") {
   if (name === "channels" && !radioCaps) loadRadioCaps();
   if (name === "wifi") loadApBands();
   if (name === "help") loadHelp();
+  if (name === "profile") loadProfile();
+  if (name === "users") loadAllSessions();
 }
 document.querySelectorAll("#subtabs button").forEach((b) => (b.onclick = () => showTab(b.dataset.tab)));
 // a group: the page last open in it, else its first one this user may open

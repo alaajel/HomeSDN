@@ -21,6 +21,7 @@ its hash is kept.
 | `allowed(name, perm)` | the user may do `perm` (`""`, login off: everything) |
 | `parse_permissions(value)` | `"wifi, apply"` or a list, checked, as a sorted list |
 | `hash_password(password)`, `check_password(password, stored)` | scrypt |
+| `session_id(key)`, `token_session_id(token)` | the id a session is shown and ended by: the start of its stored hash |
 | `min_password()` | the shortest password allowed (settings `login.min_password`) |
 | `main(argv)` | the command line: users, passwords ([Command line](command-line.md#users)) |
 
@@ -28,9 +29,13 @@ its hash is kept.
 
 | Method | Does |
 |---|---|
-| `login(address, name, password)` | a session token, or `None`; counts wrong passwords per address |
+| `login(address, name, password, agent="")` | a session token, or `None`; counts wrong passwords per address |
 | `locked_for(address)` | seconds this address still has to wait (too many wrong passwords) |
-| `start_session(name)` | a new token for that user |
+| `start_session(name, address="", agent="")` | a new token for that user, remembering where it logged in from |
+| `session_list(user=None)` | the live sessions of one user, or all: `id`, `user`, `created`, `last`, `expires`, `address`, `agent` |
+| `session_user(sid)` | whose session that id is |
+| `end_session(sid)` | logs out the session with that id |
+| `end_user_sessions(user, keep_token=None)` | logs out every session of a user but one |
 | `user_of(token)` | the user (`""` login off, `None` not logged in) |
 | `user(token)` | the user of a valid session, extending it |
 | `can(user, perm)` | the user may do `perm` |

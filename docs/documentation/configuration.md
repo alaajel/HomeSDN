@@ -12,9 +12,9 @@ Both are JSON. Edit them in the web UI when you can: it checks everything before
 saving. If you edit them by hand, see [Editing by hand](#editing-by-hand).
 
 Each starts with `"data_version": 1`, the version of its format (every JSON
-file in `data/` has one): leave it as it is. HomeSDN doesn't start with a file
-of another version ([Data versions](maintenance.md#data-versions)). The web UI
-doesn't show it.
+file in `data/` has one): leave it as it is. A newer HomeSDN converts an older
+file when it starts; an older HomeSDN doesn't start with a newer file
+([Data versions](maintenance.md#data-versions)). The web UI doesn't show it.
 
 ---
 

@@ -24,6 +24,7 @@ from pathlib import Path, PurePosixPath
 
 import paths  # noqa: F401  (network/ on sys.path)
 import data_format
+import upgrade_data
 
 PENDING = paths.DATA_DIR / ".import"          # an import waiting for the next start
 SKIP_DIRS = {".import", "upgrade-backups"}     # not exported: a waiting import, files from before a conversion
@@ -89,16 +90,14 @@ def stage_import(fileobj):
             shutil.copyfileobj(src, out)
         # private stays private (keys, wifi passwords, users); the rest readable
         dest.chmod(0o600 if not m.mode & 0o077 else 0o644)
-    # an export from a HomeSDN with other data formats: this one wouldn't start with it
-    wrong = data_format.check(PENDING)
-    if wrong:
+    # an export from an older HomeSDN is converted when the server starts again;
+    # one this HomeSDN can't convert (from a newer one) would stop it from starting
+    try:
+        upgrade_data.plan(PENDING)
+    except data_format.DataVersionError as e:
         shutil.rmtree(PENDING, ignore_errors=True)
-        names = "; ".join(f"{p.relative_to(PENDING)}: "
-                          + ("no data version" if found is None else f"data version {found}")
-                          + f" (this HomeSDN reads {wanted})" for p, found, wanted in wrong)
-        raise ValueError(f"this export is from a HomeSDN with other data formats, not imported ({names}). "
-                         "Import it into the version it came from, or convert it first: unpack it, run "
-                         "python3 server/upgrade_data.py --data <the unpacked data folder>, and pack it again")
+        raise ValueError(f"this export can't be imported here, nothing was changed: "
+                         f"{str(e).replace(str(PENDING) + '/', '')}") from None
     return sorted(str(rel) for _, rel in files)
 
 

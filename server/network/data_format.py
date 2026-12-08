@@ -5,9 +5,10 @@
 Every JSON file in data/ has a "data_version" (the format of that file);
 history.db has it as SQLite's user_version. This HomeSDN reads exactly the
 versions in FILES: a file with another version (older, newer, or none) is
-refused. The server checks every file when it starts (check()) and stops
-when one differs; it never converts anything itself. Converting is done by
-server/upgrade_data.py, with the server stopped.
+refused. Older files are converted by server/upgrade_data.py: the server
+calls its upgrade() when it starts, before anything reads data/ (forward
+only; a file from a newer HomeSDN stops the start). The command line
+scripts only check, and say to convert.
 
 Every read and write of these files goes through here (JsonFile.read /
 .write), so the version is checked everywhere, also by the command line
@@ -41,7 +42,8 @@ def describe(path, found, wanted):
         what = f"is data version {found}, newer than this HomeSDN reads ({wanted}): use a newer HomeSDN"
     else:
         what = f"is data version {found}, older than this HomeSDN reads ({wanted})"
-    hint = "" if found is not None and found > wanted else ": convert data/ with python3 server/upgrade_data.py"
+    hint = "" if found is not None and found > wanted else \
+        ": start the server (it converts data/), or run python3 server/upgrade_data.py"
     return f"{path} {what}{hint}"
 
 
@@ -168,7 +170,7 @@ class SqliteFile:
 NETWORK = JsonFile("network.json", 1, mode=0o600)                    # the network (web UI, Apply)
 SETTINGS = JsonFile("settings.json", 1)                              # the server's settings
 USERS = JsonFile("users.json", 1, wrap="users", mode=0o600)           # logins and permissions
-SESSIONS = JsonFile("sessions.json", 1, wrap="sessions", mode=0o600, indent=1)   # who is logged in
+SESSIONS = JsonFile("sessions.json", 2, wrap="sessions", mode=0o600, indent=1)   # who is logged in (2: address, app, last use)
 APPLIED = JsonFile("applied.json", 1, wrap="aps", indent=2)          # what was applied to each AP
 FLASHED = JsonFile("flashed.json", 1, wrap="aps", indent=2)          # each AP's last flash from here
 EXPECT_NEW_KEY = JsonFile("ssh/known_hosts.expect-new.json", 1, wrap="hosts", indent=None)  # APs just flashed

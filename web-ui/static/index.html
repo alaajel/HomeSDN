@@ -24,8 +24,7 @@
     <button id="quick-apply" class="primary quick-apply" hidden title="apply what changed since the last apply">
       Apply changes <span class="count" id="quick-apply-n"></span></button>
     <button id="theme-toggle" class="icon theme-toggle" title="light / dark"></button>
-    <span class="muted" id="whoami-box">👤 <span id="whoami"></span></span>
-    <button id="my-password">Change password</button>
+    <button id="whoami-box" class="whoami" title="your profile: password and sessions">👤 <span id="whoami"></span></button>
     <button id="logout">Log out</button>
   </div>
   <!-- the pages of the open group (shown when it has more than one) -->
@@ -42,6 +41,7 @@
     <button data-tab="settings" data-group="settings">Server</button>
     <button data-tab="users" data-group="settings">Users</button>
     <button data-tab="help" data-group="help">Help / Documentation</button>
+    <button data-tab="profile" data-group="profile">Profile</button>
   </nav>
 </header>
 
@@ -452,12 +452,20 @@
   <!-- Users (admin) -->
   <section id="tab-users" class="tab">
     <div class="toolbar">
-      <p class="muted">Who can log in, and what they may do. Each page needs its permission; everyone can change their own password and log out.</p>
+      <p class="muted">Who can log in, and what they may do. Each page needs its permission; everyone has their Profile (their password and sessions: click your name at the top).</p>
     </div>
     <div class="table-wrap"><table id="users-table" class="edit stack">
       <thead><tr><th>User</th><th>Permissions</th><th>Created</th><th></th></tr></thead>
       <tbody><tr class="loading-row"><td colspan="20">loading…</td></tr></tbody>
     </table></div>
+    <div class="panel" style="margin-top:16px">
+      <h2>Sessions</h2>
+      <p class="muted small">Everyone logged in, and where. Ending a session logs that browser or app out.</p>
+      <div class="table-wrap"><table id="all-sessions" class="edit stack">
+        <thead><tr><th>User</th><th>Browser or app</th><th>From</th><th>Logged in</th><th>Last used</th><th>Ends</th><th></th></tr></thead>
+        <tbody></tbody>
+      </table></div>
+    </div>
     <div class="panel" style="margin-top:16px">
       <h2>Add a user</h2>
       <form id="user-add" class="user-add" autocomplete="off">
@@ -470,6 +478,27 @@
     </div>
   </section>
 
+
+  <!-- Profile (every logged-in user: from the name in the navbar) -->
+  <section id="tab-profile" class="tab">
+    <div class="panel">
+      <h2>Your account</h2>
+      <p id="prof-who"></p>
+      <div id="prof-perms" class="small"></div>
+      <div class="toolbar" style="margin-top:12px"><button id="my-password">Change password</button></div>
+      <p class="muted small">Changing it logs out your other sessions.</p>
+    </div>
+    <div class="panel" style="margin-top:16px">
+      <h2>Your sessions</h2>
+      <p class="muted small">Where you're logged in: each browser or app that logged in as you. End one you don't
+        recognise, or that you no longer use (a lost phone, a shared computer).</p>
+      <div class="toolbar"><button id="end-others">Log out everywhere else</button></div>
+      <div class="table-wrap"><table id="my-sessions" class="edit stack">
+        <thead><tr><th>Browser or app</th><th>From</th><th>Logged in</th><th>Last used</th><th>Ends</th><th></th></tr></thead>
+        <tbody></tbody>
+      </table></div>
+    </div>
+  </section>
 
   <!-- Apply -->
   <section id="tab-apply" class="tab">

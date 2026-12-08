@@ -4,14 +4,15 @@
 """Convert data/ to the formats this HomeSDN reads.
 
     python3 server/upgrade_data.py --check    what would be converted (changes nothing)
-    python3 server/upgrade_data.py            convert (stop the server first)
+    python3 server/upgrade_data.py            convert (with the server stopped)
     python3 server/upgrade_data.py --data DIR another data folder
 
-The server never converts data/ itself: when a file isn't in the version it
-reads (server/network/data_format.py), it stops and says to run this. Each
-file goes through its converters one version at a time; the files as they
-were are kept in data/upgrade-backups/<time>/ first. A file from a newer
-HomeSDN can't be converted back: use that version (or restore a backup).
+The server does the same when it starts, before anything reads data/: it
+calls upgrade(). Each file goes through its converters one version at a
+time, forward only; the files as they were are kept in
+data/upgrade-backups/<time>/ first. A file from a newer HomeSDN can't be
+converted back: the server doesn't start then (use that version, or restore
+a backup).
 
 A new format: raise the file's version in data_format.py and add its
 converter to CONVERTERS below, from the old version to the next.
@@ -47,6 +48,17 @@ def _wrap(key):
     return convert
 
 
+def _sessions_1(raw):
+    """Version 1 -> 2: each session also has where it came from ("address"),
+    the browser or app ("agent") and when it was last used ("last"): not
+    known for the old ones, so empty, and last used when it started."""
+    for s in raw.get("sessions", {}).values():
+        s.setdefault("address", "")
+        s.setdefault("agent", "")
+        s.setdefault("last", s.get("created", 0))
+    return raw
+
+
 def _db_as_is(db):
     """Same tables, now with a version."""
 
@@ -55,7 +67,7 @@ CONVERTERS = {
     df.NETWORK: {0: _as_is},
     df.SETTINGS: {0: _as_is},
     df.USERS: {0: _as_is},              # it already was {"users": {...}}
-    df.SESSIONS: {0: _wrap("sessions")},
+    df.SESSIONS: {0: _wrap("sessions"), 1: _sessions_1},
     df.APPLIED: {0: _wrap("aps")},
     df.FLASHED: {0: _wrap("aps")},
     df.EXPECT_NEW_KEY: {0: _wrap("hosts")},
@@ -108,6 +120,35 @@ def convert(kind, path, start, wanted):
     df.write_json(path, raw, kind.mode, kind.indent)
 
 
+def upgrade(data_dir=None, log=print):
+    """Bring data/ to the versions this HomeSDN reads: the one function the
+    server calls when it starts (and the command below). Converts forward
+    only, after copying the files as they were to data/upgrade-backups/<time>/.
+    Returns [(file, from version, to version)] converted ([]: nothing to do).
+    Raises DataVersionError when it can't (a file from a newer HomeSDN, a
+    missing converter): then nothing is converted."""
+    data_dir = Path(data_dir or df.DATA_DIR)
+    todo = plan(data_dir)
+    if not todo:
+        return []
+    backup = data_dir / "upgrade-backups" / time.strftime("%Y%m%d-%H%M%S")
+    for kind, path, start, wanted in todo:
+        dest = backup / path.relative_to(data_dir)
+        dest.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
+        shutil.copy2(path, dest)
+    backup.parent.chmod(0o700)
+    for kind, path, start, wanted in todo:
+        convert(kind, path, start, wanted)
+    left = df.problems(data_dir)
+    if left:
+        raise df.DataVersionError("\n".join(left))
+    done = [(str(path.relative_to(data_dir)), start, wanted) for kind, path, start, wanted in todo]
+    log("data/ converted to this version's formats: "
+        + ", ".join(f"{f} {start or 'none'} -> {wanted}" for f, start, wanted in done)
+        + f" (the files as they were: {backup})")
+    return done
+
+
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--check", action="store_true", help="only say what would be converted")
@@ -129,18 +170,10 @@ def main(argv=None):
         print(f"{path.relative_to(data_dir)}: data version {start or 'none'} -> {wanted}")
     if args.check:
         return 1
-    backup = data_dir / "upgrade-backups" / time.strftime("%Y%m%d-%H%M%S")
-    for kind, path, start, wanted in todo:
-        dest = backup / path.relative_to(data_dir)
-        dest.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
-        shutil.copy2(path, dest)
-    backup.parent.chmod(0o700)
-    print(f"the files as they were: {backup}")
-    for kind, path, start, wanted in todo:
-        convert(kind, path, start, wanted)
-    left = df.problems(data_dir)
-    if left:
-        print("\n".join(left))
+    try:
+        upgrade(data_dir)
+    except df.DataVersionError as e:
+        print(e)
         return 1
     print("done: data/ is in the format this HomeSDN reads")
     return 0

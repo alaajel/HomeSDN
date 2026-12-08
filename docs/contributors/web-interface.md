@@ -44,6 +44,7 @@ no framework. `server/server.py` calls, in order:
 | `_upload()` | a file sent as the body (an import), streamed to a temporary file |
 | `_query()` | `q("name")`: a value from the query string |
 | `_token()`, `_user()` | the session token from the cookie, and its user |
+| `_agent()` | the User-Agent of the browser or app, given at login for the sessions list |
 | `_client()` | the client's address; behind a trusted reverse proxy (settings `login.trusted_proxies`) the last `X-Forwarded-For` entry |
 | `_session_cookie(token, max_age)`, `_send_session(token)` | the login cookie (below) |
 

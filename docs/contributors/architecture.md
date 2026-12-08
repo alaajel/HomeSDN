@@ -29,9 +29,10 @@ translates, and never opens files in `data/`. A permission is checked in the
 
 1. **A waiting import** (Settings > Backup and restore > Import) is copied
    into `data/` (`backup.apply_pending()`): first, before any file is opened.
-2. **The data versions** of every file in `data/` are checked
-   (`data_format.problems()`). Any other version stops the start with a
-   message; nothing is converted.
+2. **The data versions**: `upgrade_data.upgrade()` converts every older file
+   in `data/` to the version this HomeSDN reads (forward only, keeping the old
+   files). A file from a newer HomeSDN, or one that can't be converted, stops
+   the start with a message, and nothing is converted.
 3. **The settings** are read (`settings.load()`), the server's SSH key made if
    missing, the web interface's addresses bound (a busy one fails now).
 4. **The running parts** start, each a thread: the status monitor, the job

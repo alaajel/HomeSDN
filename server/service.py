@@ -149,18 +149,19 @@ class Server:
                 "min_password": auth_module.min_password(), "user": user, "permissions": perms,
                 "all_permissions": auth_module.PERMISSIONS}
 
-    def login(self, address, username, password):
-        """A session token, or LoginFailed ("locked" / "wrong")."""
+    def login(self, address, username, password, agent=""):
+        """A session token, or LoginFailed ("locked" / "wrong"). agent: the
+        browser or app logging in (shown in the sessions list)."""
         wait = self.auth.locked_for(address)
         if wait:
             raise LoginFailed("locked", f"too many wrong passwords, try again in {wait} s")
-        token = self.auth.login(address, username, password)
+        token = self.auth.login(address, username, password, agent)
         if not token:
             time.sleep(1)  # slow down guessing
             raise LoginFailed("wrong", "wrong username or password")
         return token
 
-    def setup(self, address, username, password):
+    def setup(self, address, username, password, agent=""):
         """First run: create the first user (an admin); returns its session token."""
         if not self.auth.needs_setup():
             raise LoginFailed("closed", "setup is closed: there are users already, log in instead")
@@ -169,7 +170,7 @@ class Server:
         except PermissionError as e:
             raise LoginFailed("closed", str(e)) from None
         print(f"setup done: {username} is the first admin (from {address})", flush=True)
-        return self.auth.start_session(username)
+        return self.auth.start_session(username, address, agent)
 
     def setup_import(self, address, fileobj):
         """First run (no users yet): restore a backup instead of creating the
@@ -192,6 +193,46 @@ class Server:
             raise ValueError("the current password is wrong")
         auth_module.set_password(user, new)
         self.auth.refresh(token)          # stay logged in there
+
+    # ---------- sessions (Profile, and the Users page for admins) ----------
+
+    def sessions(self, user, token):
+        """The user's own sessions; "current": the one asking. With login off
+        (no users) there are none."""
+        if user is None:
+            raise Forbidden("login", "log in first")
+        here = auth_module.token_session_id(token)
+        return {"sessions": [{**s, "current": s["id"] == here} for s in self.auth.session_list(user or None)]
+                if user else []}
+
+    def all_sessions(self, user, token):
+        """Every user's sessions (admins)."""
+        self.need(user, "admin")
+        here = auth_module.token_session_id(token)
+        return {"sessions": [{**s, "current": s["id"] == here} for s in self.auth.session_list()]}
+
+    def end_session(self, user, token, session_id):
+        """Log out one session: your own, or (admins) anyone's. Ending the
+        one asking is logging out."""
+        if not user:
+            raise Forbidden("login", "log in first")
+        owner = self.auth.session_user(str(session_id or ""))
+        if owner is None:
+            raise NotFound("no such session (it may have ended already)")
+        if owner != user:
+            self.need(user, "admin")
+        self.auth.end_session(str(session_id))
+        print(f"session of {owner} ended by {_who(user)}", flush=True)
+        return {"ended": True, "you": session_id == auth_module.token_session_id(token)}
+
+    def end_other_sessions(self, user, token):
+        """Log out everywhere else: every session of yours but this one."""
+        if not user:
+            raise Forbidden("login", "log in first")
+        n = self.auth.end_user_sessions(user, keep_token=token)
+        if n:
+            print(f"{_who(user)} ended their {n} other session(s)", flush=True)
+        return {"ended": n}
 
     # ---------- about ----------
 

@@ -49,7 +49,7 @@
 | `server/project.toml`, `server/version.py` | name, version, license, the commit a package was made from |
 | `server/paths.py` | where `data/` and the other folders are |
 | `server/network/data_format.py` | the files in `data/`, the version of each, reading and writing them |
-| `server/upgrade_data.py` | converts `data/` to this version's formats (run by hand, never by the server) |
+| `server/upgrade_data.py` | converts `data/` to this version's formats (the server calls it when it starts; also a command) |
 | `web-ui/web.py` | the HTTP side: routes, login cookie, listening |
 | `web-ui/static/` | the page: HTML, JavaScript, CSS |
 | `data/` | yours: made on the first start, never in the package |
@@ -145,7 +145,9 @@ HomeSDN sets it up again by itself. Details: [Firmware](firmware.md).
   scrypt hashes.
 - A login is a random session token in a cookie (`HttpOnly`, `SameSite=Strict`);
   the server keeps only its hash, with an expiry (24 h idle, 7 days at most by
-  default). Changing a password or removing a user ends its sessions.
+  default). Changing a password or removing a user ends its sessions. Each
+  user sees their sessions on their Profile and can end them; an admin sees
+  and can end everyone's (Settings > Users).
 - Too many wrong passwords from one address lock it out for a while.
 - Every action checks a **permission** in the server:
 

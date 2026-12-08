@@ -44,6 +44,10 @@ the web interface turns each into an HTTP status:
 Messages are shown to the user as they are: write them for a person, saying
 what's wrong and what to do.
 
+A **session** is named by an `id`: the first 16 characters of the hash the
+server keeps of its token. It identifies the session in the lists and to end
+it, but can't be turned back into a login.
+
 **Permissions** are checked inside each method with `self.need(user, "perm",
 ...)` (any one of them is enough) or `self.can(user, "perm")`. Never only in
 the way in: the method is the boundary. The permissions are listed in
@@ -73,11 +77,15 @@ read with `job()`. Only one job runs at a time.
 | Method | Needs | Does | Web |
 |---|---|---|---|
 | `me(user)` | | who is asking, their permissions, the password rules | `GET /api/me` |
-| `login(address, username, password)` | | a session token, or `LoginFailed`; wrong passwords lock the address out for a while | `POST /api/login` |
-| `setup(address, username, password)` | no users yet | creates the first admin, returns its token | `POST /api/setup` |
+| `login(address, username, password, agent)` | | a session token, or `LoginFailed`; wrong passwords lock the address out for a while. `agent`: the browser or app (its User-Agent), shown in the sessions | `POST /api/login` |
+| `setup(address, username, password, agent)` | no users yet | creates the first admin, returns its token | `POST /api/setup` |
 | `setup_import(address, fileobj)` | no users yet | restores an export instead, then restarts | `POST /api/setup/import` |
 | `logout(token)` | | ends the session | `POST /api/logout` |
 | `change_password(user, token, current, new)` | logged in | the user's own password; other sessions of theirs end | `POST /api/me/password` |
+| `sessions(user, token)` | logged in | the user's own sessions; `current`: the one asking (Profile) | `GET /api/sessions` |
+| `all_sessions(user, token)` | `admin` | every user's sessions (the Users page) | `GET /api/sessions/all` |
+| `end_session(user, token, session_id)` | logged in; another user's: `admin` | logs that session out | `DELETE /api/sessions/<id>` |
+| `end_other_sessions(user, token)` | logged in | logs out every session of yours but this one | `POST /api/sessions/end-others` |
 | `users(user)` | `admin` | the users and the permission list | `GET /api/users` |
 | `add_user(user, name, password, permissions)` | `admin` | | `POST /api/users` |
 | `update_user(user, name, permissions, password)` | `admin` | either or both | `PUT /api/users/<name>` |
@@ -154,7 +162,7 @@ read with `job()`. Only one job runs at a time.
 | `save_settings(user, new, check_listen)` | `admin` | checks, saves and uses them; returns what only changes after a restart | `PUT /api/settings` |
 | `reset_settings(user)` | `admin` | back to the defaults | `DELETE /api/settings` |
 | `export_data(user)` | `admin` | a `.tar.gz` of `data/` | `GET /api/data/export` |
-| `import_data(user, fileobj)` | `admin` | stages an export (refused if its data versions differ), then restarts | `POST /api/data/import` |
+| `import_data(user, fileobj)` | `admin` | stages an export (one from a newer HomeSDN is refused), then restarts; the restart converts an older one | `POST /api/data/import` |
 | `restart(user)` | `admin` | the process starts again with the same options (not during a job) | `POST /api/server/restart` |
 
 **Anyone** (no login needed, also on the login page):

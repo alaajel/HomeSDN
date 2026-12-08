@@ -17,7 +17,8 @@ you can do on it.
 | [Apply](#apply) | Apply | `apply` | pushing the saved settings to the APs |
 | [Firmware](#firmware) | Firmware | `firmware` | building images and flashing APs |
 | [Server settings](#server-settings) | Settings > Server | `admin` | the server's settings, its SSH key, backups |
-| [Users](#users) | Settings > Users | `admin` | logins and permissions |
+| [Users](#users) | Settings > Users | `admin` | logins, permissions, everyone's sessions |
+| [Profile](#profile) | your name, at the top right | anyone logged in | your password and your sessions |
 | [Help](#help) | Help / Documentation | anyone | this documentation |
 
 You only see the pages your permissions allow. The permissions are explained in
@@ -46,8 +47,7 @@ On the right of the navbar:
 | **Apply changes** | shown when something is waiting to be applied, with the number of APs. It saves your edits first, then applies (see [Apply](#apply)). Grey when only flashed APs are waiting: the server sets those up by itself |
 | **⚙ auto setup: ...** | flashed APs the server is setting up again. Hover over it for each AP's state |
 | **☀ / ☾** | light or dark mode, kept in this browser |
-| 👤 *your name* | who is logged in; hover over it for your permissions |
-| **Change password** | your own password (other logins of yours are logged out) |
+| 👤 *your name* | who is logged in; opens your [Profile](#profile) (password, sessions) |
 | **Log out** | ends this login |
 
 The footer shows the version, the commit it was built from, the copyright and
@@ -587,6 +587,10 @@ Who can log in, and what each user may do.
   once. **admin** includes all the others.
 - **Set password**: a new password for that user (their logins are logged out).
 - ✕ removes a user.
+- **Sessions**: everyone logged in, and where: the user, the browser or app,
+  the address, when it logged in, was last used and ends if unused. **End**
+  logs that browser or app out (a lost phone, a shared computer, someone who
+  left); the one you're using is marked *this one*.
 
 ### Good to know
 
@@ -594,6 +598,29 @@ Who can log in, and what each user may do.
   again. The last admin can't lose admin either.
 - What each permission allows is in
   [How it works](how-it-works.md#logins-and-permissions).
+
+---
+
+## Profile
+
+*Click your name at the top right. Anyone who is logged in.*
+
+Your own account, whatever your permissions.
+
+- **Your account**: your user name and your permissions. A page you can't see
+  needs a permission you don't have: ask an admin.
+- **Change password**: the current one, then the new one twice. Your other
+  sessions are logged out; this one stays.
+- **Your sessions**: each browser or app logged in as you, with the address it
+  came from, when it logged in, when it was last used, and when it ends if it
+  isn't used again (the session limits are in Settings > Server, Logins). The
+  one you're using is marked *this one*.
+  - **End** logs that one out (it has to log in again).
+  - **Log out everywhere else** ends all of them but this one.
+  - **Log out** on *this one* is the same as the Log out button.
+
+A session is one login: logging in from a phone and a laptop makes two. A
+script or app using the API logs in the same way, so it shows here too.
 
 ---
 
