@@ -282,6 +282,14 @@ function markNav(name) {
     b.style.display = b.dataset.group === group ? "" : "none";
   });
   $("#subtabs").hidden = groupTabs(group).length < 2;     // one page: no second row
+  // on a phone the rows scroll sideways: bring the open group and page into view
+  // (only the row scrolls, never the page)
+  for (const row of [$("#tabs"), $("#subtabs")]) {
+    const b = row.querySelector("button.active");
+    if (!b || row.scrollWidth <= row.clientWidth) continue;
+    const r = row.getBoundingClientRect(), br = b.getBoundingClientRect();
+    row.scrollLeft += (br.left + br.width / 2) - (r.left + r.width / 2);
+  }
 }
 
 // how = "push" (a click: a new history entry), "replace" (the first tab) or
@@ -663,14 +671,14 @@ function renderAp(d) {
     const open = openClients.has(key);
     return `<tr class="client-row${open ? " open" : ""}" data-open="${esc(key)}" title="click for details">
       <td class="mac"><button class="linkish mac" data-find="${esc(c.mac)}" title="find this client">${esc(c.mac)}</button></td>
-      ${sel ? "" : `<td>${esc(c.ssid)}</td>`}
-      <td><span class="pill ${BAND_CLASS[c.band]}">${BAND_SHORT[c.band]}</span></td>
-      <td>${signal(c.signal, c)}${clientSignal(c)}</td>
-      <td>${fmtBps(c.tx_bps)} / ${fmtBps(c.rx_bps)}</td>
-      <td>${fmtRate(c.tx_rate)} / ${fmtRate(c.rx_rate)}</td>
-      <td>${fmtBytes(c.tx_bytes)} / ${fmtBytes(c.rx_bytes)}</td>
-      <td>${fmtDur(c.connected_s)}</td>
-      <td class="muted">${open ? "▴" : "▾"}</td></tr>
+      ${sel ? "" : `<td class="c-ssid">${esc(c.ssid)}</td>`}
+      <td class="c-band"><span class="pill ${BAND_CLASS[c.band]}">${BAND_SHORT[c.band]}</span></td>
+      <td class="c-sig">${signal(c.signal, c)}${clientSignal(c)}</td>
+      <td class="c-stat" data-label="Speed now ↓/↑">${fmtBps(c.tx_bps)} / ${fmtBps(c.rx_bps)}</td>
+      <td class="c-stat" data-label="Link ↓/↑">${fmtRate(c.tx_rate)} / ${fmtRate(c.rx_rate)}</td>
+      <td class="c-stat" data-label="Data ↓/↑">${fmtBytes(c.tx_bytes)} / ${fmtBytes(c.rx_bytes)}</td>
+      <td class="c-stat" data-label="Connected">${fmtDur(c.connected_s)}</td>
+      <td class="c-more muted">${open ? "▴" : "▾"}</td></tr>
       ${open ? `<tr class="client-details"><td colspan="${cols}">${clientDetails(c)}</td></tr>` : ""}`;
   }).join("");
   const table = clients.length ? `<div class="clients-wrap"><table class="clients"><thead><tr>
@@ -3440,6 +3448,23 @@ function setLoading(text) {
   $("main").classList.toggle("loading", !!text);
   if (text) $("#loading-text").textContent = text;
 }
+
+// phones: the editing tables show each row as a card (style.css, table.stack), so every cell
+// gets its column's name from the table's header; again whenever the table body is redrawn
+function labelCells(table) {
+  const heads = [...table.tHead.rows[0].cells].map((th) => th.textContent.trim());
+  for (const tr of table.tBodies[0].rows) {
+    let col = 0;
+    for (const td of tr.cells) {
+      td.dataset.label = td.colSpan > 1 ? "" : heads[col] || "";
+      col += td.colSpan;
+    }
+  }
+}
+document.querySelectorAll("table.stack").forEach((t) => {
+  labelCells(t);
+  new MutationObserver(() => labelCells(t)).observe(t.tBodies[0], { childList: true });
+});
 
 async function init() {
   setLoading("Loading your network…");

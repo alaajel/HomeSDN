@@ -142,7 +142,7 @@
       <div id="wifi-defaults" class="opts"></div>
     </div>
     <p id="wifi-clash" class="clash" hidden></p>
-    <div class="table-wrap"><table id="wifi-table" class="edit">
+    <div class="table-wrap"><table id="wifi-table" class="edit stack">
       <thead><tr><th>Name</th><th>SSID</th><th>Band</th><th>VLAN</th><th>Security</th><th>Password</th><th>On</th><th title="steered by usteer (roaming / band steering)">usteer</th><th title="AP isolation: devices on this network can't reach each other through the AP">Isolated</th><th>APs</th><th>Options</th><th></th></tr></thead>
       <tbody><tr class="loading-row"><td colspan="20">loading…</td></tr></tbody>
     </table></div>
@@ -169,7 +169,7 @@
       </div>
     </div>
     <p id="vlan-problems" class="clash" hidden></p>
-    <div class="table-wrap"><table id="vlan-table" class="edit">
+    <div class="table-wrap"><table id="vlan-table" class="edit stack">
       <thead><tr><th>ID</th><th>Description</th><th title="the APs' default: each AP can pick static or dhcp for itself on the Devices tab">Mode</th><th title="the network with its prefix length, e.g. 192.168.0.0/24">Network</th><th>Gateway</th>
         <th title="the firewall zone of its interface on the APs (Apply sets it; the control plane needs one that allows SSH)">Firewall</th><th title="the LAN ports carry it without a tag">LAN untagged</th><th title="the uplink port carries it with a tag">WAN tagged</th>
         <th>Used by</th><th></th></tr></thead>
@@ -187,7 +187,7 @@
           <button id="zone-add">Add zone</button>
         </div>
       </div>
-      <div class="table-wrap"><table id="zone-table" class="edit">
+      <div class="table-wrap"><table id="zone-table" class="edit stack">
         <thead><tr><th>Zone</th><th title="traffic to the AP itself">Input</th><th title="traffic from the AP">Output</th>
           <th title="traffic routed between zones">Forward</th><th>Used by</th><th></th></tr></thead>
         <tbody><tr class="loading-row"><td colspan="20">loading…</td></tr></tbody>
@@ -203,7 +203,7 @@
         <div class="right"><button id="disc-scan" title="ask the network for APs now (they also announce themselves)">Search now</button></div>
       </div>
       <p class="muted dev-section-note" id="disc-note"></p>
-      <div class="table-wrap"><table id="disc-table" class="edit">
+      <div class="table-wrap"><table id="disc-table" class="edit stack">
         <thead><tr><th>Address</th><th>Model / OpenWrt</th><th title="its own MAC address (the label's)">MAC</th><th>Uptime</th>
           <th title="heard on the network">Seen</th><th title="it becomes its hostname">Name</th><th></th></tr></thead>
         <tbody></tbody>
@@ -217,7 +217,7 @@
     </div>
     <p class="muted dev-section-note">The APs that are managed. The name becomes the AP's hostname.</p>
     <p id="dev-problems" class="clash" hidden></p>
-    <div class="table-wrap"><table id="dev-table" class="edit">
+    <div class="table-wrap"><table id="dev-table" class="edit stack">
       <thead><tr><th>Name</th><th title="per VLAN: static (its own address) or dhcp (from the router), the VLAN's mode by default (★ = the control plane: the server manages it there)">Addresses</th>
         <th title="the OpenWrt device (profile id), used to build its firmware">Type</th><th>Status</th><th>Model / OpenWrt</th><th>Uptime</th>
         <th title="where the AP saves its settings: flash survives a reboot, RAM does not">Settings saved</th><th></th></tr></thead>
@@ -277,7 +277,7 @@
       </div>
     </div>
     <div id="radio-problems" class="error" style="margin-bottom:8px"></div>
-    <div class="table-wrap"><table id="radio-table" class="edit radio-table">
+    <div class="table-wrap"><table id="radio-table" class="edit stack radio-table">
       <thead><tr><th>AP</th><th>Band</th><th>Now on the AP</th><th>Channel</th><th>Width</th><th>Power (dBm)</th><th>Check</th></tr></thead>
       <tbody><tr class="loading-row"><td colspan="20">loading…</td></tr></tbody>
     </table></div>
@@ -302,7 +302,7 @@
       </div>
       <div id="tune-result"></div>
     </div>
-    <div class="table-wrap"><table id="steer-table" class="edit">
+    <div class="table-wrap"><table id="steer-table" class="edit stack">
       <thead><tr><th>Setting</th><th>Value</th><th>Default</th></tr></thead>
       <tbody><tr class="loading-row"><td colspan="20">loading…</td></tr></tbody>
     </table></div>
@@ -324,7 +324,7 @@
     </div>
     <div id="fw-no-keys" class="muted small" hidden>Only the server's own SSH key goes into the images: HomeSDN manages
       the APs with it, but you can't log in to them yourself. To be able to, add your public key below.</div>
-    <div class="table-wrap"><table id="fw-table" class="edit">
+    <div class="table-wrap"><table id="fw-table" class="edit stack">
       <thead><tr><th>AP</th><th>Type</th><th>Running now</th><th title="the build the AP says it was flashed with (its /etc/ap-setup marker): build id and setup">On the AP</th>
         <th title="the build a flash would use now (one per device type, shared by every AP of that type)">Ready to flash</th><th></th></tr></thead>
       <tbody><tr class="loading-row"><td colspan="20">loading…</td></tr></tbody>
@@ -352,7 +352,7 @@
       <p class="muted small">Built images, to flash by hand (e.g. the factory image through the stock firmware's web page).
         Every build is kept in its own folder (data/images/&lt;type&gt;/&lt;build id&gt;/), and deleted
         <span id="fw-keep"></span> after being built (Settings tab: firmware), then rebuilt when needed.</p>
-      <div class="table-wrap"><table id="dl-table" class="edit">
+      <div class="table-wrap"><table id="dl-table" class="edit stack">
         <thead><tr><th>Device</th><th>Version / build</th><th>Built</th><th>Deleted</th><th>Groups</th><th>Files</th></tr></thead>
         <tbody><tr class="loading-row"><td colspan="20">loading…</td></tr></tbody>
       </table></div>
@@ -369,7 +369,7 @@
       </div>
       <p class="muted small">Required groups go into every image; the others can be ticked per build above.
         A package starting with "-" removes one OpenWrt includes by default.</p>
-      <div class="table-wrap"><table id="pkg-table" class="edit">
+      <div class="table-wrap"><table id="pkg-table" class="edit stack">
         <thead><tr><th>Group</th><th>Description</th><th>Required</th><th>Packages (space or one per line)</th><th></th></tr></thead>
         <tbody><tr class="loading-row"><td colspan="20">loading…</td></tr></tbody>
       </table></div>
@@ -378,7 +378,7 @@
       <h2>SSH keys put on the APs</h2>
       <p class="muted small">Root login on the APs is by these keys only. They go into images built from now on,
         so they apply to APs flashed afterwards; APs already running keep the keys they have.</p>
-      <div class="table-wrap"><table id="key-table" class="edit">
+      <div class="table-wrap"><table id="key-table" class="edit stack">
         <thead><tr><th>File</th><th>Type</th><th>Comment</th><th>Fingerprint</th><th></th></tr></thead>
         <tbody><tr class="loading-row"><td colspan="20">loading…</td></tr></tbody>
       </table></div>
@@ -452,7 +452,7 @@
     <div class="toolbar">
       <p class="muted">Who can log in, and what they may do. Each page needs its permission; everyone can change their own password and log out.</p>
     </div>
-    <div class="table-wrap"><table id="users-table" class="edit">
+    <div class="table-wrap"><table id="users-table" class="edit stack">
       <thead><tr><th>User</th><th>Permissions</th><th>Created</th><th></th></tr></thead>
       <tbody><tr class="loading-row"><td colspan="20">loading…</td></tr></tbody>
     </table></div>

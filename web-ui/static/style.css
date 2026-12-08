@@ -63,6 +63,7 @@ input:focus, select:focus, textarea:focus { outline: 2px solid var(--accent); ou
 .tile b { display: block; font-size: 20px; font-variant-numeric: tabular-nums; }
 .tile span { color: var(--muted); font-size: 12px; }
 .grid { display: grid; grid-template-columns: 1fr; gap: 16px; }
+.grid > * { min-width: 0; }   /* a wide clients table scrolls inside its card */
 .card { background: var(--panel); border: 1px solid var(--border); border-radius: 10px; padding: 14px 16px; }
 .card.offline { opacity: .75; }
 .card-head { display: flex; align-items: baseline; gap: 8px; flex-wrap: wrap; }
@@ -506,3 +507,125 @@ a.button:hover { border-color: var(--accent); }
 .optcell button { white-space: nowrap; }
 /* Devices → Discovered: short values on one line ("12 s ago", "0m 59s") */
 #disc-table td:nth-child(4), #disc-table td:nth-child(5) { white-space: nowrap; }
+
+/* ---------- phones and small tablets ---------- */
+/* touch screens: controls big enough to hit with a finger */
+@media (pointer: coarse) {
+  button, select, a.button, input:not([type=checkbox]):not([type=radio]):not([type=file]) { min-height: 38px; }
+  input[type=checkbox], input[type=radio] { width: 20px; height: 20px; }
+  .ssid-tab, nav button { min-height: 38px; }
+  button.icon { min-width: 38px; }
+}
+@media (max-width: 700px) {
+  /* 16px text in fields: iOS zooms the page into anything smaller */
+  input, select, textarea { font-size: 16px; }
+
+  /* the header scrolls away with the page (on a phone it would take a third of the screen);
+     the groups and pages are one row each that scrolls sideways */
+  header { position: static; padding: 8px 12px; gap: 6px 10px; }
+  header h1 { font-size: 16px; }
+  #tabs { order: 3; flex-basis: 100%; flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; margin: 0 -12px; padding: 0 12px; }
+  #userbox { order: 2; flex-wrap: wrap; justify-content: flex-end; gap: 6px; }
+  #subtabs { order: 4; }
+  .subnav { margin: 0 -12px -8px; padding: 2px 12px; flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; }
+  #tabs::-webkit-scrollbar, .subnav::-webkit-scrollbar { display: none; }
+  nav button { white-space: nowrap; flex: none; padding: 6px 10px; }
+  .userbox button { font-size: 12px; padding: 4px 8px; min-height: 32px; }
+  #whoami { display: inline-block; max-width: 90px; overflow: hidden; text-overflow: ellipsis; vertical-align: bottom; }
+  .auto-note { max-width: 45vw; }
+
+  /* toolbars: their right-hand part wraps under the rest instead of squeezing it */
+  .toolbar { gap: 8px 10px; }
+  .right { margin-left: 0; flex-wrap: wrap; gap: 8px; }
+  #ov-mac, #hist-mac { width: 100%; }
+  .fw-other input[type=text] { width: 100%; }
+
+  /* tiles and cards */
+  .tile { flex: 1 1 90px; min-width: 0; padding: 6px 10px; }
+  .tile b { font-size: 17px; }
+  .card, .panel { padding: 12px; }
+
+  /* the editing tables: each row a card, one field per line, its column's name in front
+     (data-label: from the table's header, see app.js); the other tables scroll sideways */
+  .table-wrap, .clients-wrap, .tree-scroll { -webkit-overflow-scrolling: touch; }
+  table.edit th, table.edit td { padding: 6px; }
+  table.stack thead { display: none; }
+  table.stack, table.stack tbody, table.stack tr { display: block; width: 100%; }
+  table.stack tr { padding: 6px 0; border-bottom: 1px solid var(--border); }
+  table.stack tr:last-child { border-bottom: none; }
+  /* the label in a fixed column on the left, the cell's own content flowing next to it */
+  table.stack td { display: block; position: relative; border: none; padding: 5px 12px 5px 118px; min-height: 34px; min-width: 0; }
+  table.stack td::before { content: attr(data-label); position: absolute; left: 12px; top: 50%; transform: translateY(-50%);
+    width: 96px; font-size: 12px; line-height: 1.25; color: var(--muted); }
+  table.stack td:is([data-label=""], :not([data-label])) { padding-left: 12px; }
+  table.stack td:is([data-label=""], :not([data-label]))::before { content: none; }
+  table.stack td:empty { display: none; }
+  table.stack input[type=text], table.stack input[type=password], table.stack select, table.stack textarea { width: 100%; min-width: 0; max-width: none; }
+  table.stack tr.has-details { border-bottom: none; }
+  table.stack tr.details td { padding: 10px 12px; }
+  table.edit tr.details td { background: var(--bg); }
+  .sec select { max-width: none; }
+  .addr-list select { width: auto; }
+  .addr-list label { flex-wrap: wrap; }
+  .addr-list label input { flex: 1 1 140px; }
+  table.edit td.dev-type .type-cell input[type=text] { width: auto; flex: 1 1 auto; font-size: 16px; }
+  #srv-fp, #key-table td { overflow-wrap: anywhere; }
+  table.stack td::before { text-align: left; }
+  #pkg-table textarea, #set-table textarea { min-width: 0; }
+  #pkg-table input[data-pk="name"] { max-width: none; }
+  /* Channels: a line between APs, not between the fields of an AP's first band */
+  table.stack.radio-table tr.first td { border-top: none; }
+  table.stack.radio-table tr.first { border-top: 2px solid var(--border); }
+  table.stack.radio-table tr.first:first-child { border-top: none; }
+
+  /* the save bar and messages: the width of the screen, near its edge */
+  #savebar { left: 12px; right: 12px; bottom: 12px; transform: none; justify-content: space-between; flex-wrap: wrap; }
+  #toast { top: 12px; right: 12px; left: 12px; max-width: none; }
+
+  /* the footer at the end of the page instead of fixed over it */
+  .about { position: static; padding: 10px 12px; }
+  body:has(#about:not([hidden])) main { padding-bottom: 12px; }
+  body:has(#about:not([hidden])) #savebar { bottom: 12px; }
+  body:has(#savebar:not([hidden])) main { padding-bottom: 110px; }
+
+  /* the job logs and the help: what fits on the screen */
+  .log-panel { min-height: 260px; }
+  .help-frame { height: calc(100dvh - 140px); min-height: 360px; }
+  #pw-dialog { padding: 14px; }
+}
+
+/* ---------- phones: the Overview ---------- */
+@media (max-width: 700px) {
+  /* first line: Cards/Tree and the time; then the numbers; then the controls */
+  #tab-overview .toolbar > .right { display: contents; }
+  #ov-view { order: 1; }
+  #updated { order: 2; margin-left: auto; font-size: 12px; }
+  #summary { order: 3; flex-basis: 100%; display: grid; grid-template-columns: repeat(auto-fit, minmax(62px, 1fr)); gap: 6px; }
+  #summary .tile { padding: 5px 8px; }
+  #summary .tile b { font-size: 16px; }
+  #summary .tile span { font-size: 11px; line-height: 1.2; display: block; }
+  #ov-every { order: 4; flex: 1 1 auto; }
+  #refresh { order: 5; }
+  #nav-toggle { order: 6; }
+
+  /* each client: a small card instead of a nine-column row */
+  .clients-wrap { overflow: visible; }
+  table.clients, table.clients tbody { display: block; }
+  table.clients thead { display: none; }
+  table.clients tr.client-row { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px;
+    padding: 10px 6px; border-top: 1px solid var(--border); }
+  table.clients tr.client-row td { padding: 0; background: none; }
+  table.clients tr.client-row:hover td, table.clients tr.client-row.open td { background: none; }
+  table.clients tr.client-row.open { background: color-mix(in srgb, var(--accent) 10%, transparent); }
+  table.clients td.mac { font-size: 13px; }
+  table.clients td.c-more { order: 1; margin-left: auto; font-size: 14px; padding: 0 4px; }
+  table.clients td.c-sig, table.clients td.c-stat { order: 2; }
+  table.clients td.c-sig { flex-basis: 100%; display: flex; flex-wrap: wrap; align-items: center; gap: 4px 0; }
+  table.clients td.c-stat { flex: 1 1 calc(50% - 10px); min-width: 0; white-space: normal; }
+  table.clients td.c-stat::before { content: attr(data-label); display: block; font-size: 11px; color: var(--muted); }
+  table.clients tr.client-details, table.clients tr.client-details td { display: block; }
+  table.clients tr.client-details td { padding: 6px 8px 12px; }
+  .clients .found-grid, #ov-found .found-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px 12px; }
+  #ov-found .card-head .muted { flex-basis: 100%; }
+  .ssid-tab { padding-left: 8px; padding-right: 8px; }
+}
