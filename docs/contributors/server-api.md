@@ -2,7 +2,9 @@
 
 `server/service.py` holds the `Server` class: everything HomeSDN can do, one
 plain method per action, for any way in. The web interface
-([Web interface](web-interface.md)) only turns requests into these calls.
+([Web interface](web-interface.md)) only turns requests into these calls; the
+requests themselves, with their bodies and answers, are in
+[HTTP API](http-api.md).
 
 The object is made once, in `server/server.py`, with the running parts:
 

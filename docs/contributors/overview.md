@@ -13,6 +13,7 @@ repository.
 | [Architecture](architecture.md) | The parts, what starts in which order, the threads, the ways in |
 | [Server API](server-api.md) | `server/service.py`: the `Server` class, every method, its permission and its web request |
 | [Web interface](web-interface.md) | `web-ui/web.py` (requests, errors, the login cookie) and the page in `web-ui/static/` |
+| [HTTP API](http-api.md) | every `/api/...` request: what it needs, takes and answers; logging in from an app; jobs |
 | [Data files](data-files.md) | `server/network/data_format.py`, data versions, `server/upgrade_data.py` |
 | [Apply steps](apply-steps.md) | The scripts that configure an AP: the step contract, `runner`, `uci_util`, what needs applying |
 | [Core modules](core-modules.md) | `auth`, `settings`, `network_config`, `changes`, `jobs`, `status`: their functions |

@@ -92,6 +92,8 @@ ended there. It has exactly the user's permissions. A changing request with an
 `Origin` header from another site is refused; an app that sends none is fine.
 The addresses and answers aren't versioned yet: they change with the page.
 
+Every request, with what it takes and answers: [HTTP API](http-api.md).
+
 ## web-ui/static/
 
 | File | Is |
