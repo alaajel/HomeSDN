@@ -24,6 +24,7 @@ from uci_util import q, run, run_script, snapshot, commit_if_changed
 
 BAND_RADIOS = {"2_4G": "RADIO_2_4G", "5G": "RADIO_5G", "6G": "RADIO_6G"}
 BAND_SUFFIX = {"2_4G": "_2ghz", "5G": "_5ghz", "6G": "_6ghz"}
+MAC_RE = re.compile(r"[0-9a-f]{2}(:[0-9a-f]{2}){5}")
 
 
 def wifi_sections(w):
