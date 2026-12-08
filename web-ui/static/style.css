@@ -629,3 +629,19 @@ a.button:hover { border-color: var(--accent); }
   #ov-found .card-head .muted { flex-basis: 100%; }
   .ssid-tab { padding-left: 8px; padding-right: 8px; }
 }
+
+/* ---------- phones: the other pages ---------- */
+@media (max-width: 700px) {
+  /* History: the counts as small boxes, several to a line */
+  #hist-summary { display: grid; grid-template-columns: repeat(auto-fill, minmax(100px, 1fr)); gap: 6px; }
+  #hist-summary .tile { padding: 5px 8px; }
+  #hist-summary .tile b { font-size: 16px; }
+  #hist-summary .tile span { font-size: 11px; line-height: 1.2; display: block; }
+  /* Settings: a text field gets the whole width, its default goes under it */
+  #set-table tr:not(.set-group):has(input[type=text], textarea) { grid-template-columns: minmax(0, 1fr); }
+  #set-table tr:has(input[type=text], textarea) td.set-def { padding-top: 2px; }
+  /* stacked cards: everything starts on the left (some cells are centred on wide screens) */
+  table.stack td { text-align: left !important; }
+  /* login and first setup: 16px fields, or iPhones zoom in on tap */
+  .login-box input { font-size: 16px; }
+}
