@@ -30,8 +30,38 @@ by itself. The APs keep trusting it: the server's SSH key comes along.
 
 ## Upgrading
 
-Stop HomeSDN, unpack the new version, move `data/` into it, start it
-([Installation](installation.md#upgrading)). After an upgrade, builds made by
+Stop HomeSDN, unpack the new version, move `data/` into it, convert `data/`
+when the new version reads another format of it, start it
+([Installation](installation.md#upgrading)):
+
+```sh
+python3 server/upgrade_data.py --check   # what would be converted (changes nothing)
+python3 server/upgrade_data.py           # convert, with HomeSDN stopped
+```
+
+With Docker: `docker compose run --rm homesdn python3 server/upgrade_data.py`.
+
+### Data versions
+
+Every file in `data/` has the version of its format: `"data_version"` in each
+JSON file, SQLite's `user_version` in `history.db`. HomeSDN reads only the
+versions it was made for. When it starts it checks every file, and it doesn't
+start when one has another version (older, newer, or none), naming each:
+
+```
+data/ isn't in the format this HomeSDN reads, not starting:
+  .../data/network.json has no data version (made by an older HomeSDN): convert data/ with python3 server/upgrade_data.py
+```
+
+It never converts `data/` itself. `server/upgrade_data.py` does, with HomeSDN
+stopped: each file one version at a time, after copying the files as they were
+to `data/upgrade-backups/<time>/` (left out of an export; delete it when all is
+well). A file from a newer HomeSDN can't be converted back: run that version,
+or restore a backup made before the upgrade. The same goes for an imported
+backup from another version: after the restart HomeSDN says what to convert.
+
+The command line scripts (`apply.py`, `channel_plan.py`, ...) check the files
+they read too. After an upgrade, builds made by
 the old version may show as *outdated* when the first-boot setup changed: build
 again before the next flash.
 

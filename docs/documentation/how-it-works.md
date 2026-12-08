@@ -48,6 +48,8 @@
 | `server/config/` | the first-boot setup that goes into the images, the package lists |
 | `server/project.toml`, `server/version.py` | name, version, license, the commit a package was made from |
 | `server/paths.py` | where `data/` and the other folders are |
+| `server/network/data_format.py` | the files in `data/`, the version of each, reading and writing them |
+| `server/upgrade_data.py` | converts `data/` to this version's formats (run by hand, never by the server) |
 | `web-ui/web.py` | the HTTP side: routes, login cookie, listening |
 | `web-ui/static/` | the page: HTML, JavaScript, CSS |
 | `data/` | yours: made on the first start, never in the package |

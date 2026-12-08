@@ -59,11 +59,11 @@ Transmit power is not planned (only filled in when missing).
 import argparse
 import copy
 import itertools
-import json
 import random
 import re
 from concurrent.futures import ThreadPoolExecutor
 
+from data_format import NETWORK
 from device_info import get_device_info
 from radios import channel_max_power, pick_htmode, radio_caps
 from uci_util import run
@@ -596,12 +596,9 @@ def print_result(result, names):
 
 def write_plan(path, result, names, keep_width=False):
     """Save the plan to network.json (see apply_plan)."""
-    with open(path) as f:
-        raw = json.load(f)
+    raw = NETWORK.read(path)
     apply_plan(raw, result, keep_width)
-    with open(path, "w") as f:
-        json.dump(raw, f, indent=4, ensure_ascii=False)
-        f.write("\n")
+    NETWORK.write(raw, path)
 
 
 def apply_plan(raw, result, keep_width=False, log=print):

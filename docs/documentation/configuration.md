@@ -11,6 +11,11 @@ start; the web UI edits them.
 Both are JSON. Edit them in the web UI when you can: it checks everything before
 saving. If you edit them by hand, see [Editing by hand](#editing-by-hand).
 
+Each starts with `"data_version": 1`, the version of its format (every JSON
+file in `data/` has one): leave it as it is. HomeSDN doesn't start with a file
+of another version ([Data versions](maintenance.md#data-versions)). The web UI
+doesn't show it: Network > Advanced edits the file without it.
+
 ---
 
 ## data/network.json
@@ -22,6 +27,7 @@ control plane, by DHCP); you add the rest in the web UI:
 
 ```json
 {
+    "data_version": 1,
     "access-points": [],
     "control-vlan": "1",
     "vlans": {
@@ -372,6 +378,7 @@ to the file when it's created, so you can see them all. The file also holds
 
 ```json
 {
+    "data_version": 1,
     "listen": {
         "ipv4": [
             "127.0.0.1:8080"
@@ -501,4 +508,5 @@ by hand, they're read when the server starts: restart it.
 - **settings.json**: stop HomeSDN, edit, start it. An option with the wrong type
   stops the start with a message saying which; an unknown option is ignored
   (with a note).
+- Leave `"data_version"` as it is in both.
 - Keep both private: `network.json` holds the wifi passwords.

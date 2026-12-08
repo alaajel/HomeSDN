@@ -87,6 +87,16 @@ python3 server/firmware/flash.py ap-office -b             # build a fresh image 
 After a flash from the command line, apply the settings to the AP yourself
 (`apply.py ap-office`) or let the running server's automatic setup do it.
 
+## Data versions
+
+```sh
+python3 server/upgrade_data.py --check   # which files of data/ aren't in this version's format
+python3 server/upgrade_data.py           # convert them (HomeSDN stopped; the old files go to data/upgrade-backups/)
+python3 server/upgrade_data.py --data DIR
+```
+
+See [Maintenance](maintenance.md#data-versions).
+
 ## Packaging and the documentation
 
 ```sh

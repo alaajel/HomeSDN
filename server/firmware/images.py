@@ -12,13 +12,13 @@ no longer matches what would be built now.
 """
 import difflib
 import hashlib
-import json
 import os
 import re
 import shutil
 import time
 
 import fw_paths
+from data_format import BUILD, DataVersionError
 import first_boot
 import image_packages
 import openwrt_api
@@ -57,7 +57,9 @@ def list_images():
             if not pdir.is_dir() or not ID_RE.fullmatch(pdir.name):
                 continue
             try:
-                meta = json.loads((pdir / "build.json").read_text())
+                meta = BUILD.read(pdir / "build.json")
+            except DataVersionError:
+                raise                       # never taken for an unfinished build (those are deleted)
             except (OSError, ValueError):
                 continue                    # not a finished build (e.g. a download in progress)
             if not all(meta.get(k) is not None for k in RECORD_KEYS):
@@ -315,14 +317,14 @@ def build_image(version, profile_id, groups=(), dry_run=False, log=print):
     with progress.part(0.15, 1):
         files = openwrt_api.download(resp, str(part), log=log)
     (part / "ap-setup.sh").write_text(defaults)
-    (part / "build.json").write_text(json.dumps({
+    BUILD.write({
         "id": build_id, "asu_id": asu_id, "built": time.time(), "sysupgrade": sysup, "types": types, "version": version, "profile": profile_id, "target": profile["target"],
         "groups": names, "packages": packages, "files": [os.path.basename(f) for f in files],
         "defaults_sha256": hashlib.sha256(defaults.encode()).hexdigest(),
         "setup_id": setup,
         "ssh_keys": _key_fingerprints(key_lines),
         "sha256": {os.path.basename(f): _sha256_file(f) for f in files},
-    }, indent=2) + "\n")
+    }, part / "build.json")
     shutil.rmtree(out, ignore_errors=True)        # the same build id again: identical request, replace it
     os.replace(part, out)
     return str(out / sysup)

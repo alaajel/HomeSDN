@@ -6,13 +6,12 @@ Used by the web interface (web-ui/web.py) when the page loads or saves the
 config, and by the server's other parts.
 """
 import json
-import os
 import re
 import shutil
-import tempfile
 
 import firmware_api
 import paths
+from data_format import NETWORK, refuse_key
 from radios import validate_country, validate_radios
 from runner import ensure_config, select_devices
 from vlans import fill_hosts, validate_vlans
@@ -55,13 +54,13 @@ def apply_wifi_defaults(network):
 
 
 def read_config():
-    with open(ensure_config(paths.CONFIG_PATH)) as f:
-        return fill_hosts(json.load(f))     # each AP's "host": its control-plane address
+    return fill_hosts(NETWORK.read(ensure_config(paths.CONFIG_PATH)))   # each AP's "host": its control-plane address
 
 
 def validate_config(network):
     if not isinstance(network, dict):
         raise ValueError("config must be a JSON object")
+    refuse_key(network, "network.json")       # the file's format version: never sent to be saved
     fill_hosts(network)          # "host" always follows "addresses" (it isn't saved)
     missing = [k for k in REQUIRED_KEYS if k not in network]
     if missing:
@@ -179,11 +178,7 @@ def write_config(network):
     network = {**network, "access-points": [{k: v for k, v in d.items() if k != "host"}
                                             for d in network["access-points"]]}
     shutil.copy2(paths.CONFIG_PATH, paths.CONFIG_PATH.with_suffix(".json.bak"))
-    fd, tmp = tempfile.mkstemp(dir=paths.DATA_DIR, suffix=".tmp")
-    with os.fdopen(fd, "w") as f:
-        json.dump(network, f, indent=4, ensure_ascii=False)
-        f.write("\n")
-    os.replace(tmp, paths.CONFIG_PATH)
+    NETWORK.write(network, paths.CONFIG_PATH)
 
 
 # ---------- permissions for saving network.json ----------

@@ -2327,6 +2327,10 @@ $("#raw-save").onclick = async () => {
   let parsed;
   try { parsed = JSON.parse($("#raw").value); }
   catch (e) { return toast(`Invalid JSON: ${e.message}`, true); }
+  // the file's format version isn't part of what's edited here: the server sets it
+  if (parsed && typeof parsed === "object" && "data_version" in parsed) {
+    return toast('Not saved: leave "data_version" out. It\'s the version of network.json\'s format, which HomeSDN writes itself (a new format comes only with a new HomeSDN).', true);
+  }
   // each AP's "host" (not in the raw JSON): its control-plane address, as the server works it out
   for (const d of (parsed && parsed["access-points"]) || []) {
     if (d && typeof d === "object") d.host = ((d.addresses || {})[String(parsed["control-vlan"] ?? "1")]) || "";

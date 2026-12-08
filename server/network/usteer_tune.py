@@ -32,6 +32,7 @@ import statistics
 import time
 from concurrent.futures import ThreadPoolExecutor
 
+from data_format import NETWORK
 from uci_util import run
 
 COLLECT = r"""
@@ -293,12 +294,9 @@ def main(argv=None):
     manager.close_all()
 
     if args.write and new != network["usteer"]:
-        with open(args.config) as f:
-            raw = json.load(f)
+        raw = NETWORK.read(args.config)
         raw["usteer"] = new
-        with open(args.config, "w") as f:
-            json.dump(raw, f, indent=4, ensure_ascii=False)
-            f.write("\n")
+        NETWORK.write(raw, args.config)
         print(f"\nwritten to {args.config} (apply with: python3 usteer.py)")
     return 0
 

@@ -15,13 +15,12 @@ Command line (same for apply.py and every module):
 The devices are updated at the same time (--jobs 1 = one after the other).
 """
 import argparse
-import json
-import os
 import sys
 import threading
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
+from data_format import NETWORK
 from device_info import get_device_info
 from ssh_manager import SSHSessionManager
 from vlans import fill_hosts, validate_vlans
@@ -36,19 +35,14 @@ def ensure_config(path=DEFAULT_CONFIG):
     path = Path(path)
     if path.resolve() == DEFAULT_CONFIG.resolve() and not path.exists():
         from defaults import DEFAULT_NETWORK
-        path.parent.mkdir(parents=True, exist_ok=True)
-        fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)  # has wifi passwords
-        with os.fdopen(fd, "w") as f:
-            json.dump(DEFAULT_NETWORK, f, indent=4, ensure_ascii=False)
-            f.write("\n")
+        NETWORK.write(DEFAULT_NETWORK, path)          # private (600): it has wifi passwords
         print(f"note: {path} did not exist, created it with the defaults (server/network/defaults.py): "
               "no APs or wifi networks yet, add them in the web UI")
     return path
 
 
 def load_network(path=DEFAULT_CONFIG):
-    with open(ensure_config(path)) as f:
-        network = fill_hosts(json.load(f))   # each AP's "host": its control-plane address
+    network = fill_hosts(NETWORK.read(ensure_config(path)))   # each AP's "host": its control-plane address
     validate_vlans(network)
     return network
 

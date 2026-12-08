@@ -18,6 +18,7 @@ import urllib.request
 
 import fw_paths
 import progress
+from data_format import SETTINGS as SETTINGS_FILE
 
 # the defaults; data/settings.json (firmware.downloads_url / build_url, the
 # Settings tab) can point elsewhere, e.g. a mirror or your own build server
@@ -30,7 +31,7 @@ def servers():
     """(downloads server, build server) in use: read each time, so a change
     in the Settings tab counts at once (also for the command line scripts)."""
     try:
-        conf = json.loads(SETTINGS.read_text()).get("firmware", {})
+        conf = SETTINGS_FILE.read(SETTINGS).get("firmware", {})
     except (OSError, ValueError, AttributeError):
         conf = {}
     def url(key, default):

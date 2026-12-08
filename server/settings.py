@@ -37,12 +37,11 @@ network/server_id.py). Not editable: saving and Reset to defaults keep it.
 """
 import copy
 import ipaddress
-import json
-import os
 import re
 
 import paths
 import server_id as server_id_mod     # network/server_id.py: this server's id, kept in this file
+from data_format import SETTINGS, refuse_key
 
 SETTINGS_PATH = paths.DATA_DIR / "settings.json"
 
@@ -113,21 +112,11 @@ def load():
     if _cache is not None:
         return _cache
     if not SETTINGS_PATH.exists():
-        SETTINGS_PATH.parent.mkdir(parents=True, exist_ok=True)
-        tmp = SETTINGS_PATH.with_suffix(".tmp")
-        with open(tmp, "w") as f:
-            json.dump(DEFAULTS, f, indent=4)
-            f.write("\n")
-        os.replace(tmp, SETTINGS_PATH)
+        SETTINGS.write(DEFAULTS, SETTINGS_PATH)
         print(f"created {SETTINGS_PATH} with the default settings")
     sid = server_id_mod.get()            # made (and saved here) the first time
-    with open(SETTINGS_PATH) as f:
-        try:
-            given = json.load(f)
-        except ValueError as e:
-            raise ValueError(f"settings.json is not valid JSON: {e}") from None
-    if isinstance(given, dict):
-        given.pop(server_id_mod.KEY, None)
+    given = SETTINGS.read(SETTINGS_PATH)
+    given.pop(server_id_mod.KEY, None)
     _cache = {**_merge(DEFAULTS, given), server_id_mod.KEY: sid}
     if _started is None:
         _started = copy.deepcopy(_cache)
@@ -171,6 +160,7 @@ def validate(given, check_listen=None):
     the way in that listens checks its "listen" section (raises ValueError)."""
     if not isinstance(given, dict):
         raise ValueError("settings must be an object")
+    refuse_key(given, "settings.json")        # the file's format version: never sent to be saved
     # the server's id isn't a setting: whatever is sent for it, it stays as it is (save())
     given = {k: v for k, v in given.items() if k != server_id_mod.KEY}
     new = _merge(DEFAULTS, given, strict=True)
@@ -211,11 +201,7 @@ def save(new):
     server's id is kept: it isn't a setting)."""
     global _cache
     new = {**new, server_id_mod.KEY: server_id_mod.get()}
-    tmp = SETTINGS_PATH.with_suffix(".tmp")
-    with open(tmp, "w") as f:
-        json.dump(new, f, indent=4)
-        f.write("\n")
-    os.replace(tmp, SETTINGS_PATH)
+    SETTINGS.write(new, SETTINGS_PATH)
     old, _cache = _cache, new
     return [k for k in RESTART_NEEDED if _value(old, k) != _value(new, k)]
 

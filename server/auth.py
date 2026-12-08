@@ -37,7 +37,6 @@ import base64
 import getpass
 import hashlib
 import hmac
-import json
 import os
 import re
 import secrets
@@ -47,6 +46,7 @@ import time
 
 import paths
 import settings
+from data_format import SESSIONS, USERS, DataVersionError
 
 USERS_PATH = paths.DATA_DIR / "users.json"
 SESSIONS_PATH = paths.DATA_DIR / "sessions.json"
@@ -100,21 +100,11 @@ _DUMMY = hash_password(secrets.token_hex(8))
 
 
 def load_users():
-    try:
-        with open(USERS_PATH) as f:
-            return json.load(f).get("users", {})
-    except FileNotFoundError:
-        return {}
+    return USERS.read(USERS_PATH, missing={})
 
 
 def save_users(users):
-    USERS_PATH.parent.mkdir(parents=True, exist_ok=True)
-    tmp = USERS_PATH.with_suffix(".tmp")
-    fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
-    with os.fdopen(fd, "w") as f:
-        json.dump({"users": users}, f, indent=4)
-        f.write("\n")
-    os.replace(tmp, USERS_PATH)
+    USERS.write(users, USERS_PATH)
     os.chmod(USERS_PATH, 0o600)
 
 
@@ -297,10 +287,11 @@ class Auth:
 
     def _load(self):
         try:
-            with open(SESSIONS_PATH) as f:
-                data = json.load(f)
-        except (FileNotFoundError, ValueError):
-            return {}
+            data = SESSIONS.read(SESSIONS_PATH, missing={})
+        except DataVersionError:
+            raise
+        except ValueError:
+            return {}                       # not readable: everyone logs in again
         now = time.time()
         users = load_users()
         # drop expired ones, and ones of removed users or changed passwords
@@ -313,12 +304,8 @@ class Auth:
         now = time.time()
         keep = {k: {f: s[f] for f in ("user", "fp", "created", "expires")}
                 for k, s in self.sessions.items() if self._alive(s, now)}
-        SESSIONS_PATH.parent.mkdir(parents=True, exist_ok=True)
-        tmp = SESSIONS_PATH.with_suffix(".tmp")
-        fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
-        with os.fdopen(fd, "w") as f:
-            json.dump(keep, f, indent=1)
-        os.replace(tmp, SESSIONS_PATH)
+        SESSIONS.write(keep, SESSIONS_PATH)
+        os.chmod(SESSIONS_PATH, 0o600)
         for s in self.sessions.values():
             s["saved"] = s["expires"] or 0
 

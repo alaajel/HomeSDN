@@ -20,11 +20,11 @@ on which APs.
 import fcntl
 import hashlib
 import json
-import os
 import threading
 import time
 
 import paths
+from data_format import APPLIED, DataVersionError
 from usteer import usteer_ssids
 from vlans import control_vlan
 from wifi import band_entries, networks_for_device
@@ -76,10 +76,11 @@ def fingerprint(step, device, network):
 
 def load_applied():
     try:
-        with open(APPLIED_PATH) as f:
-            return json.load(f)
-    except (FileNotFoundError, ValueError):
-        return {}
+        return APPLIED.read(APPLIED_PATH, missing={})
+    except DataVersionError:
+        raise
+    except ValueError:
+        return {}                           # not readable: everything counts as not applied
 
 
 def wifi_steps(device, network):
@@ -112,11 +113,7 @@ def record(network, device_names, steps):
                     entry.pop(step, None)   # a removed network: nothing left to track
                 else:
                     entry[step] = {"fp": fp, "time": now}
-        tmp = APPLIED_PATH.with_suffix(".tmp")
-        with open(tmp, "w") as f:
-            json.dump(applied, f, indent=2)
-            f.write("\n")
-        os.replace(tmp, APPLIED_PATH)
+        APPLIED.write(applied, APPLIED_PATH)
 
 
 def follow_names(old, new):
@@ -137,11 +134,7 @@ def follow_names(old, new):
                 out[name] = entry
         if out == applied:
             return
-        tmp = APPLIED_PATH.with_suffix(".tmp")
-        with open(tmp, "w") as f:
-            json.dump(out, f, indent=2)
-            f.write("\n")
-        os.replace(tmp, APPLIED_PATH)
+        APPLIED.write(out, APPLIED_PATH)
 
 
 def mark_adopted(name):
@@ -151,11 +144,7 @@ def mark_adopted(name):
         fcntl.flock(lock, fcntl.LOCK_EX)
         applied = load_applied()
         applied[name] = {"_flashed": int(time.time()), "_adopted": True}
-        tmp = APPLIED_PATH.with_suffix(".tmp")
-        with open(tmp, "w") as f:
-            json.dump(applied, f, indent=2)
-            f.write("\n")
-        os.replace(tmp, APPLIED_PATH)
+        APPLIED.write(applied, APPLIED_PATH)
 
 
 def detect(network, steps, status=None):

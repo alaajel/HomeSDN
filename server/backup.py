@@ -22,10 +22,11 @@ import tempfile
 import time
 from pathlib import Path, PurePosixPath
 
-import paths
+import paths  # noqa: F401  (network/ on sys.path)
+import data_format
 
 PENDING = paths.DATA_DIR / ".import"          # an import waiting for the next start
-SKIP_DIRS = {".import"}                        # not exported: a waiting import
+SKIP_DIRS = {".import", "upgrade-backups"}     # not exported: a waiting import, files from before a conversion
 SKIP_SUFFIXES = {".tmp", ".lock", "-journal", "-wal", "-shm"}
 MAX_FILES = 10000
 
@@ -88,6 +89,16 @@ def stage_import(fileobj):
             shutil.copyfileobj(src, out)
         # private stays private (keys, wifi passwords, users); the rest readable
         dest.chmod(0o600 if not m.mode & 0o077 else 0o644)
+    # an export from a HomeSDN with other data formats: this one wouldn't start with it
+    wrong = data_format.check(PENDING)
+    if wrong:
+        shutil.rmtree(PENDING, ignore_errors=True)
+        names = "; ".join(f"{p.relative_to(PENDING)}: "
+                          + ("no data version" if found is None else f"data version {found}")
+                          + f" (this HomeSDN reads {wanted})" for p, found, wanted in wrong)
+        raise ValueError(f"this export is from a HomeSDN with other data formats, not imported ({names}). "
+                         "Import it into the version it came from, or convert it first: unpack it, run "
+                         "python3 server/upgrade_data.py --data <the unpacked data folder>, and pack it again")
     return sorted(str(rel) for _, rel in files)
 
 

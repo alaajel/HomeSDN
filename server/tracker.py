@@ -25,6 +25,7 @@ import threading
 import time
 
 import paths
+from data_format import HISTORY
 from runner import load_network
 from ssh_manager import SSHSessionManager
 from uci_util import run
@@ -89,6 +90,8 @@ class History:
         path.parent.mkdir(parents=True, exist_ok=True)
         self.db = sqlite3.connect(str(path), check_same_thread=False)
         self.lock = threading.Lock()
+        HISTORY.check_open(self.db, path)      # a new database gets the version, an old one must have it
+        self.db.commit()
         with self.lock, self.db:
             self.db.executescript("""
                 CREATE TABLE IF NOT EXISTS events (

@@ -8,13 +8,14 @@ only with it (not the PC's own keys). It is in every image's first-boot
 script, and the GUI adds it to any AP that is missing it (install_on()).
 With settings.json ssh.use_system_keys the PC's keys are tried too.
 """
-import json
 import os
 from pathlib import Path
 
 import paramiko
 from cryptography.hazmat.primitives import serialization
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
+
+from data_format import SETTINGS
 
 SSH_DIR = Path(__file__).resolve().parents[2] / "data" / "ssh"   # server/network/ -> the repo
 KEY_PATH = SSH_DIR / "id_ed25519"
@@ -45,7 +46,7 @@ def use_system_keys():
     (SSH agent, ~/.ssh) after the server's key. Read on every connection, so
     a change in the Settings tab takes effect right away."""
     try:
-        conf = json.loads((SSH_DIR.parent / "settings.json").read_text())
+        conf = SETTINGS.read(SSH_DIR.parent / "settings.json")
         return conf.get("ssh", {}).get("use_system_keys") is True
     except (OSError, ValueError, AttributeError):
         return False

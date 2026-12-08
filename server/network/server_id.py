@@ -12,14 +12,13 @@ server's SSH key is).
 Used by the server and by the firmware tools (also without the server
 running), so it reads and writes settings.json itself.
 """
-import json
-import os
 import re
 import threading
 import uuid
-from pathlib import Path
 
-SETTINGS_PATH = Path(__file__).resolve().parents[2] / "data" / "settings.json"   # server/network/ -> the repo
+from data_format import SETTINGS
+
+SETTINGS_PATH = SETTINGS.path()
 KEY = "server_id"
 UUID_RE = re.compile(r"[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}")
 _lock = threading.Lock()
@@ -29,14 +28,7 @@ def get():
     """The id; made (and saved in settings.json) the first time.
     Raises ValueError when settings.json has one that isn't a UUID."""
     with _lock:
-        try:
-            conf = json.loads(SETTINGS_PATH.read_text())
-        except FileNotFoundError:
-            conf = {}
-        except ValueError as e:
-            raise ValueError(f"settings.json is not valid JSON: {e}") from None
-        if not isinstance(conf, dict):
-            raise ValueError("settings.json must be a JSON object")
+        conf = SETTINGS.read(SETTINGS_PATH, missing={})
         sid = conf.get(KEY)
         if sid is not None:
             if not isinstance(sid, str) or not UUID_RE.fullmatch(sid):
@@ -45,12 +37,7 @@ def get():
             return sid
         sid = str(uuid.uuid4())
         conf[KEY] = sid
-        SETTINGS_PATH.parent.mkdir(parents=True, exist_ok=True)
-        tmp = SETTINGS_PATH.with_suffix(".tmp")
-        with open(tmp, "w") as f:
-            json.dump(conf, f, indent=4)
-            f.write("\n")
-        os.replace(tmp, SETTINGS_PATH)
+        SETTINGS.write(conf, SETTINGS_PATH)
         return sid
 
 

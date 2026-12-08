@@ -16,10 +16,10 @@ again, the removal is dropped (the build server would otherwise always apply
 it).
 """
 import json
-import os
 import re
 
 import fw_paths
+from data_format import PACKAGES
 
 GROUP_NAME = re.compile(r"[A-Za-z0-9_-]{1,32}")
 # what the first-boot script itself needs, whatever the groups say (also in an
@@ -31,11 +31,14 @@ PACKAGE = re.compile(r"-?[A-Za-z0-9][A-Za-z0-9._+@-]*")
 def read_info(path=None):
     """{group: {"description", "packages"}} in file order."""
     path = path or fw_paths.packages_file()
-    try:
-        with open(path) as f:
-            groups = json.load(f).get("groups", {})
-    except ValueError as e:
-        raise ValueError(f"{path} is not valid JSON: {e}") from None
+    if path == fw_paths.CUSTOM_PACKAGES_FILE:
+        groups = PACKAGES.read(path)                # the edited list, in data/ (versioned)
+    else:
+        try:                                        # the default list that comes with HomeSDN
+            with open(path) as f:
+                groups = json.load(f).get("groups", {})
+        except ValueError as e:
+            raise ValueError(f"{path} is not valid JSON: {e}") from None
     if not isinstance(groups, dict) or not groups:
         raise ValueError(f"{path}: no package groups")
     for name, g in groups.items():
@@ -103,12 +106,7 @@ def save_custom(groups):
     """Save edited groups as data/build-packages-AP.json (used from now on)."""
     groups = validate(groups)
     path = fw_paths.CUSTOM_PACKAGES_FILE
-    path.parent.mkdir(parents=True, exist_ok=True)
-    tmp = path.with_suffix(".tmp")
-    with open(tmp, "w") as f:
-        json.dump({"groups": groups}, f, indent=4)
-        f.write("\n")
-    os.replace(tmp, path)
+    PACKAGES.write(groups, path)
     return groups
 
 

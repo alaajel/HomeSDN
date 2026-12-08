@@ -299,8 +299,13 @@ Stop HomeSDN, unpack the new version, move `data/` into it, start it again:
 systemctl stop homesdn                     # or Ctrl+C
 tar xzf homesdn-0.2.0-....tar.gz
 mv homesdn-0.1.0/data homesdn-0.2.0/
-cd homesdn-0.2.0 && ./start
+cd homesdn-0.2.0
+python3 server/upgrade_data.py             # data/ in the new version's format (if it changed)
+./start
 ```
+
+A new version that reads another format of `data/` doesn't start until it's
+converted: see [Data versions](maintenance.md#data-versions).
 
 The footer of the web UI shows the version and commit you're running.
 

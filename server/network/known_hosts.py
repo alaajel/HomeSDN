@@ -16,7 +16,6 @@ key here or in the GUI (Devices tab).
 """
 import base64
 import hashlib
-import json
 import os
 import sys
 import threading
@@ -24,6 +23,7 @@ import time
 from pathlib import Path
 
 import paramiko
+from data_format import EXPECT_NEW_KEY, SETTINGS, DataVersionError
 
 KNOWN_HOSTS = Path(__file__).resolve().parents[2] / "data" / "ssh" / "known_hosts"   # server/network/ -> the repo
 # APs that were just flashed: their next changed key is accepted once
@@ -98,7 +98,7 @@ def expect_seconds():
     firmware.new_key_hours, read every time (the Settings tab can change it;
     this file is also used without the server, so it reads the file itself)."""
     try:
-        conf = json.loads((KNOWN_HOSTS.parent.parent / "settings.json").read_text())
+        conf = SETTINGS.read(KNOWN_HOSTS.parent.parent / "settings.json")
         hours = conf.get("firmware", {}).get("new_key_hours", EXPECT_HOURS)
         if isinstance(hours, (int, float)) and not isinstance(hours, bool) and hours > 0:
             return hours * 3600
@@ -109,7 +109,9 @@ def expect_seconds():
 
 def _expected():
     try:
-        data = json.loads(EXPECT_NEW.read_text())
+        data = EXPECT_NEW_KEY.read(EXPECT_NEW, missing={})
+    except DataVersionError:
+        raise
     except (OSError, ValueError):
         return {}
     now, window = time.time(), expect_seconds()
@@ -123,8 +125,7 @@ def expect_new_key(host):
     with _lock:
         data = _expected()
         data[host] = time.time()
-        EXPECT_NEW.parent.mkdir(parents=True, exist_ok=True)
-        EXPECT_NEW.write_text(json.dumps(data))
+        EXPECT_NEW_KEY.write(data, EXPECT_NEW)
 
 
 def expecting_new_key(host):
@@ -139,7 +140,7 @@ def take_expected(host):
         if host not in data:
             return False
         del data[host]
-        EXPECT_NEW.write_text(json.dumps(data))
+        EXPECT_NEW_KEY.write(data, EXPECT_NEW)
         return True
 
 

@@ -9,12 +9,12 @@ with the image's first-boot setup; apply the settings again afterwards.
 """
 import fcntl
 import hashlib
-import json
 import os
 import time
 from pathlib import Path
 
 import fw_paths
+from data_format import APPLIED as APPLIED_FILE, BUILD, FLASHED as FLASHED_FILE, DataVersionError
 import known_hosts
 import openwrt_api
 import progress
@@ -28,15 +28,11 @@ FLASHED = fw_paths.REPO / "data" / "flashed.json"
 
 def flashed():
     try:
-        return json.loads(FLASHED.read_text())
-    except (OSError, ValueError):
+        return FLASHED_FILE.read(FLASHED, missing={})
+    except DataVersionError:
+        raise
+    except ValueError:
         return {}
-
-
-def _write(path, data):
-    tmp = path.with_suffix(".tmp")
-    tmp.write_text(json.dumps(data, indent=2) + "\n")
-    os.replace(tmp, path)
 
 
 def mark_flashed(ap_name, image=None):
@@ -48,20 +44,22 @@ def mark_flashed(ap_name, image=None):
     with open(APPLIED.with_suffix(".lock"), "w") as lock:
         fcntl.flock(lock, fcntl.LOCK_EX)
         try:
-            applied = json.loads(APPLIED.read_text())
-        except (OSError, ValueError):
+            applied = APPLIED_FILE.read(APPLIED, missing={})
+        except DataVersionError:
+            raise
+        except ValueError:
             applied = {}
         applied[ap_name] = {"_flashed": int(time.time())}
-        _write(APPLIED, applied)
+        APPLIED_FILE.write(applied, APPLIED)
         record = {"flashed": int(time.time()), "file": os.path.basename(str(image or ""))}
         try:
-            build = json.loads((Path(image).parent / "build.json").read_text())
+            build = BUILD.read(Path(image).parent / "build.json")
             record.update({"id": build["id"], "profile": build["profile"], "version": build["version"]})
         except (OSError, ValueError, KeyError, TypeError):
             pass                       # an image from somewhere else: only its file name
         done = flashed()
         done[ap_name] = record
-        _write(FLASHED, done)
+        FLASHED_FILE.write(done, FLASHED)
 
 
 class FlashError(Exception):
