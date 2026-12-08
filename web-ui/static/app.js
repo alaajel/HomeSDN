@@ -853,9 +853,9 @@ function wifiClashes() {
   }));
   return { bad, msgs };
 }
-// one network's problems, found before saving: [field, message]. 6 GHz only allows WPA3 (SAE)
-// or OWE, and the name and SSID follow the server's rules; a bad password isn't caught by the
-// server at all, but hostapd won't start that network on the AP
+// one network's problems, found before saving: [field, message], with the server's rules
+// (validate_config): the name, the SSID (at most 32 bytes), the password hostapd accepts, and
+// 6 GHz only with WPA3 (SAE) or OWE
 const SIX_G_SECURITY = new Set(["sae", "owe"]);
 const PSK_KEY = new Set(["psk", "psk2", "psk-mixed", "sae-mixed"]);   // WPA-PSK: 8-63 characters, or 64 hex digits
 const WIFI_NAME = /^[A-Za-z0-9_]+$/;

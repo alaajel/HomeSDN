@@ -17,6 +17,8 @@ from runner import ensure_config, select_devices
 from vlans import fill_hosts, validate_vlans
 from wifi import band_entries, validate_macaddr, wifi_sections
 
+# securities with a WPA passphrase: 8 to 63 characters, or 64 hex digits (the key itself)
+PSK_SECURITY = ("psk", "psk2", "psk-mixed", "sae-mixed")
 BAND_NAMES = {"2_4G": "2.4 GHz", "5G": "5 GHz", "6G": "6 GHz"}
 REQUIRED_KEYS = ("access-points", "vlans", "wifi-networks", "usteer")
 USTEER_OPTION = re.compile(r"[a-z][a-z0-9_]{0,63}")
@@ -124,6 +126,14 @@ def validate_config(network):
             raise ValueError(f"wifi {w['name']}: 6 GHz only allows WPA3 (sae) or OWE")
         if "tkip" in cipher.split("+") and security in ("sae", "sae-mixed", "owe"):
             raise ValueError(f"wifi {w['name']}: TKIP can't be used with WPA3 or OWE")
+        # what hostapd accepts: otherwise the AP doesn't start that network at all
+        if len(str(w["ssid"]).encode()) > 32:
+            raise ValueError(f"wifi {w['name']}: the SSID is longer than 32 bytes (a letter like é takes two)")
+        key = str(w.get("key") or "")
+        if security in PSK_SECURITY and not (8 <= len(key) <= 63 or re.fullmatch(r"[0-9a-fA-F]{64}", key)):
+            raise ValueError(f"wifi {w['name']}: the password needs 8 to 63 characters (or 64 hex digits)")
+        if security == "sae" and not key:
+            raise ValueError(f"wifi {w['name']}: the password is empty")
         unknown = [d for d in w.get("devices", []) if d not in names]
         if unknown:
             raise ValueError(f"wifi {w['name']}: unknown devices {', '.join(unknown)}")

@@ -359,14 +359,14 @@ say which:
 - firewall zones have valid names and policies, and the VLANs' zones exist;
 - wifi networks use existing VLANs and APs; 6 GHz uses WPA3 or OWE; no same
   SSID on the same band on the same AP;
+- SSIDs are at most 32 bytes (a letter like `é` takes two); passwords are 8 to
+  63 characters (or 64 hex digits) for the PSK modes, and not empty for
+  WPA3-SAE: otherwise the AP wouldn't start that network;
 - cron lines are single lines, and only an `admin` can add or change them;
 - usteer option names are lower case letters, digits and `_`, and usteer talks
   on an existing VLAN with an address;
 - the `wifi-defaults` time zone is a POSIX TZ string;
 - a changed AP type is an OpenWrt device.
-
-The web UI also checks the wifi passwords (8 to 63 characters for the PSK
-modes, not empty for WPA3-SAE) and SSIDs (at most 32 bytes) before saving.
 
 ---
 
