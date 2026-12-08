@@ -411,6 +411,13 @@ body.nav-hidden header, body.nav-hidden .subnav { display: none; }
   border: 1px solid color-mix(in srgb, var(--bad) 35%, transparent); border-radius: 6px;
   padding: 6px 10px; margin: 8px 0; font-size: 13px; overflow-wrap: anywhere; }
 .clash[hidden] { display: none; }
+/* a warning, not a problem: a network on a band some of its APs have no radio for */
+.band-note { color: var(--warn); background: color-mix(in srgb, var(--warn) 10%, transparent);
+  border: 1px solid color-mix(in srgb, var(--warn) 35%, transparent); border-radius: 6px;
+  padding: 6px 10px; margin: 8px 0; font-size: 13px; overflow-wrap: anywhere; }
+.band-note[hidden] { display: none; }
+#wifi-table .bands label.band-missing { color: var(--warn); }
+#wifi-table .bands label.band-missing::after { content: " ⚠"; }
 #vlan-table input.bad { outline: 2px solid var(--bad); outline-offset: -1px; }
 #dev-table input.bad { outline: 2px solid var(--bad); outline-offset: -1px; }
 .addr-list { display: flex; flex-direction: column; gap: 4px; }

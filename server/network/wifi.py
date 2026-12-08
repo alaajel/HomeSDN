@@ -69,7 +69,13 @@ def create_wifi(device, info, wifi_config, ssh):
         return
     radio = info.get(BAND_RADIOS[band])
     if not radio:
-        print(f"[{device_name}]: no {band} radio, skipping wifi {name}")
+        # it may still be on the AP from before, on another band: it goes, or
+        # it would keep running there with its old settings
+        if wireless_exists(name, ssh):
+            print(f"[{device_name}]: no {band} radio: deleting wifi {name} (it was on another band)")
+            run(ssh, f"uci delete wireless.{name}")
+        else:
+            print(f"[{device_name}]: no {band} radio, skipping wifi {name}")
         return
 
     create = [

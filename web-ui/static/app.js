@@ -314,6 +314,7 @@ function showTab(name, how = "push") {
   if (name === "devices" || name === "firmware") loadProfiles();
   if (name === "devices") loadDiscovery();
   if (name === "channels" && !radioCaps) loadRadioCaps();
+  if (name === "wifi") loadApBands();
   if (name === "help") loadHelp();
 }
 document.querySelectorAll("#subtabs button").forEach((b) => (b.onclick = () => showTab(b.dataset.tab)));
@@ -912,7 +913,42 @@ function wifiGroups() {
   return groups;
 }
 
+// the bands each AP has a radio for, from /api/ap-bands: {AP name: [bands] | null (not known)}
+let apBands = {};
+async function loadApBands() {
+  if (!can("wifi")) return;
+  try { apBands = await api("GET", "/api/ap-bands"); } catch (e) { return; }
+  if (draft) markWifiClashes();
+}
+// the APs of this entry that have no radio for its band: apply skips it there
+function apsWithoutBand(w) {
+  const aps = w.devices && w.devices.length ? w.devices : deviceNames();
+  return aps.filter((n) => Array.isArray(apBands[n]) && !apBands[n].includes(w.band));
+}
+function showBandWarnings() {
+  const list = draft["wifi-networks"];
+  const notes = [];
+  document.querySelectorAll("#wifi-table [data-band]").forEach((el) => {
+    const grp = wifiGroupList[el.dataset.g];
+    const m = grp && grp.members.map((j) => list[j]).find((x) => x.band === el.dataset.band);
+    const missing = m ? apsWithoutBand(m) : [];
+    const label = el.closest("label");
+    label.classList.toggle("band-missing", missing.length > 0);
+    if (missing.length) {
+      const all = missing.length === (m.devices && m.devices.length ? m.devices.length : deviceNames().length);
+      const text = all ? `none of its APs has a ${bandLabel(m.band)} radio`
+        : `no ${bandLabel(m.band)} radio on ${missing.join(", ")}`;
+      label.title = `${text}: Apply skips ${m.name} there`;
+      notes.push(`${m.name}: ${text}`);
+    } else if (m) label.title = `saved as ${m.name}`;
+  });
+  const box = $("#wifi-band-note");
+  box.hidden = !notes.length;
+  box.textContent = notes.length ? `⚠ Not on every AP: ${notes.join(" · ")}. Apply skips a network where the AP has no radio for its band.` : "";
+}
+
 function markWifiClashes() {
+  showBandWarnings();
   const { bad, msgs: clashes } = wifiClashes();
   const list = draft["wifi-networks"];
   const groupOf = (el) => wifiGroupList[el.dataset.g] || { members: [] };

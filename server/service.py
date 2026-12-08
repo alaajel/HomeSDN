@@ -41,6 +41,7 @@ import tracker as tracker_module
 import version
 from auth import load_users
 from channel_plan import plan_channels, radio_capabilities, result_to_json
+from device_info import detect_radios
 from jobs import STEPS
 from network_config import (check_ap_types, match_by, read_config, redact, required_permissions,
                             unredact, write_config)
@@ -96,6 +97,8 @@ class Server:
         self.auto_setup, self.beacon, self.discovery = auto_setup, beacon, discovery
         self._caps = {}                 # host -> (time, caps or None, error)
         self._caps_lock = threading.Lock()
+        self._bands = {}                # host -> (time, [bands it has radios for])
+        self._bands_lock = threading.Lock()
         self._countries = []            # [[code, name]] from `iwinfo countrylist`
 
     # ---------- permissions ----------
@@ -335,6 +338,34 @@ class Server:
         """Each AP's radio capabilities (cached) and the country list."""
         self.need(user, "channels")
         return {"devices": self._radio_caps(refresh), "countries": self._country_list()}
+
+    def ap_bands(self, user):
+        """The bands each AP has a radio for, for the Wi-Fi page's warning:
+        {AP name: ["2_4G", "5G", ...], or None when not known (offline,
+        never read)}. Read from the AP's wireless config (as apply does),
+        cached like the radio info."""
+        self.need(user, "wifi")
+        devices = read_config()["access-points"]
+        now, offline = time.time(), self._offline()
+
+        def one(d):
+            with self._bands_lock:
+                cached = self._bands.get(d["host"])
+            if cached and now - cached[0] < settings.get("radio_info_cache_s"):
+                return d["name"], cached[1]
+            if d["host"] in offline:
+                return d["name"], cached[1] if cached else None     # last known
+            try:
+                info = detect_radios(self.monitor.manager.get_session(d["host"]))
+            except Exception:
+                return d["name"], cached[1] if cached else None
+            bands = [b for b, key in (("2_4G", "RADIO_2_4G"), ("5G", "RADIO_5G"), ("6G", "RADIO_6G")) if info.get(key)]
+            with self._bands_lock:
+                self._bands[d["host"]] = (time.time(), bands)
+            return d["name"], bands
+
+        with ThreadPoolExecutor(max_workers=max(1, len(devices))) as pool:
+            return dict(pool.map(one, devices))
 
     def _offline(self):
         """{host: why} of the APs the status monitor found offline (not tried
