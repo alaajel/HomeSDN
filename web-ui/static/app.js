@@ -777,7 +777,7 @@ const WIFI_OPTION_DEFAULTS = {
   mode: "ap", ieee80211r: "1", "ft-over-ds": "0", "ft-psk-generate-local": "1", ieee80211k: "1",
   "bss-transition": "1", "time-advertisement": "2", "time-zone": "UTC0",
 };
-const wifiOpen = new Set();  // indexes of networks with the options row open
+const wifiOpen = new Set();  // names of the networks with the options row open
 
 function optionFields(obj, attrs, disabled) {
   const dis = disabled ? " disabled" : "";
@@ -869,26 +869,71 @@ function wifiProblems() {
   const list = draft["wifi-networks"];
   return [...new Set(list.flatMap((w) => wifiRowProblems(w, list).map(([, m]) => m)))];   // a shared name: said once
 }
+// ---- one network on several bands ----
+// network.json keeps one entry per band. A network named "x" on one band has
+// its other bands as entries named "x_2ghz", "x_5ghz", "x_6ghz" with everything
+// else the same (their cron jobs are kept on "x" only); the page shows them as
+// one row with a checkbox per band.
+const BAND_SUFFIX = { "2_4G": "_2ghz", "5G": "_5ghz", "6G": "_6ghz" };
+const BAND_ORDER = ["2_4G", "5G", "6G"];
+const bandLabel = (b) => (BAND_OPTS.find(([v]) => v === b) || [, b])[1];
+// what the bands of one network share: everything but the name, band and cron jobs
+function sharedPart(w) {
+  const { name, band, crontab, ...rest } = w;
+  return JSON.stringify(Object.keys(rest).sort().map((k) => [k, rest[k]]));
+}
+let wifiGroupList = [];   // [{base: index, members: [indexes, base first]}], as last shown
+function wifiGroups() {
+  const list = draft["wifi-networks"];
+  const byName = new Map();
+  list.forEach((w, i) => { if (!byName.has(w.name)) byName.set(w.name, i); });
+  // j is a band of i: named i's name + that band's suffix, on that band, the rest the same
+  const bandOf = (i, j) => {
+    const w = list[i], m = list[j];
+    return i !== j && m.band !== w.band && BAND_SUFFIX[m.band] && m.name === w.name + BAND_SUFFIX[m.band]
+      && sharedPart(m) === sharedPart(w);
+  };
+  const isMember = new Set();
+  list.forEach((m, j) => {
+    const hit = /^(.+)_(2|5|6)ghz$/.exec(m.name || "");
+    const i = hit ? byName.get(hit[1]) : undefined;
+    if (i !== undefined && bandOf(i, j)) isMember.add(j);
+  });
+  const groups = [];
+  list.forEach((w, i) => {
+    if (isMember.has(i)) return;
+    const members = [i];
+    for (const b of BAND_ORDER) {
+      const j = byName.get(w.name + BAND_SUFFIX[b]);
+      if (j !== undefined && isMember.has(j) && bandOf(i, j)) members.push(j);
+    }
+    groups.push({ base: i, members });
+  });
+  return groups;
+}
+
 function markWifiClashes() {
   const { bad, msgs: clashes } = wifiClashes();
   const list = draft["wifi-networks"];
+  const groupOf = (el) => wifiGroupList[el.dataset.g] || { members: [] };
   document.querySelectorAll("#wifi-table [data-k=name], #wifi-table [data-k=ssid], #wifi-table [data-k=key], #wifi-table [data-sec]")
     .forEach((el) => {
       const field = el.dataset.k || "sec";
-      const hit = wifiRowProblems(list[el.dataset.i], list).filter(([f]) => f === field).map(([, m]) => m);
+      const hit = [...new Set(groupOf(el).members.flatMap((j) => wifiRowProblems(list[j], list))
+        .filter(([f]) => f === field).map(([, m]) => m))];
       el.classList.toggle("bad", hit.length > 0);
       if (field === "sec" || hit.length) el.title = hit.join("\n") || "security";
       else if (field !== "name") el.removeAttribute("title");
       else el.title = "letters, digits and _";
     });
   const msgs = clashes.length
-    ? [`Same SSID on the same band: ${clashes.join("; ")}. Give one of them another band.`] : [];
+    ? [`Same SSID on the same band: ${clashes.join("; ")}. Untick that band on one of them.`] : [];
   msgs.push(...wifiProblems());
-  document.querySelectorAll('#wifi-table select[data-k="band"]').forEach((el) => {
-    const hit = bad.has(Number(el.dataset.i));
+  document.querySelectorAll("#wifi-table .bands").forEach((el) => {
+    const members = groupOf(el).members;
+    const hit = members.some((j) => bad.has(j));
     el.classList.toggle("bad", hit);
-    el.title = hit ? clashes.filter((m) => m.includes(draft["wifi-networks"][el.dataset.i].name)).join("\n")
-                     + ": give one of them another band" : "";
+    el.title = hit ? clashes.filter((m) => members.some((j) => m.includes(list[j].name))).join("\n") : "";
   });
   const box = $("#wifi-clash");
   box.hidden = !msgs.length;
@@ -898,63 +943,139 @@ function markWifiClashes() {
 function renderWifi() {
   const vlans = Object.entries(draft.vlans).map(([id, v]) => [id, `${id} · ${v.description || ""}`]);
   const names = deviceNames();
-  $("#wifi-table tbody").innerHTML = draft["wifi-networks"].map((w, i) => {
+  const list = draft["wifi-networks"];
+  wifiGroupList = wifiGroups();
+  $("#wifi-table tbody").innerHTML = wifiGroupList.map((grp, g) => {
+    const w = list[grp.base];
+    const members = grp.members.map((j) => list[j]);
     const all = !w.devices || w.devices.length === 0;
     const global = !!w["use-defaults"];
-    const open = wifiOpen.has(i);
+    const open = wifiOpen.has(w.name);
     const [sec, cipher] = splitEncryption(w.encryption);
     const ciphers = NO_TKIP.has(sec) ? CIPHERS.filter(([v]) => !v.includes("tkip")) : CIPHERS;
-    const picks = names.map((n) => `<label><input type="checkbox" data-i="${i}" data-dev="${esc(n)}"
+    const picks = names.map((n) => `<label><input type="checkbox" data-g="${g}" data-dev="${esc(n)}"
         ${all || w.devices.includes(n) ? "checked" : ""}${all ? " disabled" : ""}> ${esc(n)}</label>`).join("");
+    const bands = BAND_ORDER.map((b) => {
+      const m = members.find((x) => x.band === b);
+      return `<label title="${esc(m ? `saved as ${m.name}` : `saved as ${w.name}${BAND_SUFFIX[b]} when ticked`)}"><input type="checkbox"
+        data-g="${g}" data-band="${b}" ${m ? "checked" : ""}> ${esc(bandLabel(b))}</label>`;
+    }).join("");
+    // a band value the page doesn't know (written in the raw JSON): shown, not changeable here
+    const odd = BAND_SUFFIX[w.band] ? "" : `<span class="muted small">${esc(w.band || "no band")} (custom)</span>`;
     const row = `<tr${open ? ' class="has-details"' : ""}>
-      <td><input type="text" data-i="${i}" data-k="name" value="${esc(w.name)}" pattern="[A-Za-z0-9_]+" title="letters, digits and _"></td>
-      <td><input type="text" data-i="${i}" data-k="ssid" value="${esc(w.ssid)}"></td>
-      <td><select data-i="${i}" data-k="band">${options(BAND_OPTS, w.band)}</select></td>
-      <td><select data-i="${i}" data-k="vlan">${options(vlans, w.vlan)}</select></td>
+      <td><input type="text" data-g="${g}" data-k="name" value="${esc(w.name)}" pattern="[A-Za-z0-9_]+" title="letters, digits and _"></td>
+      <td><input type="text" data-g="${g}" data-k="ssid" value="${esc(w.ssid)}"></td>
+      <td><div class="devpick bands">${odd || bands}</div></td>
+      <td><select data-g="${g}" data-k="vlan">${options(vlans, w.vlan)}</select></td>
       <td><div class="sec">
-        <select data-i="${i}" data-sec title="security">${options(withCurrent(SECURITY, sec), sec)}</select>
-        <select data-i="${i}" data-cipher title="${NO_CIPHER.has(sec) ? "no cipher to pick for this security" : "cipher"}"
+        <select data-g="${g}" data-sec title="security">${options(withCurrent(SECURITY, sec), sec)}</select>
+        <select data-g="${g}" data-cipher title="${NO_CIPHER.has(sec) ? "no cipher to pick for this security" : "cipher"}"
           ${NO_CIPHER.has(sec) ? "disabled" : ""}>${options(withCurrent(ciphers, cipher), cipher)}</select></div></td>
-      <td><div class="pw"><input type="password" data-i="${i}" data-k="key" value="${esc(w.key)}" autocomplete="off">
-        <button class="icon" data-show="${i}" title="show / hide">👁</button></div></td>
-      <td><input type="checkbox" data-i="${i}" data-k="enabled" ${w.disabled === "1" ? "" : "checked"}></td>
-      <td><input type="checkbox" data-i="${i}" data-usteer ${w.usteer === true ? "checked" : ""} title="roam / band steer this network"></td>
-      <td><input type="checkbox" data-i="${i}" data-k="isolate" ${w.isolate === "1" ? "checked" : ""} title="AP isolation: devices on this network can't reach each other through the AP"></td>
-      <td><div class="devpick"><label><b><input type="checkbox" data-i="${i}" data-all ${all ? "checked" : ""}> All</b></label>${picks}</div></td>
+      <td><div class="pw"><input type="password" data-g="${g}" data-k="key" value="${esc(w.key)}" autocomplete="off">
+        <button class="icon" data-show="${g}" title="show / hide">👁</button></div></td>
+      <td><input type="checkbox" data-g="${g}" data-k="enabled" ${w.disabled === "1" ? "" : "checked"}></td>
+      <td><input type="checkbox" data-g="${g}" data-usteer ${w.usteer === true ? "checked" : ""} title="roam / band steer this network"></td>
+      <td><input type="checkbox" data-g="${g}" data-k="isolate" ${w.isolate === "1" ? "checked" : ""} title="AP isolation: devices on this network can't reach each other through the AP"></td>
+      <td><div class="devpick"><label><b><input type="checkbox" data-g="${g}" data-all ${all ? "checked" : ""}> All</b></label>${picks}</div></td>
       <td><div class="optcell">
-        <select data-i="${i}" data-use>${options([["1", "Global"], ["0", "Custom"]], global ? "1" : "0")}</select>
-        <button data-more="${i}">${open ? "Hide" : "More"} options</button></div></td>
-      <td><button class="icon" data-del="${i}" title="delete">✕</button></td>
+        <select data-g="${g}" data-use>${options([["1", "Global"], ["0", "Custom"]], global ? "1" : "0")}</select>
+        <button data-more="${g}">${open ? "Hide" : "More"} options</button></div></td>
+      <td><button class="icon" data-del="${g}" title="delete">✕</button></td>
     </tr>`;
     if (!open) return row;
+    const savedAs = members.map((m) => `${esc(m.name)} (${esc(bandLabel(m.band))})`).join(", ");
     return row + `<tr class="details"><td colspan="12">
       <h4>${esc(w.name)}: ${global ? "using the global settings (pick Custom to change them here)" : "custom settings"}</h4>
-      <div class="opts">${optionFields(w, `data-i="${i}"`, global)}</div>
+      <p class="muted small">Saved in network.json as ${savedAs}${members.length > 1 ? ": one entry per band, each its own section in the AP's wireless config" : ""}.</p>
+      <div class="opts">${optionFields(w, `data-g="${g}"`, global)}</div>
       <div class="cron"><h4>Cron jobs on the APs that have this network (one line each)${
         can("admin") ? "" : ": only an admin can change them (they run as root on the APs)"}</h4>
-        <textarea data-i="${i}" data-cron spellcheck="false" placeholder="0 1 * * * uci set wireless.${esc(w.name)}.disabled=1 &amp;&amp; uci commit wireless &amp;&amp; wifi reload"${
+        ${members.length > 1 ? `<p class="muted small">Each band is its own section: to switch the whole network, name them all
+          (${members.map((m) => `wireless.${esc(m.name)}`).join(", ")}).</p>` : ""}
+        <textarea data-g="${g}" data-cron spellcheck="false" placeholder="0 1 * * * uci set wireless.${esc(w.name)}.disabled=1 &amp;&amp; uci commit wireless &amp;&amp; wifi reload"${
           can("admin") ? "" : " readonly"}>${esc((w.crontab || []).join("\n"))}</textarea></div>
     </td></tr>`;
   }).join("");
   markWifiClashes();
 }
 
+// a fixed BSSID (an AP's "macaddr") follows its network when it's renamed
+function renameWifi(w, name) {
+  if (name === w.name) return;
+  for (const d of draft["access-points"]) {
+    if (d.macaddr && w.name in d.macaddr) {
+      d.macaddr[name] = d.macaddr[w.name];
+      delete d.macaddr[w.name];
+    }
+  }
+  w.name = name;
+}
+function dropMacaddr(name) {
+  for (const d of draft["access-points"]) {
+    if (d.macaddr) { delete d.macaddr[name]; if (!Object.keys(d.macaddr).length) delete d.macaddr; }
+  }
+}
+
+// tick or untick a band of a network; returns an error, or "" when done
+function setWifiBand(grp, band, on) {
+  const list = draft["wifi-networks"];
+  const base = list[grp.base];
+  const members = grp.members.map((j) => list[j]);
+  const has = members.find((m) => m.band === band);
+  if (on) {
+    if (has) return "";
+    const name = base.name + BAND_SUFFIX[band];
+    if (band === "6G" && !SIX_G_SECURITY.has(splitEncryption(base.encryption)[0])) {
+      return `6 GHz only allows WPA3-SAE or OWE: change ${base.name}'s security first (every band of a network has the same security).`;
+    }
+    if (list.some((x) => x.name === name)) {
+      return `There is already a network called ${name}: rename or delete it first (${base.name}'s ${bandLabel(band)} band is saved under that name).`;
+    }
+    const mine = base.devices || [];
+    const other = list.find((x) => !members.includes(x) && x.ssid === base.ssid && x.band === band
+      && (!mine.length || !(x.devices || []).length || mine.some((d) => x.devices.includes(d))));
+    if (other) return `${other.name} already has "${base.ssid}" on ${bandLabel(band)}: untick it there first.`;
+    list.splice(Math.max(...grp.members) + 1, 0, { ...clone(base), name, band, crontab: [] });
+    return "";
+  }
+  if (!has) return "";
+  if (members.length === 1) return "A network needs at least one band: delete it instead.";
+  if (has === base) {
+    // the base entry takes over another band (its name stays), that band's entry goes
+    const next = members.find((m) => m !== base);
+    for (const d of draft["access-points"]) {
+      if (d.macaddr && next.name in d.macaddr) d.macaddr[base.name] = d.macaddr[next.name];
+      else if (d.macaddr) delete d.macaddr[base.name];
+    }
+    base.band = next.band;
+    dropMacaddr(next.name);
+    list.splice(list.indexOf(next), 1);
+  } else {
+    dropMacaddr(has.name);
+    list.splice(list.indexOf(has), 1);
+  }
+  return "";
+}
+
 function onWifiEdit(ev) {
   const el = ev.target;
-  const i = el.dataset.i;
-  if (i === undefined) return;
-  const w = draft["wifi-networks"][i];
-  if (el.dataset.k === "enabled") w.disabled = el.checked ? "0" : "1";
-  else if (el.dataset.k === "isolate") w.isolate = el.checked ? "1" : "0";
+  const grp = wifiGroupList[el.dataset.g];
+  if (!grp) return;
+  const list = draft["wifi-networks"];
+  const w = list[grp.base];
+  const members = grp.members.map((j) => list[j]);
+  const each = (fn) => members.forEach(fn);
+  if (el.dataset.band !== undefined) {
+    if (ev.type !== "change") return;
+    const err = setWifiBand(grp, el.dataset.band, el.checked);
+    if (err) { el.checked = !el.checked; toast(err, true); return; }
+    renderWifi();
+  } else if (el.dataset.k === "enabled") each((m) => { m.disabled = el.checked ? "0" : "1"; });
+  else if (el.dataset.k === "isolate") each((m) => { m.isolate = el.checked ? "1" : "0"; });
   else if (el.dataset.k === "name") {
-    // a fixed BSSID (device "macaddr") follows its network when renamed
-    for (const d of draft["access-points"]) {
-      if (d.macaddr && w.name in d.macaddr && el.value !== w.name) {
-        d.macaddr[el.value] = d.macaddr[w.name];
-        delete d.macaddr[w.name];
-      }
-    }
-    w.name = el.value;
+    const open = wifiOpen.delete(w.name);
+    each((m) => renameWifi(m, m === w ? el.value : el.value + BAND_SUFFIX[m.band]));
+    if (open) wifiOpen.add(w.name);
   } else if (el.dataset.sec !== undefined || el.dataset.cipher !== undefined) {
     if (ev.type !== "change") return;
     // security and cipher are one OpenWrt value: "psk2", "psk2+ccmp", ...
@@ -962,24 +1083,29 @@ function onWifiEdit(ev) {
     const sec = cell.querySelector("[data-sec]").value;
     let cipher = cell.querySelector("[data-cipher]").value;
     if (NO_CIPHER.has(sec) || (NO_TKIP.has(sec) && cipher.includes("tkip"))) cipher = "";
-    w.encryption = cipher ? `${sec}+${cipher}` : sec;
+    if (members.some((m) => m.band === "6G") && !SIX_G_SECURITY.has(sec)) {
+      toast(`${w.name} is on 6 GHz, which only allows WPA3-SAE or OWE: untick 6 GHz first.`, true);
+      renderWifi();
+      return;
+    }
+    each((m) => { m.encryption = cipher ? `${sec}+${cipher}` : sec; });
     renderWifi();     // the cipher list depends on the security
-  } else if (el.dataset.k) w[el.dataset.k] = el.value;
-  else if (el.dataset.o) w[el.dataset.o] = optionValue(el);
-  else if (el.dataset.usteer !== undefined) w.usteer = el.checked;
+  } else if (el.dataset.k) each((m) => { m[el.dataset.k] = el.value; });
+  else if (el.dataset.o) each((m) => { m[el.dataset.o] = optionValue(el); });
+  else if (el.dataset.usteer !== undefined) each((m) => { m.usteer = el.checked; });
   else if (el.dataset.cron !== undefined) w.crontab = el.value ? el.value.split("\n") : [];
   else if (el.dataset.use !== undefined) {
     if (ev.type !== "change") return;
-    w["use-defaults"] = el.value === "1";
+    each((m) => { m["use-defaults"] = el.value === "1"; });
     syncDefaults();
     renderWifi();
   } else if (el.dataset.all !== undefined) {
-    w.devices = el.checked ? [] : deviceNames();
+    each((m) => { m.devices = el.checked ? [] : deviceNames(); });
     renderWifi();
   } else if (el.dataset.dev !== undefined) {
     const set = new Set(w.devices);
     el.checked ? set.add(el.dataset.dev) : set.delete(el.dataset.dev);
-    w.devices = deviceNames().filter((n) => set.has(n));
+    each((m) => { m.devices = deviceNames().filter((n) => set.has(n)); });
   }
   markWifiClashes();
   updateDirty();
@@ -994,19 +1120,19 @@ $("#wifi-table tbody").addEventListener("click", (ev) => {
   }
   const more = ev.target.closest("[data-more]");
   if (more) {
-    const i = Number(more.dataset.more);
-    wifiOpen.has(i) ? wifiOpen.delete(i) : wifiOpen.add(i);
+    const name = draft["wifi-networks"][wifiGroupList[more.dataset.more].base].name;
+    wifiOpen.has(name) ? wifiOpen.delete(name) : wifiOpen.add(name);
     renderWifi();
   }
   const del = ev.target.closest("[data-del]");
   if (del) {
-    const w = draft["wifi-networks"][del.dataset.del];
-    if (confirm(`Delete wifi network "${w.name}" (${w.ssid})?`)) {
-      draft["wifi-networks"].splice(del.dataset.del, 1);
-      for (const d of draft["access-points"]) {
-        if (d.macaddr) { delete d.macaddr[w.name]; if (!Object.keys(d.macaddr).length) delete d.macaddr; }
-      }
-      wifiOpen.clear();
+    const list = draft["wifi-networks"];
+    const members = wifiGroupList[del.dataset.del].members.map((j) => list[j]);
+    const w = members[0];
+    const bands = members.length > 1 ? ` on ${members.map((m) => bandLabel(m.band)).join(" and ")} (${members.map((m) => m.name).join(", ")})` : "";
+    if (confirm(`Delete wifi network "${w.name}" (${w.ssid})${bands}?`)) {
+      for (const m of members) { list.splice(list.indexOf(m), 1); dropMacaddr(m.name); }
+      wifiOpen.delete(w.name);
       renderWifi();
       updateDirty();
     }
@@ -1015,7 +1141,7 @@ $("#wifi-table tbody").addEventListener("click", (ev) => {
 $("#wifi-add").onclick = () => {
   const list = draft["wifi-networks"];
   let n = 1;
-  while (list.some((w) => w.name === `new_wifi_${n}`)) n++;
+  while (list.some((w) => w.name === `new_wifi_${n}` || w.name.startsWith(`new_wifi_${n}_`))) n++;
   list.push({ ...WIFI_OPTION_DEFAULTS, ...wifiDefaults(), "use-defaults": true,
     name: `new_wifi_${n}`, ssid: "", encryption: "psk2", key: "", band: "2_4G",
     vlan: Object.keys(draft.vlans)[0] || "1", disabled: "0", isolate: "0", usteer: false, devices: [], crontab: [] });

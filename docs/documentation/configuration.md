@@ -241,8 +241,10 @@ Each policy is `ACCEPT`, `REJECT` or `DROP`. A VLAN joins a zone with its
 
 ### wifi-networks
 
-A list, one object per wifi network (per band: one SSID on 2.4 and 5 GHz is two
-entries with the same `ssid`).
+A list, one object per wifi network per band: one SSID on 2.4 and 5 GHz is two
+entries with the same `ssid`. The web UI shows the entries `x`, `x_2ghz`,
+`x_5ghz` and `x_6ghz` as one network when each is on the band its name says and
+everything else but `crontab` is the same (the cron jobs stay on `x`).
 
 ```json
 "wifi-networks": [

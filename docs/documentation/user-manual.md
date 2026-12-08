@@ -159,8 +159,7 @@ The note at the top right says how many APs are being recorded from.
 
 *Network > Wi-Fi networks. Needs `wifi`.*
 
-The wifi networks. Each row is one network on one band: for one SSID on two
-bands, add it twice.
+The wifi networks. Each row is one network, on every band ticked.
 
 ### What you see
 
@@ -175,7 +174,7 @@ them.
 |---|---|
 | Name | the internal name: letters, digits and `_`. Also the OpenWrt interface name |
 | SSID | the name devices see |
-| Band | 2.4, 5 or 6 GHz |
+| Bands | 2.4, 5 and / or 6 GHz (see *One network on several bands* below) |
 | VLAN | the VLAN it's bridged to |
 | Security | the encryption, named as in OpenWrt (see below), and under it the cipher |
 | Password | 👁 shows it |
@@ -210,6 +209,25 @@ A value written by hand in `network.json` that isn't in the list shows as
 - **Cron jobs** (under **More options**): commands the APs run on a schedule,
   one per line, e.g. to turn the network off at night. They run as root on the
   APs, so only an admin can change them.
+
+### One network on several bands
+
+`network.json` keeps one entry per band. A network named `home` is saved as
+`home` on its first band, and each other band ticked as its own entry with the
+band in its name: `home_2ghz`, `home_5ghz`, `home_6ghz`. The page shows them as
+one row as long as everything but the band is the same, and every change on
+the row goes to all its bands. **More options** shows what each band is saved
+as.
+
+- Each band is its own section on the AP (`wireless.home`, `wireless.home_5ghz`),
+  so a cron job that switches the whole network off names each of them.
+- Ticking a band is refused when another network already has that name (e.g. a
+  separate `home_5ghz`), when another network already has the same SSID on that
+  band, or for 6 GHz when the security isn't WPA3-SAE or OWE.
+- Unticking the band of the network's own entry (`home`) moves that entry to
+  one of the other bands. The last band can't be unticked: delete the network.
+- Entries that differ in something else (e.g. another password), or whose names
+  don't follow the pattern, are shown as separate rows, as before.
 
 ### Good to know
 

@@ -133,7 +133,7 @@
   <!-- Wi-Fi networks -->
   <section id="tab-wifi" class="tab">
     <div class="toolbar">
-      <p class="muted">Each row is one network on one band. Changes are saved to network.json; use Apply to push them to the APs.</p>
+      <p class="muted">Each row is one network, on the bands ticked. network.json keeps one entry per band: the network's own name for its first band, and name_2ghz, name_5ghz, name_6ghz for the others. Changes are saved to network.json; use Apply to push them to the APs.</p>
       <div class="right"><button id="wifi-add">Add network</button></div>
     </div>
     <div class="panel defaults-panel">
@@ -143,7 +143,7 @@
     </div>
     <p id="wifi-clash" class="clash" hidden></p>
     <div class="table-wrap"><table id="wifi-table" class="edit stack">
-      <thead><tr><th>Name</th><th>SSID</th><th>Band</th><th>VLAN</th><th>Security</th><th>Password</th><th>On</th><th title="steered by usteer (roaming / band steering)">usteer</th><th title="AP isolation: devices on this network can't reach each other through the AP">Isolated</th><th>APs</th><th>Options</th><th></th></tr></thead>
+      <thead><tr><th>Name</th><th>SSID</th><th>Bands</th><th>VLAN</th><th>Security</th><th>Password</th><th>On</th><th title="steered by usteer (roaming / band steering)">usteer</th><th title="AP isolation: devices on this network can't reach each other through the AP">Isolated</th><th>APs</th><th>Options</th><th></th></tr></thead>
       <tbody><tr class="loading-row"><td colspan="20">loading…</td></tr></tbody>
     </table></div>
   </section>
