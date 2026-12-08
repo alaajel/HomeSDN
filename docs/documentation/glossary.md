@@ -29,6 +29,10 @@ setup), also written on the AP (`/etc/ap-setup`).
 **Control plane**: The VLAN the APs are managed on: their address for HomeSDN,
 and where new APs come up after a flash.
 
+**Data version**: The version of a file's format in `data/` (`"data_version"`).
+A newer HomeSDN converts older files when it starts; an older one doesn't start
+with a newer file.
+
 **DHCP reservation**: A setting in your router that always gives a device
 (by its MAC address) the same address.
 
@@ -61,6 +65,9 @@ without a DNS server (224.0.0.251, port 5353). OpenWrt's `umdns` does it on the 
 **Server id**: A random UUID a HomeSDN server makes once (`server_id` in
 `data/settings.json`). Its images announce it, so APs of another HomeSDN on the
 same network are told apart.
+
+**Session**: One login: a browser or app logged in as a user, until it logs
+out, isn't used for a while, or is ended (Profile, or Settings > Users).
 
 **SSID**: The name of a wifi network, as devices see it.
 

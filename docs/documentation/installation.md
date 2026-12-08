@@ -282,14 +282,17 @@ Everything that is yours is in `data/`, never in the code folders:
 |---|---|
 | `network.json` | your network: APs, VLANs, wifi networks (with passwords), channels, roaming |
 | `settings.json` | the server settings |
-| `users.json`, `sessions.json` | web UI users (hashed passwords) and logins |
+| `users.json`, `sessions.json` | web UI users (hashed passwords), and who is logged in where |
 | `ssh/` | the server's SSH key, the APs' host keys, the public keys put on flashed APs |
 | `history.db` | who moved between which APs, when |
 | `applied.json`, `flashed.json` | what was applied to each AP, which build each AP was flashed with |
+| `build-packages-AP.json` | the package groups, once edited on the Firmware page |
 | `images/` | built firmware |
+| `upgrade-backups/` | the files as they were before an upgrade converted them ([Data versions](maintenance.md#data-versions)); safe to delete |
 
-Keep it private (it has wifi passwords and keys) and back it up
-([Maintenance](maintenance.md#backups)).
+Each file has the version of its format (`"data_version"`): a new HomeSDN
+converts older files when it starts. Keep `data/` private (it has wifi
+passwords and keys) and back it up ([Maintenance](maintenance.md#backups)).
 
 ## Upgrading
 

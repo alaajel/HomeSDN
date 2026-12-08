@@ -116,6 +116,19 @@ Settings > Users > **Add a user** with only the permissions they need, e.g.
 `overview` and `history` to watch, `reboot` to restart APs, `wifi` to change wifi
 passwords. See [How it works](how-it-works.md#logins-and-permissions).
 
+## Log out a lost phone or a shared computer
+
+Click your name at the top right: your **Profile** lists your sessions (each
+browser or app logged in as you, where from, when last used). **End** the one
+you don't want, or **Log out everywhere else**. An admin can end anyone's under
+Settings > Users > Sessions, e.g. for someone who left (removing the user, or
+setting a new password, ends theirs too).
+
+## Change your password
+
+Your **Profile** (click your name at the top right) > **Change password**. Your
+other sessions are logged out; this one stays.
+
 ## Forgot the admin password
 
 On the HomeSDN machine:

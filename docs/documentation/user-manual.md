@@ -562,7 +562,10 @@ greyed out while that one is off. Every setting is described in the
   history and the built firmware. Keep the file private.
 - **Import**: takes such a file. Its files replace the ones in `data/` (what it
   doesn't have stays), and the server restarts by itself to use them. While a
-  job runs, the import waits for the next restart.
+  job runs, the import waits for the next restart. An export from an older
+  HomeSDN is converted to this version's formats at the restart; one from a
+  newer HomeSDN is refused, and nothing changes
+  ([Data versions](maintenance.md#data-versions)).
 
 ### Good to know
 

@@ -68,6 +68,30 @@ sites' requests don't carry it), `Path=/`, and a `Max-Age` of the longest a
 session lasts. On each request the token goes back to the server
 (`user_of()`), which checks it.
 
+### Using the API from an app
+
+An app or script uses the API exactly as the page does; there are no API keys
+or other ways to log in:
+
+1. `POST /api/login` with `{"username": "...", "password": "..."}`: the answer
+   sets the session cookie (`owrt_session`).
+2. Send that cookie with every request. Reads are `GET`; changes are `POST`,
+   `PUT` or `DELETE` with a JSON body.
+3. `POST /api/logout` when done (or let the session end on its own).
+
+```sh
+B=http://127.0.0.1:8080
+curl -s -c cookies -H "Content-Type: application/json" -X POST $B/api/login \
+     -d '{"username":"admin","password":"..."}'
+curl -s -b cookies $B/api/status
+```
+
+It's a session like a browser's: it shows in the user's Profile (named after
+the app's User-Agent), lasts as long as the session settings allow, and can be
+ended there. It has exactly the user's permissions. A changing request with an
+`Origin` header from another site is refused; an app that sends none is fine.
+The addresses and answers aren't versioned yet: they change with the page.
+
 ## web-ui/static/
 
 | File | Is |
