@@ -61,7 +61,7 @@ def add_key(name, text):
     if name.endswith(".pub"):
         name = name[:-4]
     if not NAME_RE.fullmatch(name):
-        raise KeyError_("name: letters, digits, . _ - (up to 64), e.g. laptop-mohammed")
+        raise KeyError_("name: letters, digits, . _ - (up to 64), e.g. my-laptop")
     text = str(text or "").strip()
     if "PRIVATE KEY" in text:
         raise KeyError_("that is a PRIVATE key: paste the public one (the .pub file), and keep the private key secret")
