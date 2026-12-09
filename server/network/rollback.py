@@ -40,7 +40,9 @@ SETTINGS_PATH = Path(__file__).resolve().parents[2] / "data" / "settings.json"
 
 DEFAULT_SECONDS = 90
 ALIVE_EVERY = 10          # seconds between telling the AP the server is still there
-SETTLE = 15               # after a change: the network restarting in the background
+SETTLE = 15               # after a network or wifi change: they go on in the background after the reload returns
+SETTLE_QUICK = 3          # after other changes (firewall, discovery, cron, usteer): done when their reload returns
+SLOW = {"network", "wireless"}
 RESTORE_TAKES = 45        # the AP putting its settings back and restarting its network
 
 
@@ -131,11 +133,12 @@ class Guard:
         keeps its saved settings (commit() drops them). Undoes the changes
         (raises) when that doesn't work."""
         try:
-            changed = run(self.manager.get_session(self.host), f"{REMOTE} same", timeout=30).strip() != "same"
+            out = run(self.manager.get_session(self.host), f"{REMOTE} same", timeout=30).split()
         except Exception:
-            changed = True
-        if changed:
-            time.sleep(SETTLE)            # still telling the AP the server is there
+            out = ["changed"]             # not known: the long wait
+        if out != ["same"]:
+            what = set(out[1:])           # the changed configs (none named: an older script, the long wait)
+            time.sleep(SETTLE if not what or what & SLOW else SETTLE_QUICK)   # still telling the AP the server is there
         self.manager.close_session(self.host)
         while True:
             try:

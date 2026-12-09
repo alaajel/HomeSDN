@@ -84,7 +84,7 @@ copies to `/etc/init.d/` (only when it differs) and enables. Its commands:
 | Command | Does |
 |---|---|
 | `prepare SECONDS` | saves `/etc/config`, `/etc/umdns/homesdn.json`, `/etc/crontabs/root` and whether usteer is enabled (`/etc/homesdn-rollback/`, on flash) and starts the watchdog; when a rollback is already pending (an apply that was never confirmed), keeps the older saved settings |
-| `same` | `same` when nothing changed since `prepare` |
+| `same` | `same` when nothing changed since `prepare`, else `changed` and what did (`changed network firewall`: uci configs by name, `crontabs/root`, `umdns/homesdn.json`, `usteer`) |
 | `check` | `ok` when the changes can be confirmed (`umdns stopped` when discovery ran before and doesn't now) |
 | `confirm` | `check`, then drops the saved settings (`confirmed`) |
 | `rollback` | the watchdog puts the saved settings back now |
@@ -105,7 +105,7 @@ only when it's done, so one cut short is done again at the next boot.
 | `seconds()` | `apply.rollback_s` from `data/settings.json` (0: off) |
 | `prepare(device, manager)` | installs it and saves the settings; a `Guard`, or `None` when off. Raises `rollback_prepare` when the AP can't save its settings (nothing was changed) |
 | `Guard.confirm()` | `verify()` then `commit()` |
-| `Guard.verify()` | after the steps: when something changed, waits `SETTLE` s, reconnects from scratch and asks the AP (`check`); undoes otherwise. The AP still keeps its saved settings |
+| `Guard.verify()` | after the steps: when something changed, waits (`SETTLE`, 15 s, when `network` or `wireless` changed: they go on in the background after their reload returns; `SETTLE_QUICK`, 3 s, for the rest), reconnects from scratch and asks the AP (`check`); undoes otherwise. The AP still keeps its saved settings |
 | `Guard.commit()` / `Guard.undo(why)` | the AP drops its saved settings (`confirm`) / puts them back |
 | `Guard.fail(error)` | a step raised: undoes now (or waits for the AP to do it) |
 

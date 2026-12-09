@@ -7,6 +7,7 @@
 #   prepare SECONDS  save the settings now; they are put back when the server
 #                 isn't heard from (it touches $RUN/alive) for SECONDS
 #   same          "same" when nothing changed since prepare, else "changed"
+#                 and what did (uci configs by name: "changed network firewall")
 #   check         "ok" when the changes can be confirmed (else why not)
 #   confirm       the changes are good: the saved settings are dropped
 #   rollback      put the saved settings back now
@@ -140,9 +141,11 @@ prepare() {
 same() {
     if [ -f "$SAVED/sums" ] && [ "$(sums)" = "$(cat "$SAVED/sums")" ]; then
         echo same
-    else
-        echo changed
+        return
     fi
+    # the lines that differ, as names: "config/network" -> network, "usteer enabled" -> usteer
+    echo "changed $({ sums; cat "$SAVED/sums" 2>/dev/null; } | sort | uniq -u |
+        sed 's#^[0-9a-f]*  ##; s#^config/##; s#^usteer enabled$#usteer#' | sort -u | tr '\n' ' ')"
 }
 
 check() {
