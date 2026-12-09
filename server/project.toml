@@ -4,7 +4,7 @@ version = "0.2.0"
 release_name = "Sigma"
 # true while this version is being worked on (a development snapshot, not the
 # release): shown in the footer; set to false when it's released and tagged
-development = true
+development = false
 
 # the license: its SPDX id and full name (the text is in LICENSE, served at /license)
 license = "AGPL-3.0-only"
