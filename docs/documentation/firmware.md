@@ -48,7 +48,10 @@ What every image does once, on its first start (from `server/config/uci-defaults
   interfaces cleared,
 - the **control-plane VLAN**: every port in one bridge on that VLAN (tagged or
   untagged as set on the VLANs page), address by **DHCP**,
-- the **firewall**: OpenWrt's own zones replaced by the control plane's zone,
+- the **firewall**: OpenWrt's own zones replaced by the control plane's zone
+  (a build is refused when that zone's input or output isn't ACCEPT: the new
+  AP couldn't be reached by SSH or found by discovery, and unlike an apply,
+  nothing rolls a first boot back),
 - **SSH**: password logins off, your keys and the server's key allowed,
 - **wifi**: no wifi networks (they come with the first apply),
 - **discovery**: OpenWrt's mDNS daemon (`umdns`, always in the images)

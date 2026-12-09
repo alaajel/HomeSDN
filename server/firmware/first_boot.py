@@ -25,7 +25,7 @@ PARTS = ["common.sh", "network-auto.sh", "ssh.sh", "wifi-setup.sh", "discovery.s
 HEADER_LINE = re.compile(r"^# (SPDX-License-Identifier:|Copyright \(C\) )")
 
 
-class FirstBootError(Exception):
+class FirstBootError(ValueError):
     pass
 
 
@@ -69,6 +69,21 @@ def control_plane(network=None):
     }
 
 
+def reachable(plane):
+    """A new AP must be reachable on the control plane from its first boot:
+    its zone accepts input (the server's SSH) and output (discovery: umdns
+    announces it). Nothing rolls a first boot back (an apply that locks the
+    server out is rolled back, network/rollback.py; an image isn't), so such
+    an image isn't built."""
+    blocked = [f"{what} {plane[key]}" for what, key in (("input", "@ZONE_INPUT@"), ("output", "@ZONE_OUTPUT@"))
+               if plane[key] != "ACCEPT"]
+    if blocked:
+        raise FirstBootError(
+            f"the control plane's firewall zone {plane['@CONTROL_ZONE@']} has {' and '.join(blocked)}: "
+            f"a new AP would be unreachable on VLAN {plane['@CONTROL_VLAN@']} (no SSH, not found by discovery) "
+            "and nothing undoes it. Set the zone's input and output to ACCEPT (Network > VLANs > firewall zones), then build")
+
+
 # what may go into the script inside '...': no quote, nothing the shell reads
 COUNTRY_RE = re.compile(r"[A-Z]{2}")
 TIMEZONE_RE = re.compile(r"[A-Za-z0-9<>+\-:,./_]{1,64}")
@@ -110,6 +125,8 @@ def generate(log=None, network=None, image=None):
     files, keys = ssh_keys()
     network = network or load_network()
     plane = control_plane(network)
+    if image:
+        reachable(plane)
     local = local_settings(network)
     if log:
         server = ssh_identity.public_line()
