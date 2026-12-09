@@ -169,7 +169,7 @@ class SqliteFile:
 # the files in data/ and the version of each that this HomeSDN reads
 NETWORK = JsonFile("network.json", 1, mode=0o600)                    # the network (web UI, Apply)
 SETTINGS = JsonFile("settings.json", 1)                              # the server's settings
-USERS = JsonFile("users.json", 1, wrap="users", mode=0o600)           # logins and permissions
+USERS = JsonFile("users.json", 2, wrap="users", mode=0o600)           # logins, permissions (2: preferences)
 SESSIONS = JsonFile("sessions.json", 2, wrap="sessions", mode=0o600, indent=1)   # who is logged in (2: address, app, last use)
 APPLIED = JsonFile("applied.json", 1, wrap="aps", indent=2)          # what was applied to each AP
 FLASHED = JsonFile("flashed.json", 1, wrap="aps", indent=2)          # each AP's last flash from here

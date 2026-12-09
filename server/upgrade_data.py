@@ -59,6 +59,14 @@ def _sessions_1(raw):
     return raw
 
 
+def _users_1(raw):
+    """Version 1 -> 2: each user also has "preferences" (what the frontends
+    keep for them, e.g. the web UI's language): none yet."""
+    for u in raw.get("users", {}).values():
+        u.setdefault("preferences", {})
+    return raw
+
+
 def _db_as_is(db):
     """Same tables, now with a version."""
 
@@ -66,7 +74,7 @@ def _db_as_is(db):
 CONVERTERS = {
     df.NETWORK: {0: _as_is},
     df.SETTINGS: {0: _as_is},
-    df.USERS: {0: _as_is},              # it already was {"users": {...}}
+    df.USERS: {0: _as_is, 1: _users_1},  # 0: it already was {"users": {...}}
     df.SESSIONS: {0: _wrap("sessions"), 1: _sessions_1},
     df.APPLIED: {0: _wrap("aps")},
     df.FLASHED: {0: _wrap("aps")},

@@ -56,6 +56,11 @@ SAVE_EVERY = 300            # s: save a session's new expiry and last use at mos
 SESSION_FIELDS = ("user", "fp", "created", "expires", "last", "address", "agent")
 SCRYPT = {"n": 2 ** 14, "r": 8, "p": 1}
 NAME_RE = re.compile(r"[A-Za-z0-9_.-]{1,32}")
+# a user's preferences: each frontend keeps its own, by names it picks
+# ("web-ui-language"); the server stores them and doesn't know what they mean
+PREFERENCE_NAME_RE = re.compile(r"[a-z][a-z0-9.-]{0,63}")
+PREFERENCE_MAX_VALUE = 200       # characters
+PREFERENCE_MAX_COUNT = 50
 
 PERMISSIONS = {
     "admin": "everything, including users and settings",
@@ -158,6 +163,37 @@ def list_users():
             for n, u in sorted(load_users().items())]
 
 
+def preferences_of(name):
+    """A user's preferences: {name: value}, as the frontends set them."""
+    return dict(load_users().get(name, {}).get("preferences", {})) if name else {}
+
+
+def set_preference(name, key, value):
+    """Set one of a user's preferences ("" removes it). Only its form is
+    checked: what it means is the frontend's (e.g. the web UI's
+    "web-ui-language": "ar"); the server doesn't know which values exist."""
+    key = str(key or "")
+    if not PREFERENCE_NAME_RE.fullmatch(key):
+        raise Problem("preference_name", f"preference name {key!r}: lower case letters, digits, . and - (up to 64)",
+                      name=key)
+    if not isinstance(value, str) or len(value) > PREFERENCE_MAX_VALUE or "\n" in value:
+        raise Problem("preference_value", f"preference {key}: the value must be one line of text "
+                      f"(up to {PREFERENCE_MAX_VALUE} characters)", name=key, max=PREFERENCE_MAX_VALUE)
+    with _users_lock:
+        users = load_users()
+        if name not in users:
+            raise Problem("user_unknown", f"no user {name}", name=name)
+        prefs = users[name].setdefault("preferences", {})
+        if value:
+            if key not in prefs and len(prefs) >= PREFERENCE_MAX_COUNT:
+                raise Problem("preference_count", f"at most {PREFERENCE_MAX_COUNT} preferences per user",
+                              max=PREFERENCE_MAX_COUNT)
+            prefs[key] = value
+        else:
+            prefs.pop(key, None)
+        save_users(users)
+
+
 def add_user(name, password, permissions=()):
     with _users_lock:
         users = load_users()
@@ -169,7 +205,8 @@ def add_user(name, password, permissions=()):
         perms = parse_permissions(permissions)
         if not users and "admin" not in perms:
             raise Problem("first_user_admin", "the first user has to be an admin (or nobody could manage users)")
-        users[name] = {"hash": hash_password(password), "permissions": perms, "created": int(time.time())}
+        users[name] = {"hash": hash_password(password), "permissions": perms, "created": int(time.time()),
+                       "preferences": {}}
         save_users(users)
 
 

@@ -103,10 +103,10 @@ when it starts.
 #### `me(user)`
 
 Who is asking. **Needs** nothing (works without a login). **Returns**
-`{"login", "setup", "min_password", "user", "permissions", "all_permissions"}`:
+`{"login", "setup", "min_password", "user", "permissions", "all_permissions", "preferences"}`:
 whether a login is needed, whether setup is, the shortest password, the user,
-their permissions (all of them with login off), and every permission with what
-it allows. **HTTP** `GET /api/me`.
+their permissions (all of them with login off), every permission with what
+it allows, and the user's preferences (`{}` without a user). **HTTP** `GET /api/me`.
 
 #### `login(address, username, password, agent="")`
 
@@ -146,6 +146,16 @@ Ends that session (nothing when it isn't one). **HTTP** `POST /api/logout`.
 The user's own password. **Needs** a login. The other sessions of the user end;
 `token`'s stays. **Raises** `ValueError` with login off, for a wrong current
 password, or a new one that's too short. **HTTP** `POST /api/me/password`.
+
+#### `set_preference(user, name, value)`
+
+One of the user's own preferences, kept in `users.json` for a page or app
+(the web interface's `web-ui-language`). The server doesn't know what they
+mean and keeps any it's given: it only checks the form (a name of lower case
+letters, digits, `.` and `-`, up to 64; a value of one line, up to 200
+characters; at most 50). `""` removes it. **Needs** a login. **Raises**
+`Forbidden` when not logged in, `Problem` for a name or value that isn't
+allowed. **HTTP** `POST /api/me/preferences`.
 
 ### Sessions
 

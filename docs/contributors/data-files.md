@@ -13,7 +13,7 @@ How this looks to users: [Maintenance > Data versions](maintenance.md#data-versi
 |---|---|---|---|---|
 | `NETWORK` | `network.json` | 1 | the top level | 600 |
 | `SETTINGS` | `settings.json` | 1 | the top level | 644 |
-| `USERS` | `users.json` | 1 | `"users"` | 600 |
+| `USERS` | `users.json` | 2 | `"users"` | 600 |
 | `SESSIONS` | `sessions.json` | 2 | `"sessions"` | 600 |
 | `APPLIED` | `applied.json` | 1 | `"aps"` | 644 |
 | `FLASHED` | `flashed.json` | 1 | `"aps"` | 644 |
@@ -142,3 +142,4 @@ straight to the newest, through every step.
 |---|---|---|
 | every file | 1 | the first data versions; before them files had none (converter `0`: the version is added; `sessions`, `applied`, `flashed` and the expected host keys move their entries under a key) |
 | `sessions.json` | 2 | each session also has `address`, `agent` (the browser or app) and `last` (last used), for the sessions lists; converter `_sessions_1` fills them in (empty, and `last` = when it started) |
+| `users.json` | 2 | each user also has `preferences` (`{name: value}`, chosen by the pages and apps, e.g. `web-ui-language`); converter `_users_1` gives each user an empty one |

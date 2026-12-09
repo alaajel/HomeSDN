@@ -87,6 +87,7 @@ what's new. `progress`: firmware jobs only, else `null`.
 | `POST /api/logout` | | | `{"ok": true}`; the cookie is cleared |
 | `GET /api/me` | | | who is asking (below); works without a login |
 | `POST /api/me/password` | logged in | `{"current", "new"}` | `{"ok": true}`; your other sessions end |
+| `POST /api/me/preferences` | logged in | `{"name", "value"}` | `{"ok": true}`; `""` as the value removes it |
 | `POST /api/setup` | no users yet | `{"username", "password"}` | the first admin is made: `{"ok": true}` and the cookie |
 | `POST /api/setup/import` | no users yet | an export (`.tar.gz`) as the body (`Content-Type: application/gzip`, at most 2 GiB) | `{"files": [...], "restarting": true}`: the server restarts with it |
 
@@ -94,8 +95,16 @@ what's new. `progress`: firmware jobs only, else `null`.
 
 ```json
 {"login": true, "setup": false, "min_password": 8, "user": "admin",
- "permissions": ["admin", "apply", "..."], "all_permissions": {"admin": "everything, ...", "...": "..."}}
+ "permissions": ["admin", "apply", "..."], "all_permissions": {"admin": "everything, ...", "...": "..."},
+ "preferences": {"web-ui-language": "ar"}}
 ```
+
+`preferences`: what the user chose, kept with them in `users.json`, so it
+follows them to every browser. The server doesn't know what they mean: a page
+or app picks its own names and values, and only reads its own (the web
+interface: `web-ui-language`). A name is lower case letters, digits, `.` and
+`-` (up to 64, starting with a letter), a value one line of up to 200
+characters, at most 50 per user. Without a login (or with login off) it's `{}`.
 
 `user`: the name; `""` when login is off (no users, started with
 `--no-login`: everything is allowed); `null` when not logged in.

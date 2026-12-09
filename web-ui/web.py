@@ -335,6 +335,9 @@ class Handler(BaseHTTPRequestHandler):
         body = self._obj()
         if p == "/api/sessions/end-others":
             return self._send(200, api.end_other_sessions(user, self._token()))
+        if p == "/api/me/preferences":
+            api.set_preference(user, body.get("name"), body.get("value"))
+            return self._ok()
         if p == "/api/me/password":
             api.change_password(user, self._token(), body.get("current"), body.get("new"))
             return self._ok()

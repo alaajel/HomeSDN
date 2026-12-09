@@ -159,7 +159,8 @@ class Server:
             sorted(auth_module.permissions_of(user)) if user else []
         return {"login": self.auth.enabled(), "setup": self.auth.needs_setup(),
                 "min_password": auth_module.min_password(), "user": user, "permissions": perms,
-                "all_permissions": auth_module.PERMISSIONS}
+                "all_permissions": auth_module.PERMISSIONS,
+                "preferences": auth_module.preferences_of(user)}
 
     def login(self, address, username, password, agent=""):
         """A session token, or LoginFailed ("locked" / "wrong"). agent: the
@@ -205,6 +206,14 @@ class Server:
             raise Problem("password_current_wrong", "the current password is wrong")
         auth_module.set_password(user, new)
         self.auth.refresh(token)          # stay logged in there
+
+    def set_preference(self, user, name, value):
+        """One of the user's own preferences, kept for a frontend (the web UI's
+        "web-ui-language", ...): the server stores it, the frontend knows what it
+        means. "" removes it."""
+        if not user:
+            raise Forbidden("login", "log in first", code="login_needed")
+        auth_module.set_preference(user, name, value)
 
     # ---------- sessions (Profile, and the Users page for admins) ----------
 
