@@ -99,6 +99,8 @@ The live state of every AP and every connected client.
 | MAC | the client's MAC address; click it to find the client |
 | SSID | the network it's on (in the *All* tab) |
 | Band | 2.4G, 5G or 6G |
+| Generation | the client's Wi-Fi generation as an icon: a Wi-Fi fan with its number, 4, 5, 6, 6E (Wi-Fi 6 on 6 GHz), 7 (and 8, once OpenWrt reports it); an L for older (legacy) a/b/g clients, and a question mark for a generation the page
+doesn't know yet (a newer one the server reports before the page is updated). Hover it for the name. The tree shows it in each device's block too |
 | Signal | bars and dBm: how the AP hears the client. Next to the small screen icon: what the client reports hearing, when it supports 802.11k |
 | Speed now | traffic to and from the client right now |
 | Link | the speed of the radio link, both ways |
@@ -106,7 +108,10 @@ The live state of every AP and every connected client.
 | Connected | how long it has been connected |
 
 - **Tree**: the whole network as a diagram: Network > APs > SSIDs > devices,
-  live. A device's block moves to its new AP when it roams, and fades out when it
+  live. Each SSID's devices are laid out in columns, as many as the window's
+  width allows (no sideways scrolling unless it can't fit), each device linked
+  to the one above it. A device's block shows its MAC, band and Wi-Fi
+  generation, and its signal. A device's block moves to its new AP when it roams, and fades out when it
   leaves.
 
 A card shows a red warning when usteer should run on that AP but doesn't.
@@ -123,9 +128,11 @@ A card shows a red warning when usteer should run on that AP but doesn't.
   (moving)*.
 - **Cards / Tree** switches the view. In the tree, **Size** sets the block size:
   small, medium, large, or **fit to screen** (as big as fits, without
-  scrolling: on a big screen the blocks grow, up to 2.5 times). The Overview
-  uses the whole width of the window; the AP cards go side by side when there's
-  room. Click a device for its details card, and again to close it.
+  scrolling: on a big screen the blocks grow, up to 2.5 times). With a device
+  selected (clicked, or found with the search), the tree and its details card
+  fit the window together, whatever the size; deselected, the size you chose
+  comes back. The Overview
+  uses the whole width of the window, one AP card per row. Click a device for its details card, and again to close it.
 - **Update interval**: every 1 to 30 seconds, or *paused*. **Refresh now** reads
   every AP at once.
 - **Hide navbar**: hides the navbar and footer, for a screen on the wall. The

@@ -483,13 +483,33 @@ function clientSignal(c) {
   return `<span class="client-sig" title="${esc(title)}">${DEVICE_ICON}${signal(r.signal, clientCtx(c))}</span>`;
 }
 
+// the client's Wi-Fi generation as an icon (static/icons/wifi-*.svg, drawn in the text colour
+// through a CSS mask): 4, 5, 6, 6E (Wi-Fi 6 on 6 GHz), 7, or legacy a/b/g
+const WIFI_GEN_NAMES = { legacy: "Wi-Fi a/b/g (before Wi-Fi 4)", 4: "Wi-Fi 4 (802.11n)", 5: "Wi-Fi 5 (802.11ac)",
+  6: "Wi-Fi 6 (802.11ax)", "6e": "Wi-Fi 6E (802.11ax on 6 GHz)", 7: "Wi-Fi 7 (802.11be)",
+  8: "Wi-Fi 8 (802.11bn)" };       // 8: not reported by hostapd yet (the standard isn't done): ready for when it is
+// (a generation this page doesn't know yet, e.g. one the server reports first: "unknown")
+function wifiGen(c) {
+  const g = String(c.wifi ?? "");
+  return !g ? "" : g === "6" && c.band === "6 GHz" ? "6e" : g in WIFI_GEN_NAMES ? g : "unknown";
+}
+const wifiGenName = (c) => wifiGen(c) === "unknown" ? `Wi-Fi ${c.wifi} (this page doesn't know it yet)` : WIFI_GEN_NAMES[wifiGen(c)];
+function wifiGenIcon(c) {
+  const g = wifiGen(c);
+  if (!g) return "";
+  const name = wifiGenName(c);
+  return `<i class="wifi-gen" role="img" aria-label="${esc(name)}" title="${esc(name)}"
+    style="--icon:url(/static/icons/wifi-${g}.svg)"></i>`;
+}
+
 // everything we know about one connected client
 function clientDetails(c) {
   const sent = c.tx_packets, retr = c.tx_retries;
   const retryPct = sent ? ` (${((retr / sent) * 100).toFixed(1)}%)` : "";
   const item = (label, value, title = "") => `<div${title ? ` title="${esc(title)}"` : ""}><span>${label}</span><b>${value}</b></div>`;
   return `<div class="found-grid">
-    ${item("Wi-Fi generation", c.wifi === "legacy" ? "legacy (a/b/g)" : `Wi-Fi ${esc(c.wifi)}`)}
+    ${item("Wi-Fi generation", `<span class="gen-val">${wifiGenIcon(c)}<span>${c.wifi === "legacy" ? "legacy (a/b/g)" : wifiGen(c) === "6e" ? "Wi-Fi 6E"
+      : wifiGen(c) === "unknown" ? `Wi-Fi ${esc(c.wifi)} <span class="muted small">(new to this page)</span>` : `Wi-Fi ${esc(c.wifi ?? "?")}`}</span></span>`)}
     ${item("Link to client ↓", esc(fmtLink(c.tx_bitrate)), "the speed the AP sends at")}
     ${item("Link from client ↑", esc(fmtLink(c.rx_bitrate)), "the speed the client sent its last frames at")}
     ${item("Expected throughput", c.expected_mbit != null ? `${c.expected_mbit.toFixed(0)} Mbit/s` : "–", "the driver's estimate of real speed on this link")}
@@ -519,7 +539,7 @@ function clientDetails(c) {
       const list = hearsList(c);
       if (!list.length) return "";
       const chips = list.map((h) => `<span class="hear-chip">${esc(h.name)}
-        <span class="pill ${BAND_CLASS[h.band] || "unknown"}">${esc(BAND_SHORT[h.band] || "?")}</span>${signal(h.signal)}</span>`).join("");
+        <span class="pill band-pill ${BAND_CLASS[h.band] || "unknown"}">${esc(BAND_SHORT[h.band] || "?")}</span>${signal(h.signal)}</span>`).join("");
       return `<div class="wide" title="the APs in the device's own 802.11k reports, strongest first">
         <span>Device also hears</span><div class="hears">${chips}</div></div>`;
     })()}
@@ -588,10 +608,10 @@ function renderStatus(st) {
 
   lastStatus = st;
   fwStatusChanged();
+  renderFound(st);           // (before the tree: with a device selected, the tree fits around its card)
   if (treeVisible()) renderTree(st);
   else tree.quiet = true;
   updateDeviceStatus();
-  renderFound(st);
   // searching: only the APs that have a matching client
   const shown = ovQuery ? devs.filter((d) => d.online && d.radios.some((r) => r.clients.some((c) => macMatch(c.mac)))) : devs;
   $("#aps").innerHTML = shown.map(renderAp).join("") ||
@@ -751,14 +771,15 @@ function renderAp(d) {
   const clients = radios.flatMap((r) => r.clients.map((c) => ({ ...c, ssid: r.ssid, band: r.band, host: d.host, ap: d.name })))
     .filter((c) => !ovQuery || macMatch(c.mac))
     .sort((a, b) => (b.signal ?? -999) - (a.signal ?? -999));
-  const cols = sel ? 8 : 9;
+  const cols = sel ? 9 : 10;
   const rows = clients.map((c) => {
     const key = `${d.name}|${c.mac}`;
     const open = openClients.has(key);
     return `<tr class="client-row${open ? " open" : ""}" data-open="${esc(key)}" title="click for details">
       <td class="mac"><button class="linkish mac" data-find="${esc(c.mac)}" title="find this client">${esc(c.mac)}</button></td>
       ${sel ? "" : `<td class="c-ssid">${esc(c.ssid)}</td>`}
-      <td class="c-band"><span class="pill ${BAND_CLASS[c.band]}">${BAND_SHORT[c.band]}</span></td>
+      <td class="c-band"><span class="pill band-pill ${BAND_CLASS[c.band] || "unknown"}">${BAND_SHORT[c.band] || "?"}</span></td>
+      <td class="c-gen">${wifiGenIcon(c)}</td>
       <td class="c-sig">${signal(c.signal, c)}${clientSignal(c)}</td>
       <td class="c-stat" data-label="Speed now ↓/↑">${fmtBps(c.tx_bps)} / ${fmtBps(c.rx_bps)}</td>
       <td class="c-stat" data-label="Link ↓/↑">${fmtRate(c.tx_rate)} / ${fmtRate(c.rx_rate)}</td>
@@ -768,7 +789,7 @@ function renderAp(d) {
       ${open ? `<tr class="client-details"><td colspan="${cols}">${clientDetails(c)}</td></tr>` : ""}`;
   }).join("");
   const table = clients.length ? `<div class="clients-wrap"><table class="clients"><thead><tr>
-      <th>MAC</th>${sel ? "" : "<th>SSID</th>"}<th>Band</th><th title="first: how the AP hears the device (upload). With the device icon: what the device reports hearing (802.11k, download), when it supports it">Signal</th>
+      <th>MAC</th>${sel ? "" : "<th>SSID</th>"}<th>Band</th><th title="the client's Wi-Fi generation (what it supports)">Generation</th><th title="first: how the AP hears the device (upload). With the device icon: what the device reports hearing (802.11k, download), when it supports it">Signal</th>
       <th title="actual traffic right now (↓ to the client, ↑ from it)">Speed now ↓/↑</th>
       <th title="the speed the radio link runs at (↓ to the client, ↑ from it)">Link ↓/↑</th>
       <th>Data ↓/↑</th><th>Connected</th><th></th></tr></thead><tbody>${rows}</tbody></table></div>`
@@ -3536,7 +3557,9 @@ $("#tab-history").addEventListener("click", (ev) => {
 let ovView = "cards";
 try { if (localStorage.getItem("ovView") === "tree") ovView = "tree"; } catch (e) { /* default */ }
 const TREE_GRACE_MS = 8000;          // gone this long before its block is removed
-const DEV_W = 88, DEV_H = 40, DEV_GAP = 8, AP_H = 46, ROOT_H = 38;
+// a device block, two rows: its MAC, band and Wi-Fi generation; its signal (and the
+// client's own, 802.11k)
+const DEV_W = 134, DEV_H = 50, DEV_GAP = 8, AP_H = 46, ROOT_H = 38;
 // block size (the Size menu above the tree), remembered in this browser
 const TREE_SIZES = { small: 0.85, medium: 1, large: 1.25 };
 let treeSize = "medium";
@@ -3687,7 +3710,8 @@ function renderTree(st) {
   // devices in columns under them), the groups in rows, centred; wider than the
   // screen: it scrolls sideways. Fit: the biggest k that shows it all at once.
   const W = $("#tree-scroll").clientWidth || 800;
-  const layout = (k) => {
+  // R: how many rows of devices a group gets at most (its columns follow from that)
+  const layout = (k, R) => {
     const DW = Math.round(DEV_W * k), DH = Math.round(DEV_H * k), GAP = Math.round(DEV_GAP * k);
     const APW = Math.round(160 * k), APH = Math.round(AP_H * k), SW = Math.round(110 * k), SH = Math.round(36 * k);
     const RH = Math.round(ROOT_H * k);
@@ -3697,7 +3721,7 @@ function renderTree(st) {
       const ssids = ssidsOf.get(d.host);
       const cols = ssids.map((ss) => {
         const n = groups.get(`${d.host}|${ss}`).length;
-        const c = ssids.length === 1 ? (n > 8 ? 3 : n > 2 ? 2 : 1) : (n > 4 ? 2 : 1);
+        const c = Math.max(1, Math.ceil(n / R));
         return { ssid: ss, c, n, w: Math.max(SW, c * DW + (c - 1) * GAP) };
       });
       const inner = cols.reduce((t, x) => t + x.w, 0) + Math.max(0, cols.length - 1) * GAP * 2;
@@ -3732,8 +3756,23 @@ function renderTree(st) {
     });
     return { k, DW, DH, GAP, APW, APH, SW, SH, RH, widest, pos, height: Math.max(240, top) };
   };
+  // the rows per group that fit the width (no sideways scrolling) with the least height:
+  // the groups spread out sideways on a wide screen, and stack only when they must
+  const maxRows = Math.max(1, ...[...groups.values()].map((m) => m.length));
+  const best = (k) => {
+    let fits = null, narrowest = null;
+    for (let R = 1; R <= maxRows; R++) {
+      const t = layout(k, R);
+      if (t.widest <= W && (!fits || t.height < fits.height)) fits = t;
+      if (!narrowest || t.widest < narrowest.widest) narrowest = t;
+    }
+    return fits || narrowest;
+  };
   let L;
-  const fit = treeSize === "fit";
+  // a device selected (its card under the tree): the tree and the card fit the window together,
+  // whatever the size; deselected: the size chosen again
+  const selected = !!ovQuery && !!$("#ov-found").children.length;
+  const fit = treeSize === "fit" || selected;
   $("#tree-scroll").classList.toggle("fit", fit);
   if (fit) {
     // the room on screen: from the tree's top (on the page, not the scrolled view) to the
@@ -3742,14 +3781,22 @@ function renderTree(st) {
     const pageTop = box.getBoundingClientRect().top + window.scrollY;
     const below = parseFloat(getComputedStyle($("main")).paddingBottom) || 0;
     const borders = box.offsetHeight - box.clientHeight;
-    const avail = Math.max(240, window.innerHeight - pageTop - below - borders - 4);
-    // (up to 2.5: a big wall screen with a few APs gets big blocks)
+    // (and the selected device's card under it, with the gap above it)
+    const card = selected ? $("#ov-found").offsetHeight + (parseFloat(getComputedStyle($("#ov-found")).marginTop) || 0) : 0;
+    const avail = Math.max(240, window.innerHeight - pageTop - below - borders - card - 4);
+    // the biggest blocks (up to 2.5: a wall screen with a few APs) for which some number
+    // of rows per group fits the window
     for (let k = 2.5; k >= 0.3; k = Math.round((k - 0.05) * 100) / 100) {
-      L = layout(k);
-      if (L.height <= avail && L.widest <= W) break;
+      L = null;
+      for (let R = 1; R <= maxRows; R++) {
+        const t = layout(k, R);
+        if (t.height <= avail && t.widest <= W && (!L || t.height < L.height)) L = t;
+      }
+      if (L) break;
     }
+    L = L || best(0.3);
   } else {
-    L = layout(TREE_SIZES[treeSize] || 1);
+    L = best(TREE_SIZES[treeSize] || 1);
   }
   const { k, DW, DH, GAP, APW, APH, SW, SH, RH, widest, pos } = L;
   stage.style.setProperty("--ts", k);
@@ -3851,11 +3898,15 @@ function renderTree(st) {
       // the same signal bars as the Overview: how the AP hears the device, and (with the
       // device icon) what the device reports hearing, when it supports 802.11k
       if (c) b.el.innerHTML = `<div class="t-dev-top"><b>${esc(mac.slice(-8))}</b>` +
-        `<span class="pill ${BAND_CLASS[c.band] || "unknown"}">${BAND_SHORT[c.band] || "?"}</span></div>` +
+        `<span class="pill band-pill ${BAND_CLASS[c.band] || "unknown"}">${BAND_SHORT[c.band] || "?"}</span>${wifiGenIcon(c)}</div>` +
         `<div class="t-dev-sig">${signal(c.signal, c)}${clientSignal(c)}</div>`;
       b.el.title = c ? `${mac}\n${c.ap} · ${c.ssid} · ${c.band}${c.signal != null ? ` · ${c.signal} dBm` : ""}\nclick: its details`
         : `${mac}\nnot connected right now…`;
-      link(`dev|${mac}`, tree.ssids.get(`${b.host}|${b.ssid}`), b.el, `t-link dev ${bandClass(b.band)}${c ? "" : " gone"}` +
+      // the SSID links to the first row; each block below to the one above it (a column), so
+      // the lines don't run through the gaps between the blocks
+      const above = i >= pos.get(key).c ? tree.devs.get(macs[i - pos.get(key).c]) : null;
+      link(`dev|${mac}`, above ? above.el : tree.ssids.get(`${b.host}|${b.ssid}`), b.el,
+        `t-link dev ${bandClass(b.band)}${c ? "" : " gone"}` +
         (q && !macKey(mac).includes(q) ? " dim" : ""));
     });
   }

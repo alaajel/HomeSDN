@@ -85,10 +85,12 @@ input:focus, select:focus, textarea:focus { outline: 2px solid var(--accent); ou
 .pill { font-size: 11px; font-weight: 600; padding: 1px 8px; border-radius: 10px; color: #fff; }
 .pill.b24 { background: var(--b24); } .pill.b5 { background: var(--b5); } .pill.b6 { background: var(--b6); }
 .pill.unknown { background: var(--muted); }
+/* the short band pills (2.4G / 5G / 6G): all the same width, the text centred */
+.pill.band-pill { display: inline-block; box-sizing: border-box; width: 3.8em; padding-left: 0; padding-right: 0; text-align: center; }
 .count { margin-left: auto; color: var(--muted); }
 .clients { width: 100%; border-collapse: collapse; margin-top: 6px; font-size: 12px; }
-.clients th { text-align: left; color: var(--muted); font-weight: 500; padding: 3px 6px 3px 0; }
-.clients td { padding: 3px 6px 3px 0; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.clients th { text-align: center; color: var(--muted); font-weight: 500; padding: 3px 6px 3px 0; }
+.clients td { padding: 3px 6px 3px 0; font-variant-numeric: tabular-nums; white-space: nowrap; text-align: center; }
 .clients td.mac { font-family: var(--mono); }
 /* signal bars: 6 rising bars, then the dBm value */
 .sig { display: inline-flex; align-items: center; gap: 8px; white-space: nowrap; }
@@ -217,7 +219,7 @@ table.hist tr.new td { animation: hist-new 4s ease-out; }
 
 /* overview: client found by MAC */
 #ov-found:empty { display: none; }
-#ov-found { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 560px), 1fr)); gap: 12px; margin-bottom: 16px; }
+#ov-found { display: grid; grid-template-columns: 1fr; gap: 12px; margin-bottom: 16px; }   /* full width, as the AP cards */
 .card.found { border-color: var(--accent); }
 .card.found h3.mac { font-family: var(--mono); }
 .found-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 190px), 1fr)); gap: 10px 18px; margin: 10px 0; }
@@ -230,7 +232,7 @@ table.hist tr.new td { animation: hist-new 4s ease-out; }
 .clients tr.client-row { cursor: pointer; }
 .clients tr.client-row:hover td { background: var(--bg); }
 .clients tr.client-row.open td { background: color-mix(in srgb, var(--accent) 10%, transparent); }
-.clients tr.client-details td { background: var(--bg); padding: 4px 10px 10px; white-space: normal; }
+.clients tr.client-details td { background: var(--bg); padding: 4px 10px 10px; white-space: normal; text-align: left; }
 .clients tr.client-details .found-grid { margin: 4px 0; }
 
 /* signal the client reports (802.11k), next to the AP's reading */
@@ -409,8 +411,10 @@ body.nav-hidden header, body.nav-hidden .subnav { display: none; }
 .t-ap.off span { color: var(--bad); }
 .t-dev { font: calc(11px * var(--ts)) var(--mono); cursor: pointer; border-left-width: 4px; gap: calc(3px * var(--ts)); }
 .t-dev b { font-weight: 500; }
-.t-dev-top, .t-dev-sig { display: flex; align-items: center; justify-content: center; gap: 5px; }
+.t-dev-top, .t-dev-sig { display: flex; align-items: center; justify-content: center; gap: calc(5px * var(--ts)); }
+.t-dev-top { min-height: calc(22px * var(--ts)); }
 .t-dev .pill { font: 600 calc(9px * var(--ts))/1.4 system-ui, sans-serif; padding: 0 5px; color: #fff; }
+.t-dev .pill.band-pill { padding: 0; }
 .t-dev .sig .bars { height: calc(11px * var(--ts)); gap: 1px; }
 .t-dev .sig .bars i { width: calc(3px * var(--ts)); }
 .t-dev .sig { gap: 0; }
@@ -714,6 +718,14 @@ select.fwd-add { width: auto; padding: 2px 6px; font-size: 12px; }
 .sub-checks { margin: 0 0 4px 26px; }
 .slow-tag { font-size: 11px; color: var(--warn); border: 1px solid var(--warn); border-radius: 8px; padding: 0 6px; white-space: nowrap; }
 
-/* the Overview uses the whole width (a wall screen): no page cap, the AP cards in columns */
+/* the Overview uses the whole width (a wall screen): no page cap; the AP cards one per row */
 body:has(#tab-overview.active) main { max-width: none; }
-#aps.grid { grid-template-columns: repeat(auto-fill, minmax(min(100%, 640px), 1fr)); align-items: start; }
+
+/* a client's Wi-Fi generation (static/icons/wifi-*.svg as a mask: in the text colour, light and dark) */
+.wifi-gen { display: inline-block; width: 33px; height: 22px; vertical-align: middle; margin-left: 6px; flex: none;
+  background: currentColor; -webkit-mask: var(--icon) center / contain no-repeat; mask: var(--icon) center / contain no-repeat; }
+.t-dev .wifi-gen { width: calc(33px * var(--ts, 1)); height: calc(22px * var(--ts, 1)); margin: 0; }
+.found-grid .wifi-gen { margin: 0; }
+/* the icon and its name on one line, centred on each other */
+.gen-val { display: inline-flex; align-items: center; gap: 6px; }
+.clients td.c-gen .wifi-gen { margin-left: 0; }
