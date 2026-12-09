@@ -322,9 +322,6 @@ button.danger:hover { background: var(--bad); color: #fff; }
 .dev-section-head { margin-bottom: 4px; }
 .dev-section-head h2 { margin: 0; }
 .dev-section-note { margin: 0 0 12px; }
-.fwd-head { margin-top: 20px; }
-.fwd-wrap { width: fit-content; max-width: 100%; }
-#fwd-table { width: auto; min-width: 320px; }
 .not-implemented p { margin: 0 0 4px; }
 
 /* firmware: package groups editor */
@@ -600,6 +597,7 @@ a.button:hover { border-color: var(--accent); }
   table.stack td:is([data-label=""], :not([data-label]))::before { content: none; }
   table.stack td:empty { display: none; }
   table.stack input[type=text], table.stack input[type=password], table.stack select, table.stack textarea { width: 100%; min-width: 0; max-width: none; }
+  table.stack select.fwd-add { width: auto; }
   table.stack tr.has-details { border-bottom: none; }
   table.stack tr.details td { padding: 10px 12px; }
   table.edit tr.details td { background: var(--bg); }
@@ -684,3 +682,17 @@ a.button:hover { border-color: var(--accent); }
   /* login and first setup: 16px fields, or iPhones zoom in on tap */
   .login-box input { font-size: 16px; }
 }
+
+/* Firewall page: zones as coloured blocks, like OpenWrt's (LuCI) */
+.zone-badge { display: inline-block; padding: 2px 9px; border-radius: 5px; font-weight: 600; font-size: 13px;
+  background: hsl(var(--zh) 65% 50% / .22); border: 1px solid hsl(var(--zh) 55% 45% / .7); color: var(--text); white-space: nowrap; }
+.zone-badge.missing { border-style: dashed; opacity: .7; }
+.zone-cell { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+.zone-arrow { color: var(--muted); font-size: 15px; margin: 0 2px; }
+.zone-fwd { display: inline-flex; align-items: center; }
+.zone-x { border: none; background: none; color: var(--muted); padding: 0 4px; font-size: 15px; line-height: 1; cursor: pointer; }
+.zone-x:hover { color: var(--bad); }
+select.fwd-add { width: auto; padding: 2px 6px; font-size: 12px; }
+.zone-vlans { display: flex; flex-wrap: wrap; gap: 4px; }
+.vlan-chip { font-size: 12px; padding: 1px 7px; border-radius: 10px; border: 1px solid var(--border); white-space: nowrap; }
+.vlan-chip.ctl { border-color: var(--accent, var(--border)); font-weight: 600; }

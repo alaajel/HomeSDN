@@ -317,21 +317,20 @@ a zone with its Firewall column on the [VLANs](#vlans) page.
 VLAN, the one HomeSDN manages the APs on. A zone that would cut HomeSDN off
 says so in the list, e.g. *lan (input REJECT)*.
 
-**The table**, one row per zone:
+**The table**, one row per zone, laid out like OpenWrt's (LuCI): each zone is a
+coloured block (`lan` green, `wan` red, the others a colour of their own).
 
 | Column | |
 |---|---|
-| Zone | its name. *control* marks the control plane's zone |
+| Zone ⇒ Forwardings | the zone (*control* marks the control plane's), then the zones it may forward to, e.g. `lan ⇒ wan`. With none, its Forward policy is shown instead |
 | Input | traffic to the AP itself (SSH, ping, usteer): ACCEPT, REJECT or DROP |
 | Output | traffic from the AP (discovery, DHCP) |
-| Forward | traffic routed between zones (wifi clients are bridged, not routed) |
-| Used by | the VLANs in it, and its forwardings |
+| Forward | traffic routed within the zone, and to zones it has no forwarding to |
+| VLANs | the VLANs in it |
 
-**Forwardings** (under the zones): traffic routed from one zone to another, like
-OpenWrt's `lan → wan`. Each one lets traffic go from the first zone to the
-second (one way; the answers come back). Between zones without one, the first
-zone's Forward policy counts. The APs don't use them (they bridge, they don't
-route): they're kept for a router HomeSDN may manage later.
+A **forwarding** lets traffic go from one zone to another (one way; the answers
+come back), like OpenWrt's `lan ⇒ wan`. The APs don't use them (they bridge,
+they don't route): they're kept for a router HomeSDN may manage later.
 
 ### What you can do
 
@@ -340,12 +339,14 @@ route): they're kept for a router HomeSDN may manage later.
   and press the button, or Enter. A new zone rejects input and forwarding.
 - Change a zone's policies in its row.
 - **Reset to defaults**: back to OpenWrt's own firewall (`lan` open, `wan`
-  closed, `lan → wan`). It asks first and says what changes: other zones and
+  closed, `lan ⇒ wan`). It asks first and says what changes: other zones and
   forwardings go, the control plane's VLAN goes in `lan`, and a VLAN whose zone
   goes gets none. Save, then Apply.
-- **Add forwarding**: pick the zone it comes from and the zone it goes to, and
-  press the button. ✕ removes one.
-- ✕ deletes a zone that no VLAN and no forwarding uses.
+- **Add a forwarding**: in the zone's row, pick the zone it goes to from
+  **+ add**. × next to a zone removes that forwarding.
+- ✕ deletes a zone. It asks first, and says what goes with it: its VLANs then
+  have no zone, and its forwardings are removed. The control plane's zone can't
+  be deleted: pick another Control plane zone first.
 
 ### Good to know
 

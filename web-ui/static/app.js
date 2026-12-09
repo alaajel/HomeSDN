@@ -1388,6 +1388,18 @@ function zoneBlocks(z) {
   return p ? ["input", "output"].filter((k) => p[k] !== "ACCEPT").map((k) => `${k} ${p[k]}`) : [];
 }
 
+// a zone as a coloured block, like OpenWrt's (LuCI): lan green, wan red, the others a colour of their own
+const ZONE_HUES = [210, 275, 35, 185, 320, 55, 240, 300];   // none near wan's red or lan's green
+function zoneHue(z) {
+  if (z === "lan") return 120;
+  if (z === "wan") return 0;
+  let h = 0;
+  for (const c of z) h = (h * 31 + c.charCodeAt(0)) % 9973;
+  return ZONE_HUES[h % ZONE_HUES.length];
+}
+const zoneBadge = (z, extra = "") =>
+  `<span class="zone-badge${zones()[z] ? "" : " missing"}" style="--zh:${zoneHue(z)}"${extra}>${esc(z)}</span>`;
+
 function renderZones() {
   const edit = can("vlans");
   const dis = edit ? "" : " disabled";
@@ -1403,66 +1415,59 @@ function renderZones() {
   $("#fw-problems").textContent = blocked.length
     ? `⚠ The control plane's zone ${ctlZone} has ${blocked.join(" and ")}: the server can't reach the APs through it ` +
       `(VLAN ${controlVlan()}). Applying it is rolled back on every AP, and no firmware image is built with it.` : "";
-  $("#zone-table tbody").innerHTML = Object.entries(zones()).map(([z, p]) => {
-    const used = zoneUsers(z);
-    const pol = (k) => `<select data-z="${esc(z)}" data-p="${k}"${dis}>${
-      options(POLICIES.map((x) => [x, x]), p[k])}</select>`;
-    const fw = zoneForwardings(z).map((f) => `${f.src} → ${f.dest}`);
-    const uses = [...used.map((id) => `VLAN ${id}`), ...fw];
-    return `<tr><td><b>${esc(z)}</b>${z === ctlZone ? ' <span class="ctl-tag">control</span>' : ""}</td>
-      <td>${pol("input")}</td><td>${pol("output")}</td><td>${pol("forward")}</td>
-      <td class="small">${uses.length ? esc(uses.join(", ")) : '<span class="muted">nothing</span>'}</td>
-      <td>${uses.length ? `<button class="icon" disabled title="used by ${esc(uses.join(", "))}">✕</button>`
-        : `<button class="icon" data-zdel="${esc(z)}" title="delete"${dis}>✕</button>`}</td></tr>`;
-  }).join("") || '<tr><td colspan="6" class="muted">no zones: the APs get none</td></tr>';
-  renderForwardings();
-}
-
-function renderForwardings() {
-  const edit = can("vlans");
   const names = Object.keys(zones());
-  for (const id of ["#fwd-src", "#fwd-dest"]) {
-    const keep = $(id).value;
-    $(id).innerHTML = names.map((z) => `<option value="${esc(z)}"${z === keep ? " selected" : ""}>${esc(z)}</option>`).join("");
-    $(id).disabled = !edit;
-  }
-  $("#fwd-add").hidden = !edit;
-  $("#fwd-add").disabled = names.length < 2;
-  $("#fwd-table tbody").innerHTML = forwardings().map((f, i) => {
-    const bad = !zones()[f.src] || !zones()[f.dest];
-    return `<tr><td><b>${esc(f.src)}</b></td><td>→</td><td><b>${esc(f.dest)}</b>${bad ? ' <span class="bad-text small">(zone missing)</span>' : ""}</td>
-      <td><button class="icon" data-fdel="${i}" title="delete"${edit ? "" : " disabled"}>✕</button></td></tr>`;
-  }).join("") || '<tr><td colspan="4" class="muted">none: traffic between zones follows each zone\'s Forward policy</td></tr>';
+  $("#zone-table tbody").innerHTML = Object.entries(zones()).map(([z, p]) => {
+    const pol = (k) => `<select data-z="${esc(z)}" data-p="${k}"${dis}>${options(POLICIES.map((x) => [x, x]), p[k])}</select>`;
+    const out = forwardings().filter((f) => f.src === z).map((f) => f.dest);
+    const can_add = names.filter((n) => n !== z && !out.includes(n));
+    const dests = out.map((d) => `<span class="zone-fwd">${zoneBadge(d)}${edit
+      ? `<button class="zone-x" data-fdel="${esc(z)}" data-fdest="${esc(d)}" title="remove ${esc(z)} ⇒ ${esc(d)}">×</button>` : ""}</span>`).join("");
+    const add = edit && can_add.length ? `<select class="fwd-add" data-fsrc="${esc(z)}" aria-label="add a forwarding from ${esc(z)}">
+        <option value="">+ add</option>${can_add.map((n) => `<option value="${esc(n)}">${esc(n)}</option>`).join("")}</select>` : "";
+    const vlans = zoneUsers(z).map((id) => `<span class="vlan-chip${id === controlVlan() ? " ctl" : ""}"
+        title="${id === controlVlan() ? "the control plane" : `VLAN ${id}`}">VLAN ${id}</span>`).join("") || '<span class="muted small">none</span>';
+    return `<tr><td><div class="zone-cell">${zoneBadge(z)}${z === ctlZone ? ' <span class="ctl-tag">control</span>' : ""}
+        <span class="zone-arrow">⇒</span>${dests || `<span class="muted small" title="no forwardings: its Forward policy">${esc(p.forward)}</span>`}${add}</div></td>
+      <td>${pol("input")}</td><td>${pol("output")}</td><td>${pol("forward")}</td>
+      <td><div class="zone-vlans">${vlans}</div></td>
+      <td>${edit ? `<button class="icon" data-zdel="${esc(z)}" title="delete">✕</button>` : ""}</td></tr>`;
+  }).join("") || '<tr><td colspan="6" class="muted">no zones: the APs get none</td></tr>';
 }
-$("#fwd-add").onclick = () => {
-  const src = $("#fwd-src").value, dest = $("#fwd-dest").value;
-  if (!src || !dest) return;
-  if (src === dest) return toast("Pick two different zones (within a zone, its Forward policy counts)", true);
-  if (forwardings().some((f) => f.src === src && f.dest === dest)) return toast(`${src} → ${dest} is there already`, true);
-  draft["firewall-forwardings"] = [...forwardings(), { src, dest }];
-  renderZones(); updateDirty();
-};
-$("#fwd-table tbody").addEventListener("click", (ev) => {
-  const b = ev.target.closest("[data-fdel]");
-  if (!b) return;
-  draft["firewall-forwardings"] = forwardings().filter((_, i) => i !== +b.dataset.fdel);
-  // the last one gone, on a config that never had any: as it was (not an edit)
-  if (!draft["firewall-forwardings"].length && !("firewall-forwardings" in saved)) delete draft["firewall-forwardings"];
-  renderZones(); updateDirty();
-});
+function setForwardings(list) {
+  draft["firewall-forwardings"] = list;
+  // none left, on a config that never had any: as it was (not an edit)
+  if (!list.length && !("firewall-forwardings" in saved)) delete draft["firewall-forwardings"];
+}
 $("#zone-table tbody").addEventListener("change", (ev) => {
   const el = ev.target;
-  if (!el.dataset.z) return;
-  zones()[el.dataset.z][el.dataset.p] = el.value;
-  renderVlans();
-  updateDirty();
+  if (el.dataset.fsrc !== undefined) {                       // + add a forwarding
+    if (el.value) setForwardings([...forwardings(), { src: el.dataset.fsrc, dest: el.value }]);
+  } else if (el.dataset.z) {
+    zones()[el.dataset.z][el.dataset.p] = el.value;
+  } else return;
+  renderVlans(); updateDirty();
 });
 $("#zone-table tbody").addEventListener("click", (ev) => {
+  const x = ev.target.closest("[data-fdel]");
+  if (x) {
+    setForwardings(forwardings().filter((f) => !(f.src === x.dataset.fdel && f.dest === x.dataset.fdest)));
+    renderVlans(); updateDirty();
+    return;
+  }
   const b = ev.target.closest("[data-zdel]");
-  if (!b || zoneUsers(b.dataset.zdel).length || zoneForwardings(b.dataset.zdel).length) return;
-  if (!confirm(`Delete firewall zone ${b.dataset.zdel}? Apply removes it from the APs.`)) return;
-  delete zones()[b.dataset.zdel];
-  renderVlans(); updateDirty();
+  if (!b) return;
+  const z = b.dataset.zdel;
+  if (z === (draft.vlans[controlVlan()] || {}).firewall) {
+    return toast(`${z} is the control plane's zone (VLAN ${controlVlan()}): pick another Control plane zone first`, true);
+  }
+  const vlans = zoneUsers(z), fw = zoneForwardings(z);
+  if (!confirm(`Delete firewall zone ${z}? Apply removes it from the APs.` +
+    (vlans.length ? `\n\n${vlans.map((id) => `VLAN ${id}`).join(", ")} then ${vlans.length > 1 ? "have" : "has"} no zone.` : "") +
+    (fw.length ? `\n\nIts forwardings go too: ${fw.map((f) => `${f.src} ⇒ ${f.dest}`).join(", ")}.` : ""))) return;
+  for (const id of vlans) draft.vlans[id].firewall = "";
+  setForwardings(forwardings().filter((f) => f.src !== z && f.dest !== z));
+  delete zones()[z];
+  renderVlans(); renderWifi(); updateDirty();
 });
 // the control plane's zone: the control-plane VLAN's "firewall"
 $("#fw-control").addEventListener("change", (ev) => {
