@@ -53,6 +53,7 @@ from uci_util import run
 import usteer
 from usteer_tune import tune
 from vlans import fill_hosts
+from wifi import wifi_sections
 from problem import Busy, Problem
 from status import offline_reason
 
@@ -746,7 +747,16 @@ class Server:
                 raise Problem("nothing_changed", "nothing changed since the last apply")
             return self.jobs.start([], [], skip, groups=changes.plan(todo, list(STEPS))).to_dict()
         devices = devices or []
-        select_devices(read_config(), devices)  # unknown names -> error
+        network = read_config()
+        select_devices(network, devices)  # unknown names -> error
+        if any(s.startswith("wifi:") for s in steps):
+            # some wifi networks only ("wifi:<network>"): their sections, one per band (wifi_partial)
+            sections = {w["name"]: [f"wifi:{n}" for n, _ in wifi_sections(w)] for w in network["wifi-networks"]}
+            unknown = [s[5:] for s in steps if s.startswith("wifi:") and s[5:] not in sections]
+            if unknown:
+                raise Problem("wifi_unknown", f"no wifi network {', '.join(unknown)}", wifi=", ".join(unknown))
+            expanded = [x for s in steps for x in (sections[s[5:]] if s.startswith("wifi:") else [s])]
+            return self.jobs.start([], [], skip, groups=[{"steps": expanded, "devices": devices}]).to_dict()
         return self.jobs.start(steps or [], devices, skip).to_dict()
 
     def _apply_edits(self, current, new, data):

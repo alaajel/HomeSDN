@@ -711,3 +711,4 @@ select.fwd-add { width: auto; padding: 2px 6px; font-size: 12px; }
 /* a page that is a place for something not made yet (Firmware > Router) */
 .panel.placeholder { max-width: 720px; }
 .panel.placeholder h2 .badge { margin-left: 6px; color: var(--warn); border: 1px solid var(--warn); }
+.sub-checks { margin: 0 0 4px 26px; }

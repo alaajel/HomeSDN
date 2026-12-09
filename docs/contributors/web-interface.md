@@ -255,7 +255,7 @@ to use a suggestion, put it into `network.json` and save it with
 |---|---|---|---|
 | `GET /api/changes` | `apply` | | `{"changes": {AP: {step: reason}}, "reasons": {AP: {step: {"code", "params"}}}, "plan": [{"steps", "devices"}], "auto_setup": [{"name", "flashed", "state", "detail", "detail_code", "detail_params", "job"}]}` |
 | `GET /api/steps` | `apply` | | `{"steps": [...], "current_job": id or null}` |
-| `POST /api/jobs` | `apply` | `{"changed": true}` (what changed), or `{"steps": [...], "devices": [...]}` (`[]`: all); `"skip_unreachable"` (default `true`) | a job (see [Jobs](#jobs)); 400 nothing changed, or another job runs. With pending changes, `changed` applies them all or nothing (every AP they change must be reachable); when no AP uses them they're written at once: `{"id": null, "saved": true}` |
+| `POST /api/jobs` | `apply` | `{"changed": true}` (what changed), or `{"steps": [...], "devices": [...]}` (`[]`: all; a step can be `wifi:<network>`, only that wifi network); `"skip_unreachable"` (default `true`) | a job (see [Jobs](#jobs)); 400 nothing changed, or another job runs. With pending changes, `changed` applies them all or nothing (every AP they change must be reachable); when no AP uses them they're written at once: `{"id": null, "saved": true}` |
 | `GET /api/jobs/<id>` | `apply` or `firmware` | `?offset=` | the job and its log from `offset` |
 
 Steps: `hostname`, `vlans`, `firewall`, `wifi`, `radios`, `usteer`, `crontab`; in

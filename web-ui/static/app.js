@@ -2498,12 +2498,46 @@ window.addEventListener("beforeunload", (ev) => { if (!$("#savebar").hidden) ev.
 
 function renderApplyDevices() {
   if (!draft) return;
+  renderStepWifi();
   const all = $("#all-devices").checked;
   const checked = new Set([...document.querySelectorAll("#apply-devices input:checked")].map((i) => i.value));
   $("#apply-devices").innerHTML = all ? "" : deviceNames().map((n) =>
     `<label class="check"><input type="checkbox" value="${esc(n)}" ${checked.has(n) ? "checked" : ""}> ${esc(n)}</label>`).join("");
 }
 $("#all-devices").onchange = renderApplyDevices;
+
+// "Wi-Fi networks" in Apply selected: one box per network under it (all ticked: the whole wifi step)
+function renderStepWifi() {
+  const box = $("#steps-wifi");
+  if (!box || !draft) return;
+  const parent = document.querySelector('#steps input[value="wifi"]');
+  const known = new Set([...box.querySelectorAll("input")].map((i) => i.value));
+  const off = new Set([...box.querySelectorAll("input:not(:checked)")].map((i) => i.value));
+  box.innerHTML = (draft["wifi-networks"] || []).map((w) => {
+    const on = known.has(w.name) ? !off.has(w.name) : !parent || parent.checked;    // a new one follows the parent
+    return `<label class="check"><input type="checkbox" value="${esc(w.name)}"${on ? " checked" : ""}> ${esc(w.name)}
+      <span class="muted small">${esc(w.ssid || "")}</span></label>`;
+  }).join("");
+  box.hidden = !box.children.length;
+}
+$("#steps").addEventListener("change", (ev) => {
+  const el = ev.target;
+  if (el.value === "wifi" && !el.closest("#steps-wifi")) {             // the parent: all networks or none
+    document.querySelectorAll("#steps-wifi input").forEach((i) => (i.checked = el.checked));
+  } else if (el.closest("#steps-wifi")) {
+    const subs = [...document.querySelectorAll("#steps-wifi input")];
+    const parent = document.querySelector('#steps input[value="wifi"]');
+    parent.checked = subs.some((i) => i.checked);
+    parent.indeterminate = parent.checked && !subs.every((i) => i.checked);
+  }
+});
+// the steps Apply selected sends: the whole wifi step, or some networks ("wifi:<network>")
+function chosenSteps() {
+  const subs = [...document.querySelectorAll("#steps-wifi input")];
+  return [...document.querySelectorAll("#steps > label > input:checked")].flatMap((i) =>
+    i.value !== "wifi" || subs.every((s) => s.checked) ? [i.value]
+      : subs.filter((s) => s.checked).map((s) => `wifi:${s.value}`));
+}
 
 function setJobStatus(status) {
   const b = $("#job-status");
@@ -2810,7 +2844,7 @@ async function followJob(id, offset = 0) {
 }
 
 $("#run").onclick = async () => {
-  const steps = [...document.querySelectorAll("#steps input:checked")].map((i) => i.value);
+  const steps = chosenSteps();
   if (!steps.length) return toast("Pick at least one thing to apply.", true);
   const devices = $("#all-devices").checked ? [] :
     [...document.querySelectorAll("#apply-devices input:checked")].map((i) => i.value);
@@ -3904,7 +3938,9 @@ async function init() {
     try {
       const { steps, current_job } = await api("GET", "/api/steps");
       $("#steps").innerHTML = steps.map((s) =>
-        `<label class="check"><input type="checkbox" value="${esc(s)}" checked> ${esc(STEP_LABELS[s] || s)}</label>`).join("");
+        `<label class="check"><input type="checkbox" value="${esc(s)}" checked> ${esc(STEP_LABELS[s] || s)}</label>` +
+        (s === "wifi" ? '<div id="steps-wifi" class="checks sub-checks" hidden></div>' : "")).join("");
+      renderStepWifi();
       if (current_job) followJob(current_job);
     } catch (e) { /* no apply permission */ }
   }

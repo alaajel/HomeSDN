@@ -556,10 +556,13 @@ Pushes the changes to the APs, and shows the log.
   affect. Your unsaved edits are saved first. With [pending
   changes](#pending-changes), it applies them, all or nothing (like **Apply**
   there).
-- **Or choose yourself**: tick the steps (hostname, VLANs, Wi-Fi networks,
-  channels and transmit power, usteer, cron jobs) and the APs (or **All APs**),
-  then **Apply selected**. It runs them whether they changed or not; nothing
-  restarts where nothing changes.
+- **Or choose yourself**: tick the steps (hostname, VLANs, firewall zones,
+  Wi-Fi networks, channels and transmit power, usteer, cron jobs) and the APs
+  (or **All APs**), then **Apply selected**. It runs them whether they changed
+  or not; nothing restarts where nothing changes. Under **Wi-Fi networks** each
+  network has its own box: with all of them ticked it does every network (and
+  removes the ones that aren't meant for the AP); untick some to do only the
+  others.
 - **Only when every AP is reachable**: off (the default), offline APs are skipped
   and stay pending. On, nothing is done while any AP is offline.
 

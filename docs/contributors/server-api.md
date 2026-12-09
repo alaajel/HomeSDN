@@ -406,7 +406,9 @@ itself, each `{"name", "flashed", "state", "detail", "detail_code",
 Starts an apply job. **Needs** `apply`.
 - `changed`: what changed since the last apply, each AP with only its steps;
   otherwise `steps` on `devices` (`[]`: every AP, with `network.json` as it
-  is). With pending changes, `changed` applies those instead
+  is). A step can be `wifi:<network>`: only that wifi network (its band
+  sections, `wifi_partial`), not the whole `wifi` step; an unknown one raises
+  `wifi_unknown`. With pending changes, `changed` applies those instead
   (`jobs.start_commit()`): on the APs they change (`_affected()`: a step whose
   fingerprint they change), all or nothing (`runner.all_or_nothing()`), then
   writes them to `network.json` (what was applied follows renamed and removed
