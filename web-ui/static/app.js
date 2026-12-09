@@ -3721,7 +3721,9 @@ function renderTree(st) {
       const ssids = ssidsOf.get(d.host);
       const cols = ssids.map((ss) => {
         const n = groups.get(`${d.host}|${ss}`).length;
-        const c = Math.max(1, Math.ceil(n / R));
+        // a group stacks into a block about as wide as it's deep (at most sqrt(n) columns); fewer
+        // when the window is too narrow for that (R: more rows)
+        const c = Math.max(1, Math.min(Math.ceil(Math.sqrt(n)), Math.ceil(n / R)));
         return { ssid: ss, c, n, w: Math.max(SW, c * DW + (c - 1) * GAP) };
       });
       const inner = cols.reduce((t, x) => t + x.w, 0) + Math.max(0, cols.length - 1) * GAP * 2;
@@ -3756,8 +3758,8 @@ function renderTree(st) {
     });
     return { k, DW, DH, GAP, APW, APH, SW, SH, RH, widest, pos, height: Math.max(240, top) };
   };
-  // the rows per group that fit the width (no sideways scrolling) with the least height:
-  // the groups spread out sideways on a wide screen, and stack only when they must
+  // the rows per group that fit the width (no sideways scrolling) with the least height: each
+  // group a block about as wide as it's deep, narrower (deeper) only when the window needs it
   const maxRows = Math.max(1, ...[...groups.values()].map((m) => m.length));
   const best = (k) => {
     let fits = null, narrowest = null;
@@ -3799,6 +3801,12 @@ function renderTree(st) {
     L = best(TREE_SIZES[treeSize] || 1);
   }
   const { k, DW, DH, GAP, APW, APH, SW, SH, RH, widest, pos } = L;
+  // a new block size (the Size menu, fit, the window, a device selected): straight to the new
+  // layout. Sliding there would show the new-size content in the old-size blocks for a second
+  const resized = tree.k !== undefined && tree.k !== k;
+  tree.k = k;
+  stage.classList.toggle("no-anim", resized);
+  if (resized) requestAnimationFrame(() => requestAnimationFrame(() => stage.classList.remove("no-anim")));
   stage.style.setProperty("--ts", k);
   stage.style.width = `${widest}px`;
   stage.style.height = `${L.height}px`;

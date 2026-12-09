@@ -386,6 +386,8 @@ body.nav-hidden header, body.nav-hidden .subnav { display: none; }
 /* fit to screen: sized to the window, so no scrollbar of its own (a pixel of rounding can't make one) */
 .tree-scroll.fit { overflow: hidden; }
 .tree-stage { position: relative; overflow: hidden; min-height: 240px; transition: height .6s ease; --ts: 1; }
+/* the tree changed size: no sliding (see renderTree) */
+.tree-stage.no-anim, .tree-stage.no-anim .t-node { transition: none; }
 .tree-links { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; overflow: visible; }
 .tree-links path { fill: none; stroke: var(--border); stroke-width: 2; transition: stroke .4s, opacity .6s; }
 .tree-links path.off { stroke-dasharray: 5 5; opacity: .6; }
