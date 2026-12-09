@@ -1341,8 +1341,7 @@ function vlanProblems() {
   for (const id of vlanIds()) {
     const v = draft.vlans[id];
     if (v.firewall && !zones()[v.firewall]) out.push(`VLAN ${id}: firewall zone ${v.firewall} doesn't exist`);
-    if (id === c && (!v.firewall || (zones()[v.firewall] || {}).input !== "ACCEPT"))
-      out.push(`VLAN ${id} is the control plane: its firewall zone must accept input (SSH)`);
+    if (id === c && !v.firewall) out.push(`VLAN ${id} is the control plane: it needs a firewall zone`);
     if (id === c && v.proto === "none") out.push(`VLAN ${id} is the control plane: it needs an address (static or dhcp), not none`);
     if (v.proto === "none" && (draft.usteer || {}).network === `vlan${id}`) out.push(`VLAN ${id}: usteer talks on it, so it needs static or dhcp (or pick another VLAN on the Roaming tab)`);
     if (hasPrefix(v)) {
@@ -1366,15 +1365,15 @@ const POLICIES = ["ACCEPT", "REJECT", "DROP"];
 const zones = () => draft["firewall-zones"] || (draft["firewall-zones"] = {});
 const zoneUsers = (z) => vlanIds().filter((id) => (draft.vlans[id].firewall || "") === z);
 
-// the zone a VLAN's interface goes in; the control plane's must accept input (SSH)
+// the zone a VLAN's interface goes in; the control plane needs one (its policies: rollback.py undoes a lockout)
 function zoneSelect(id, v, ctl, dis) {
   const cur = v.firewall || "";
   const opts = [...Object.keys(zones()).map((z) => [z, z]), ["", "none"]];
   if (!opts.some(([z]) => z === cur)) opts.unshift([cur, `${cur} (missing)`]);
   return `<select data-v="${id}" data-k="firewall"${dis} title="the firewall zone of this VLAN's interface on the APs${
-    ctl ? " (the control plane: its zone must accept input)" : ""}">${opts.map(([z, l]) => {
-      const off = ctl && (z === "" || (zones()[z] && zones()[z].input !== "ACCEPT"));
-      return `<option value="${esc(z)}"${z === cur ? " selected" : ""}${off ? " disabled" : ""}>${esc(l)}${off && z ? " (rejects input)" : ""}</option>`;
+    ctl ? " (the control plane: it needs one, and the server must be able to reach the APs through it)" : ""}">${opts.map(([z, l]) => {
+      const off = ctl && z === "";
+      return `<option value="${esc(z)}"${z === cur ? " selected" : ""}${off ? " disabled" : ""}>${esc(l)}</option>`;
     }).join("")}</select>`;
 }
 
@@ -1385,7 +1384,7 @@ function renderZones() {
   const ctlZone = (draft.vlans[controlVlan()] || {}).firewall;
   $("#zone-table tbody").innerHTML = Object.entries(zones()).map(([z, p]) => {
     const used = zoneUsers(z);
-    const pol = (k) => `<select data-z="${esc(z)}" data-p="${k}"${dis}${z === ctlZone && k === "input" ? " disabled title=\"the control plane's zone must accept input\"" : ""}>${
+    const pol = (k) => `<select data-z="${esc(z)}" data-p="${k}"${dis}>${
       options(POLICIES.map((x) => [x, x]), p[k])}</select>`;
     return `<tr><td><b>${esc(z)}</b>${z === ctlZone ? ' <span class="ctl-tag">control</span>' : ""}</td>
       <td>${pol("input")}</td><td>${pol("output")}</td><td>${pol("forward")}</td>
@@ -1478,8 +1477,8 @@ $("#vlan-control").addEventListener("change", (ev) => {
     (v.proto === "none" ? `\n\nIt is switched to dhcp (the APs get their address from the router).` : ""));
   if (!ok) return renderVlans();          // back to the current one
   if (v.proto === "none") v.proto = "dhcp";
-  if (!v.firewall || (zones()[v.firewall] || {}).input !== "ACCEPT") {
-    v.firewall = Object.keys(zones()).find((z) => zones()[z].input === "ACCEPT") || "";
+  if (!v.firewall) {
+    v.firewall = Object.keys(zones()).find((z) => zones()[z].input === "ACCEPT") || Object.keys(zones())[0] || "";
   }
   draft["control-vlan"] = id;
   for (const d of draft["access-points"]) syncHost(d);

@@ -303,8 +303,9 @@ which replace OpenWrt's own `lan` and `wan`.
 
 ### Good to know
 
-- The control plane can't be deleted, can't be *none*, and its zone must accept
-  input, or HomeSDN would lock itself out.
+- The control plane can't be deleted, can't be *none*, and needs a zone. If its
+  zone rejects or drops input, HomeSDN can't reach the APs by SSH: the apply
+  is rolled back on every AP and nothing is saved to `network.json`.
 - Switching a VLAN to *none* removes its network, gateway, zone, and the APs'
   addresses on it (it asks first).
 - Switching a VLAN from static to dhcp removes the addresses of the APs that

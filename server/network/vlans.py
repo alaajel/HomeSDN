@@ -137,10 +137,8 @@ def validate_vlans(network):
             errors.append(Problem("vlan_zone_unknown", f"VLAN {vlan_id}: firewall zone {zone!r} isn't in firewall-zones", vlan=vlan_id, zone=zone))
         if str(vlan_id) == control:
             if not zone:
-                errors.append(Problem("control_vlan_no_zone", f"VLAN {vlan_id} is the control plane: it needs a firewall zone that accepts input (SSH)", vlan=vlan_id))
-            elif zone in zones and isinstance(zones[zone], dict) and zones[zone].get("input") != "ACCEPT":
-                errors.append(Problem("control_vlan_zone_input", f"VLAN {vlan_id} is the control plane: its zone {zone} must accept input, "
-                              f"or the server is locked out (SSH)", vlan=vlan_id, zone=zone))
+                # (its policies are up to you: an apply that locks the server out is rolled back, rollback.py)
+                errors.append(Problem("control_vlan_no_zone", f"VLAN {vlan_id} is the control plane: it needs a firewall zone", vlan=vlan_id))
         if "\n" in str(settings.get("description", "")):
             errors.append(Problem("vlan_description_lines", f"VLAN {vlan_id}: the description must be one line", vlan=vlan_id))
         if has_prefix(settings):

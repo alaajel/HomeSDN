@@ -108,7 +108,8 @@ flash. Rules:
 
 - it must exist in `vlans` (and can't be removed while it's the control plane),
 - its `proto` is `static` or `dhcp`, never `none`,
-- its firewall zone must accept input (or HomeSDN couldn't reach the APs),
+- it needs a firewall zone (one whose `input` blocks SSH locks HomeSDN out:
+  the apply is rolled back),
 - every AP needs an address on it.
 
 Changing it moves the APs' management to another VLAN: every AP needs an
@@ -245,7 +246,8 @@ removed when the VLANs are applied.
 | `forward` | traffic routed between zones (wifi clients are bridged, not routed: this rarely matters on an AP) |
 
 Each policy is `ACCEPT`, `REJECT` or `DROP`. A VLAN joins a zone with its
-`firewall` field; the control plane's zone must have `input: ACCEPT`.
+`firewall` field. The control plane's zone must let HomeSDN in by SSH
+(`input: ACCEPT`), or an apply is rolled back.
 
 ### wifi-networks
 
@@ -353,7 +355,7 @@ say which:
   ones that have one) have a valid network (with its prefix) and a gateway inside
   it; an AP's own `proto` is static or dhcp, on an existing VLAN that isn't none; at most one VLAN is LAN
   untagged and at most one WAN untagged;
-- the control plane exists, isn't `none`, is in a zone that accepts input, and
+- the control plane exists, isn't `none`, is in a firewall zone, and
   every AP has an address on it; addresses are inside their VLAN, not its gateway,
   not shared;
 - firewall zones have valid names and policies, and the VLANs' zones exist;

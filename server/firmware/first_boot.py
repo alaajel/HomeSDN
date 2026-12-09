@@ -56,7 +56,7 @@ def control_plane(network=None):
     network = network or load_network()
     vid = control_vlan(network)
     v = network["vlans"][vid]
-    zone = str(v["firewall"])                  # validate_vlans: set, in firewall-zones, accepts input
+    zone = str(v["firewall"])                  # validate_vlans: set, in firewall-zones
     policies = network["firewall-zones"][zone]
     return {
         "@CONTROL_VLAN@": vid,

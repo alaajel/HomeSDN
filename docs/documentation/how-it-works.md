@@ -57,9 +57,10 @@ One VLAN is the **control plane** (VLAN 1 unless you change it). It is where:
 - new APs come up after a flash (by DHCP).
 
 It must be **static** (the APs get the addresses you give them) or **DHCP** (they
-get them from your router: reserve them there, so they don't change), and its
-firewall zone must accept input, or HomeSDN would lock itself out. HomeSDN
-refuses a configuration that breaks these rules.
+get them from your router: reserve them there, so they don't change), and it
+needs a firewall zone. HomeSDN refuses a configuration that breaks these rules.
+Its zone's policies are up to you: one that blocks SSH (input REJECT or DROP)
+locks HomeSDN out, and the apply is rolled back (see [Rollback](#rollback)).
 
 ## Applying
 
