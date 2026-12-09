@@ -14,7 +14,8 @@ on the Firmware page): what the newest feature HomeSDN uses needs:
     DSA bridge VLANs, the radios' "band"  21.02
 
 A new feature that needs a newer OpenWrt raises openwrt_min in project.toml.
-SNAPSHOT counts as newer than every release.
+SNAPSHOT (OpenWrt's development builds) isn't supported: it changes every
+day, so what's in it isn't certain; only releases are.
 """
 import re
 import tomllib
@@ -59,11 +60,21 @@ def at_least(version, minimum):
     return v >= parse(minimum)
 
 
+SNAPSHOT_WHY = "it changes every day; HomeSDN only works with stable releases"
+
+
+def is_snapshot(version):
+    return parse(version) == "snapshot"
+
+
 def supported(version):
+    """True / False (too old, or a snapshot); None when not known."""
+    if is_snapshot(version):
+        return False
     return at_least(version, minimum()[0])
 
 
 def info():
     """For the Firmware page: the minimum, and why."""
     version, why = minimum()
-    return {"min_version": version, "min_why": why}
+    return {"min_version": version, "min_why": why, "snapshot_why": SNAPSHOT_WHY}

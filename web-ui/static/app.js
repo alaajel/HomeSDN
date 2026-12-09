@@ -3116,9 +3116,11 @@ function owAtLeast(version, min) {
   return true;
 }
 const owSupport = () => (fw && fw.support) || { min_version: "" };
+const owSnapshot = (version) => /snapshot/i.test(String(version || ""));
 // what's wrong with running / building this version: [text] (empty: nothing)
 function owProblems(version) {
   const s = owSupport();
+  if (owSnapshot(version)) return [`an unstable release, not supported (${s.snapshot_why || "only stable releases are"})`];
   return s.min_version && owAtLeast(version, s.min_version) === false
     ? [`older than HomeSDN works with (${s.min_version} or newer: ${s.min_why})`] : [];
 }
@@ -3129,14 +3131,16 @@ function renderFirmware() {
   // version list (keep the choice); without the OpenWrt servers, the versions of built images
   const versions = fw.versions.length ? fw.versions : [...new Set(fw.images.map((i) => i.version))];
   const min = owSupport().min_version;
-  const usable = (v) => !min || owAtLeast(v, min) !== false;
+  const usable = (v) => !owSnapshot(v) && (!min || owAtLeast(v, min) !== false);
   let keep = $("#fw-version").value || fw.stable || versions[0] || "";
   if (!usable(keep)) keep = fw.stable || versions.find(usable) || keep;
   // versions older than HomeSDN works with: shown, not pickable
   $("#fw-version").innerHTML = versions.map((v) => {
     const old = !usable(v);
-    return `<option value="${esc(v)}" ${v === keep ? "selected" : ""}${old ? ` disabled title="older than ${esc(min)}: HomeSDN needs ${esc(min)} or newer"` : ""}>${
-      esc(v)}${v === fw.stable ? " (stable)" : ""}${old ? ` (too old: needs ${esc(min)}+)` : ""}</option>`;
+    const snap = owSnapshot(v);
+    return `<option value="${esc(v)}" ${v === keep ? "selected" : ""}${old ? ` disabled title="${esc(snap
+      ? `an unstable release: ${owSupport().snapshot_why || "only stable releases are supported"}` : `older than ${min}: HomeSDN needs ${min} or newer`)}"` : ""}>${
+      esc(v)}${v === fw.stable ? " (stable)" : ""}${old ? (snap ? " (unstable release: not supported)" : ` (too old: needs ${esc(min)}+)`) : ""}</option>`;
   }).join("");
   // (only when no version HomeSDN works with is offered: the old ones can't be picked)
   const probs = owProblems(fwVersion());

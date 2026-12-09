@@ -134,11 +134,12 @@ OpenWrt raises it.
 |---|---|
 | `parse(version)` | `(major, minor, patch)` from `"25.12.6"` or an AP's `"OpenWrt 25.12.6 r..."`; `"snapshot"`; `None` |
 | `minimum()` | `(version, why)` from `project.toml` |
-| `at_least(version, minimum)`, `supported(version)` | `True` / `False`, `None` when not known |
+| `at_least(version, minimum)` | `True` / `False`, `None` when not known |
+| `supported(version)`, `is_snapshot(version)` | too old or a SNAPSHOT: `False` (an unstable release, changing every day: only stable releases, `SNAPSHOT_WHY`) |
 | `info()` | for the Firmware page (`firmware()`'s `"support"`): `{"min_version", "min_why"}` |
 
-`service._version()` refuses a build or flash below `MIN_VERSION`
-(`openwrt_too_old`).
+`service._version()` refuses a build or flash of a SNAPSHOT
+(`openwrt_snapshot`) or below the minimum (`openwrt_too_old`).
 
 ## pending.py
 

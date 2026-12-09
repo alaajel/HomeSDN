@@ -825,6 +825,9 @@ class Server:
         version = str(version)
         if not VERSION_RE.fullmatch(version):
             raise Problem("version_invalid", f"not an OpenWrt version: {version!r}", version=version)
+        if openwrt_support.is_snapshot(version):
+            raise Problem("openwrt_snapshot", f"OpenWrt {version} is an unstable release, not supported: "
+                          f"{openwrt_support.SNAPSHOT_WHY}", version=version)
         if openwrt_support.supported(version) is False:
             least, why = openwrt_support.minimum()
             raise Problem("openwrt_too_old", f"OpenWrt {version} is older than HomeSDN works with: "
