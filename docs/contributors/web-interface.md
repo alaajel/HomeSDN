@@ -1,9 +1,259 @@
 # Web interface
 
-Two parts: `web-ui/web.py`, the HTTP side, and `web-ui/static/`, the page.
-Neither has logic of its own: the server decides ([Server API](server-api.md)).
+Two parts: `web-ui/web.py`, which serves the **HTTP API** and the page, and
+`web-ui/static/`, the page itself. Neither has logic of its own: every request
+calls one method of the `Server` class, which decides ([Server API](server-api.md)).
 
-## web-ui/web.py
+- [The HTTP API](#the-http-api): every `/api/...` request, what it needs,
+  takes and answers. The page uses only this, and an app uses it the same way.
+- [Inside web-ui/web.py](#inside-web-uiwebpy): how a request is handled.
+- [The page](#web-uistatic): `index.html`, `app.js`, `style.css`.
+
+## The HTTP API
+
+The API isn't versioned yet: an address or an answer can change between
+releases, along with the page.
+
+### Basics
+
+- **Base**: the address HomeSDN listens on, e.g. `http://127.0.0.1:8080`.
+  Behind a reverse proxy, its HTTPS address.
+- **JSON**: requests with a body send JSON (`Content-Type: application/json`),
+  at most 10 MB. Answers are JSON (`Cache-Control: no-store`), except the file
+  downloads.
+- **Reads** are `GET`; **changes** are `POST`, `PUT` or `DELETE`.
+- **Logging in**: `POST /api/login` sets the session cookie `owrt_session`;
+  send it with every request. There are no API keys: an app logs in like the
+  page, and its session shows in the user's Profile.
+- **Other sites**: a `POST`, `PUT` or `DELETE` whose `Origin` header names
+  another site is refused (403). An app that sends no `Origin` is fine.
+- **Permissions**: each request needs a permission (below); the server checks
+  it, whatever sends the request.
+
+```sh
+B=http://127.0.0.1:8080
+curl -s -c cookies -H "Content-Type: application/json" -X POST $B/api/login \
+     -d '{"username":"admin","password":"..."}'
+curl -s -b cookies $B/api/changes
+curl -s -b cookies -H "Content-Type: application/json" -X POST $B/api/jobs -d '{"changed": true}'
+```
+
+### Errors
+
+An error is `{"error": "<message>"}`, with a message written for a person:
+
+| Status | When |
+|---|---|
+| 400 | a bad request (a value that isn't allowed, a missing field, another job running); the message says why |
+| 401 | not logged in (`{"error": "login required", "setup": false}`), a wrong password, or no users yet (`{"error": "setup required", "setup": true}`: create the first admin) |
+| 403 | no permission for this, a request from another site, or setup is closed |
+| 404 | no such address, AP, job, user, session or file |
+| 429 | too many wrong passwords from this address: wait (the message says how long) |
+| 502 | OpenWrt's servers (versions, device list, builds) didn't answer |
+| 500 | a server error (the message has it) |
+
+### Jobs
+
+Long work (apply, build, flash, installing the server's key) runs as a
+**job**, one at a time. The request starts it and answers with the job; follow
+its log with `GET /api/jobs/<id>?offset=<n>` until `status` isn't `running`:
+
+```json
+{
+  "id": 7, "status": "running", "exit_code": null,
+  "steps": ["wifi"], "devices": ["ap-office"], "groups": [{"steps": ["wifi"], "devices": ["ap-office"]}],
+  "skip_unreachable": true,
+  "started": 1765300000.0, "finished": null,
+  "log": "...the log from offset on...", "offset": 2048,
+  "progress": {"label": "...", "value": 0.4, "busy": false}
+}
+```
+
+`status`: `running`, `ok` or `failed`. `offset`: pass it back to get only
+what's new. `progress`: firmware jobs only, else `null`.
+
+### Logins and you
+
+| Request | Needs | Body or query | Answer |
+|---|---|---|---|
+| `POST /api/login` | | `{"username", "password"}` | `{"ok": true}` and the session cookie; 401 wrong, 429 locked out |
+| `POST /api/logout` | | | `{"ok": true}`; the cookie is cleared |
+| `GET /api/me` | | | who is asking (below); works without a login |
+| `POST /api/me/password` | logged in | `{"current", "new"}` | `{"ok": true}`; your other sessions end |
+| `POST /api/setup` | no users yet | `{"username", "password"}` | the first admin is made: `{"ok": true}` and the cookie |
+| `POST /api/setup/import` | no users yet | an export (`.tar.gz`) as the body (`Content-Type: application/gzip`, at most 2 GiB) | `{"files": [...], "restarting": true}`: the server restarts with it |
+
+`GET /api/me`:
+
+```json
+{"login": true, "setup": false, "min_password": 8, "user": "admin",
+ "permissions": ["admin", "apply", "..."], "all_permissions": {"admin": "everything, ...", "...": "..."}}
+```
+
+`user`: the name; `""` when login is off (no users, started with
+`--no-login`: everything is allowed); `null` when not logged in.
+
+#### Sessions
+
+| Request | Needs | Body | Answer |
+|---|---|---|---|
+| `GET /api/sessions` | logged in | | `{"sessions": [session, ...]}`: yours |
+| `GET /api/sessions/all` | `admin` | | `{"sessions": [...]}`: everyone's |
+| `DELETE /api/sessions/<id>` | logged in; someone else's: `admin` | | `{"ended": true, "you": false}` (`you`: it was the one asking); 404 no such session |
+| `POST /api/sessions/end-others` | logged in | | `{"ended": 2}`: how many of yours were logged out |
+
+A session:
+
+```json
+{"id": "3f9a0c1d2e4b5a69", "user": "admin", "created": 1765300000.0, "last": 1765310000.0,
+ "expires": 1765396400.0, "address": "192.0.2.10", "agent": "Mozilla/5.0 ...", "current": true}
+```
+
+`id`: the start of the hash the server keeps of the session's token; it can't
+be used to log in. `expires`: when it ends if it isn't used again (`null`: no
+limit). `current`: the session asking.
+
+#### Users
+
+| Request | Needs | Body | Answer |
+|---|---|---|---|
+| `GET /api/users` | `admin` | | `{"users": [{"name", "permissions", "created"}], "permissions": {name: what it allows}}` |
+| `POST /api/users` | `admin` | `{"name", "password", "permissions": [...]}` | `{"ok": true}` |
+| `PUT /api/users/<name>` | `admin` | `{"permissions": [...]}` and/or `{"password"}` | `{"ok": true}`; a new password ends their sessions |
+| `DELETE /api/users/<name>` | `admin` | | `{"ok": true}`; not the only user |
+
+### The network (network.json)
+
+| Request | Needs | Body | Answer |
+|---|---|---|---|
+| `GET /api/config` | any permission | | `network.json` (see the [Configuration reference](configuration.md)); without `wifi` the passwords are `"********"`. Each AP also has `host` (its control-plane address; not saved) |
+| `PUT /api/config` | what the change touches | the whole `network.json` (as from `GET`) | `{"ok": true}`; 400 with the rule it breaks; 403 with the permission a part of the change needs |
+
+`PUT /api/config` takes the whole file: read it, change it, send it back.
+`"********"` passwords are kept as they are; `host` is ignored (it follows
+`addresses`); a `data_version` is refused. The permissions needed come from
+what differs: VLANs and zones `vlans`, wifi networks `wifi`, APs
+`access-points`, radios and country `channels`, usteer `roaming`, cron jobs
+`admin`.
+
+### Status and history
+
+| Request | Needs | Query | Answer |
+|---|---|---|---|
+| `GET /api/status` | `overview`, `access-points` or `reboot` | | every AP's last status (below) |
+| `POST /api/status/refresh` | `overview` | | the same, read from the APs now |
+| `GET /api/history` | `history` | `hours` (default 24, at most 2160), `mac` (all or part of one), `by` (`usteer`, `client`, `ignored`), `since` (a time: only newer, for following live) | the moves (below) |
+
+`GET /api/status`:
+
+```json
+{"updated": 1765300000.0, "devices": [
+  {"name": "ap-office", "host": "192.0.2.7", "online": true, "error": null,
+   "model": "...", "release": "OpenWrt 25.12.6 ...", "hostname": "ap-office", "uptime": 86400.0,
+   "build_id": "...", "setup_id": "...", "storage": "...",
+   "usteer": {"installed": true, "enabled": true, "running": true, "exit_code": null},
+   "radios": [{"iface": "phy0-ap0", "ssid": "MyWiFi", "band": "5 GHz", "channel": 36, "state": "ENABLED",
+               "clients": [{"mac": "...", "signal": -55, "tx_bytes": 0, "rx_bytes": 0, "connected_s": 120, "...": "..."}]}]}
+]}
+```
+
+An AP that can't be reached has `"online": false`, `error` (why, in words) and
+`error_detail`; `reflashing: true` while it's being flashed.
+
+`GET /api/history`: `{"moves": [...] (at most 1000), "total", "summary": {"moves", "usteer", "client", "ft", "full", "ap", "band", "ignored"}, "clients": [{"mac", "moves", "usteer", "ft", "last"}], "trackers": [...], "now"}`.
+With `since`: only `{"moves", "now", "trackers", "incremental": true}`.
+
+### The APs
+
+| Request | Needs | Body or query | Answer |
+|---|---|---|---|
+| `GET /api/radios` | `channels` | `?refresh` to read them again | `{"devices": {AP: {"caps": {band: {...}}, "age"} or {"error"}}, "countries": [...]}` |
+| `GET /api/ap-bands` | `wifi` | | `{AP: ["2_4G", "5G"] or null}` (`null`: not known, offline) |
+| `POST /api/devices/reboot` | `reboot` | `{"name"}` | `{"ok": true}`; not during an apply |
+| `POST /api/devices/forget-key` | `admin` | `{"name"}` | `{"ok": true}`: its next SSH host key is accepted |
+| `POST /api/firmware/detect` | `firmware` or `access-points` | `{"name"}` (a saved AP) or `{"host"}` (any address) | `{"type", "model"}` |
+
+#### Discovery
+
+| Request | Needs | Body | Answer |
+|---|---|---|---|
+| `GET /api/discovery` | `access-points` | | `{"enabled", "listening", "pending": [found APs], "events": [...], "ignored", "foreign", "server_id"}` |
+| `POST /api/discovery/scan` | `access-points` | | `{"ok": true}`: asks the network now |
+| `POST /api/discovery/adopt` | `access-points` | `{"address", "name"}` | `{"ok": true, "ap": {the new AP}}`; 404 not found there any more |
+| `POST /api/discovery/ignore` | `access-points` | `{"address"}`, or `{"reset": true}` to show all again | `{"ok": true}` |
+
+### Roaming and channels
+
+| Request | Needs | Body | Answer |
+|---|---|---|---|
+| `GET /api/usteer/defaults` | `roaming` | | usteer's default settings |
+| `POST /api/usteer/tune` | `roaming` | `{"samples": 5}` (1-30) | `{"current", "suggested", "report"}`: suggested usteer settings |
+| `POST /api/channels/plan` | `channels` | `{"samples": 10, "channels_2g": "1,6,11", "channels_5g": "all", "channels_6g": "all", "keep_width": false, "own_only": false, "ignore_radar": false}` | `{"bands": {band: {"rows", "conflicts", "width", "score", ...}}, "suggested": network.json with the plan, "changes": [...], "aps", "missing"}` |
+
+Both take about a second per sample (they read every AP). Nothing is saved:
+to use a suggestion, put it into `network.json` and save it with
+`PUT /api/config` (the plan's `suggested` is the whole file; the tune's
+`suggested` goes under `usteer`).
+
+### Apply
+
+| Request | Needs | Body or query | Answer |
+|---|---|---|---|
+| `GET /api/changes` | `apply` | | `{"changes": {AP: {step: reason}}, "plan": [{"steps", "devices"}], "auto_setup": [...]}` |
+| `GET /api/steps` | `apply` | | `{"steps": [...], "current_job": id or null}` |
+| `POST /api/jobs` | `apply` | `{"changed": true}` (what changed), or `{"steps": [...], "devices": [...]}` (`[]`: all); `"skip_unreachable"` (default `true`) | a job (see [Jobs](#jobs)); 400 nothing changed, or another job runs |
+| `GET /api/jobs/<id>` | `apply` or `firmware` | `?offset=` | the job and its log from `offset` |
+
+Steps: `hostname`, `vlans`, `wifi`, `radios`, `usteer`, `crontab`; in
+`changes` also `wifi:<section>`, one per band of a network.
+
+### Firmware
+
+| Request | Needs | Body or query | Answer |
+|---|---|---|---|
+| `GET /api/firmware` | `firmware` | `?groups=a,b` (the optional package groups chosen) | versions, package groups, built images (`matches`, `kept`, `mismatch`), the APs' types, the SSH keys, `current_job` |
+| `GET /api/firmware/profiles` | `firmware` or `access-points` | `?version=` (default: the stable one) | `{"version", "profiles": [{"id", "target", "title"}]}` |
+| `POST /api/firmware/build` | `firmware` | `{"profiles": [...], "version", "groups": [...]}` | a job |
+| `POST /api/firmware/flash` | `firmware` | `{"name", "version", "groups", "build": false}` | a job; it **wipes** the AP |
+| `POST /api/firmware/flash-all` | `firmware` | `{"confirm": "flash all", "version", "groups"}` | a job: every AP, one after the other |
+| `GET /api/firmware/download` | `firmware` | `?profile=&id=&file=` | the file |
+| `PUT /api/firmware/packages` | `firmware` | `{"groups": {name: {"description", "required", "packages": [...]}}}` | `{"ok": true, "groups": {...}}` |
+| `DELETE /api/firmware/packages` | `firmware` | | `{"ok": true}`: back to the default list |
+
+#### SSH keys
+
+| Request | Needs | Body | Answer |
+|---|---|---|---|
+| `GET /api/ssh-keys` | `firmware` or `admin` | | `{"keys": [{"file", "type", "comment", "fingerprint"}], "can_edit"}` |
+| `POST /api/ssh-keys` | `admin` | `{"name", "key"}` (a public key line) | `{"ok": true, "file"}` |
+| `DELETE /api/ssh-keys/<file>` | `admin` | | `{"ok": true}` |
+| `POST /api/ssh/install-server-key` | `admin` | | a job: the server's key onto every AP |
+
+### The server
+
+| Request | Needs | Body | Answer |
+|---|---|---|---|
+| `GET /api/settings` | `admin` | | `{"settings", "defaults", "limits", "restart_needed", "restart_pending", "running", "server_key", "import_pending"}` |
+| `PUT /api/settings` | `admin` | `{"settings": {...all of them...}}` | `{"ok": true, "restart": [options that need a restart]}`; 400 with the option that's wrong |
+| `DELETE /api/settings` | `admin` | | the same: back to the defaults |
+| `POST /api/server/restart` | `admin` | | `{"restarting": true}`; 400 during a job |
+| `GET /api/data/export` | `admin` | | all of `data/` as a `.tar.gz` (it has the wifi passwords and keys) |
+| `POST /api/data/import` | `admin` | an export as the body (`Content-Type: application/gzip`, at most 2 GiB) | `{"files", "restarting"}`; one from a newer HomeSDN is refused (400) |
+| `GET /api/about` | logged in | | `{"name", "version", "commit", "branch", "date", "modified", "python", "license", "license_name", "copyright", "authors", "source_url"}` |
+| `GET /api/project` | | | `{"name", "license", "license_name"}`; works without a login |
+| `GET /license` | | | the license text |
+| `GET /docs/...` | | | this documentation |
+
+### Other addresses
+
+- `/` and each page's name (`/overview`, `/wifi`, `/profile`, ... in `TABS`):
+  the page, `index.html`; it opens the page named in the address.
+- `/static/...`: the page's files. `/docs/...`: this documentation.
+- `/login`, `/setup`: the login and first-run pages.
+- Without a login only these answer: the login and setup pages and their
+  files (`PUBLIC_GET`), `/license`, `/api/project`, `/api/me` and `/docs/...`.
+
+## Inside web-ui/web.py
 
 Python's own `http.server` (a `ThreadingHTTPServer`, one thread per request),
 no framework. `server/server.py` calls, in order:
@@ -22,8 +272,7 @@ no framework. `server/server.py` calls, in order:
 
 1. `do_GET` / `do_POST` / `do_PUT` / `do_DELETE` hand it to `_guard`, which turns
    the server's exceptions into HTTP statuses
-   ([Server API > Conventions](server-api.md#conventions)) and anything else
-   into a 500 with the error.
+   ([Errors](#errors)) and anything else into a 500 with the error.
 2. A changing request (POST, PUT, DELETE) goes through `_changing` first: it's
    refused when it comes from another site (`_same_origin`: the browser's
    `Origin` must be this server's `Host`), and needs a login except for login,
@@ -48,17 +297,6 @@ no framework. `server/server.py` calls, in order:
 | `_client()` | the client's address; behind a trusted reverse proxy (settings `login.trusted_proxies`) the last `X-Forwarded-For` entry |
 | `_session_cookie(token, max_age)`, `_send_session(token)` | the login cookie (below) |
 
-### Addresses
-
-- `/` and each page's name (`/overview`, `/wifi`, ... in `TABS`): the page,
-  `index.html`. The page shows the right tab from the address.
-- `/static/...`: the page's files. `/docs/...`: this documentation.
-- `/api/...`: the server's methods, listed with each method in
-  [Server API](server-api.md#the-methods).
-- Without a login only `PUBLIC_GET` (the login and setup pages, their files,
-  `/license`, `/api/project`), `/api/me` (it says there's no login) and
-  `/docs/...` answer.
-
 ### The login cookie
 
 The server makes the session (`Server.login()` returns a random token, and
@@ -67,32 +305,6 @@ keeps only its hash). `_send_session` puts the token in the cookie
 sites' requests don't carry it), `Path=/`, and a `Max-Age` of the longest a
 session lasts. On each request the token goes back to the server
 (`user_of()`), which checks it.
-
-### Using the API from an app
-
-An app or script uses the API exactly as the page does; there are no API keys
-or other ways to log in:
-
-1. `POST /api/login` with `{"username": "...", "password": "..."}`: the answer
-   sets the session cookie (`owrt_session`).
-2. Send that cookie with every request. Reads are `GET`; changes are `POST`,
-   `PUT` or `DELETE` with a JSON body.
-3. `POST /api/logout` when done (or let the session end on its own).
-
-```sh
-B=http://127.0.0.1:8080
-curl -s -c cookies -H "Content-Type: application/json" -X POST $B/api/login \
-     -d '{"username":"admin","password":"..."}'
-curl -s -b cookies $B/api/status
-```
-
-It's a session like a browser's: it shows in the user's Profile (named after
-the app's User-Agent), lasts as long as the session settings allow, and can be
-ended there. It has exactly the user's permissions. A changing request with an
-`Origin` header from another site is refused; an app that sends none is fine.
-The addresses and answers aren't versioned yet: they change with the page.
-
-Every request, with what it takes and answers: [HTTP API](http-api.md).
 
 ## web-ui/static/
 

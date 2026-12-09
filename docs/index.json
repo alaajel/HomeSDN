@@ -16,8 +16,7 @@
         { "id": "contributors",    "title": "Overview",                "file": "contributors/overview.md",      "section": "Contributors" },
         { "id": "architecture",    "title": "Architecture",            "file": "contributors/architecture.md",  "section": "Contributors" },
         { "id": "server-api",      "title": "Server API",              "file": "contributors/server-api.md",    "section": "Contributors" },
-        { "id": "web-interface",   "title": "Web interface",           "file": "contributors/web-interface.md", "section": "Contributors" },
-        { "id": "http-api",        "title": "HTTP API",                "file": "contributors/http-api.md",      "section": "Contributors" },
+        { "id": "web-interface",   "title": "Web interface and API",   "file": "contributors/web-interface.md", "section": "Contributors" },
         { "id": "data-files",      "title": "Data files",              "file": "contributors/data-files.md",    "section": "Contributors" },
         { "id": "apply-steps",     "title": "Apply steps",             "file": "contributors/apply-steps.md",   "section": "Contributors" },
         { "id": "core-modules",    "title": "Core modules",            "file": "contributors/core-modules.md",  "section": "Contributors" }

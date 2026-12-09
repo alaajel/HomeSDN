@@ -1,12 +1,14 @@
 # Server API
 
 `server/service.py` holds the `Server` class: everything HomeSDN can do, one
-plain method per action, for any way in. The web interface
-([Web interface](web-interface.md)) only turns requests into these calls; the
-requests themselves, with their bodies and answers, are in
-[HTTP API](http-api.md).
+plain method per action, for any way in. The web interface only turns HTTP
+requests into these calls; each method below names its request, and the
+requests' bodies and answers are in
+[Web interface and API](web-interface.md#the-http-api).
 
-The object is made once, in `server/server.py`, with the running parts:
+## The object
+
+Made once, in `server/server.py`, with the running parts:
 
 ```python
 Server(auth, monitor, jobs, tracker, auto_setup=None, beacon=None, discovery=None)
@@ -18,197 +20,526 @@ Server(auth, monitor, jobs, tracker, auto_setup=None, beacon=None, discovery=Non
 | `monitor` | `status.StatusMonitor`: the APs' status, and the SSH connections (`monitor.manager`) |
 | `jobs` | `jobs.JobRunner`: apply, build and flash jobs |
 | `tracker` | `tracker.Tracker`: the client move history |
-| `auto_setup`, `beacon`, `discovery` | the automatic setup, beacon requests and discovery (optional) |
-
+| `auto_setup` | `auto_setup.AutoSetup`: setting flashed and adopted APs up again (optional) |
+| `beacon` | `beacon.BeaconRequester`: told about new settings (optional) |
+| `discovery` | `discovery.Discovery`: finding new APs (optional; without it the discovery methods say it isn't running) |
 
 ## Conventions
 
-Every method that acts for someone takes **`user`** first:
+**`user`**, the first argument of every method that acts for someone:
 
 | `user` | Means |
 |---|---|
 | a name | that logged-in user |
-| `""` | login is off (started with `--no-login` and no users yet): everything is allowed |
-| `None` | not logged in: only login, setup and `me` work |
+| `""` | login is off (started with `--no-login` and no users yet): every permission is allowed |
+| `None` | not logged in: only the login, setup, `me` and public methods work |
 
-A method returns plain data (dicts, lists, strings) or raises one of these;
-the web interface turns each into an HTTP status:
+**Answers**: plain data (dicts, lists, strings, numbers), ready to be sent as
+JSON. A few return a file path or a tuple for the way in to send.
+
+**Errors**: a method raises one of these; the web interface turns each into an
+HTTP status. Messages are shown to users as they are: they say what's wrong
+and what to do.
 
 | Raises | When | HTTP |
 |---|---|---|
-| `Forbidden` | the user lacks the permission (`.perms`: what it needs) | 403 |
-| `NotFound` | no such AP, job, image, ... | 404 |
-| `Unavailable` | an outside service didn't answer (OpenWrt's servers) | 502 |
-| `LoginFailed` | a login or setup was refused; `.reason`: `locked` (too many wrong passwords), `wrong`, `closed` (no setup now) | 429, 401, 403 |
-| `ValueError` | a bad request; the message says why, in words for the user | 400 |
+| `Forbidden` | the user lacks the permission (`.perms`: the permissions that would do) | 403 |
+| `NotFound` | no such job, session, image, page, or found AP | 404 |
+| `Unavailable` | something outside didn't answer: OpenWrt's servers, or discovery isn't running | 502 |
+| `LoginFailed` | a login or setup refused; `.reason`: `locked` (too many wrong passwords), `wrong`, `closed` (no setup now) | 429, 401, 403 |
+| `ValueError` | a bad request: a value that isn't allowed, an unknown AP or user, nothing to do | 400 |
 | `RuntimeError` | another job is running | 400 |
 
-Messages are shown to the user as they are: write them for a person, saying
-what's wrong and what to do.
-
-A **session** is named by an `id`: the first 16 characters of the hash the
-server keeps of its token. It identifies the session in the lists and to end
-it, but can't be turned back into a login.
-
-**Permissions** are checked inside each method with `self.need(user, "perm",
-...)` (any one of them is enough) or `self.can(user, "perm")`. Never only in
-the way in: the method is the boundary. The permissions are listed in
+**Permissions** are checked inside each method, never only in the way in:
+`self.need(user, "a", "b")` raises `Forbidden` unless the user has one of
+them; `self.can(user, "a")` answers yes or no. The permissions:
 [How it works](how-it-works.md#logins-and-permissions).
 
-**Jobs**: long work (apply, build, flash) runs as a job in the background.
-The method starts it and returns the job (`id`, `status`, ...); the log is
-read with `job()`. Only one job runs at a time.
+**Jobs**: long work (apply, build, flash, installing the server's key) runs in
+the background, one job at a time. The method starts it and returns
+`job.to_dict()` (`id`, `status`, `log`, ...); it raises `RuntimeError` when
+another job runs. The log is read with `job()`.
 
-## The methods
+**Sessions** are named by an `id`: the first 16 characters of the hash the
+server keeps of the session's token. It identifies a session to list or end
+it, and can't be turned back into a login.
 
-*Needs*: the permissions, any one of them. *Web*: the request in
-`web-ui/web.py` that calls it.
+## For the way in
 
-**For the way in** (no user):
+Not actions: what a way in needs to know to handle a request. No `user`.
 
-| Method | Does | Web |
-|---|---|---|
-| `user_of(token)` | who a session token belongs to (`user` above) | every request, from the cookie |
-| `needs_setup()` | no users yet: only creating the first admin works | |
-| `login_on()` | there are users, so a login is needed | |
-| `session_seconds()` | the longest a session lasts (the cookie's lifetime) | |
-| `access_summary()` | users and login state, for the start message | |
+#### `user_of(token)`
 
-**Logins and users:**
+Who a session token belongs to. **Returns** a user name, `""` (login off), or
+`None` (no token, or one that isn't a live session; an expired one is ended).
+Using a session counts as activity: it extends its idle limit.
 
-| Method | Needs | Does | Web |
-|---|---|---|---|
-| `me(user)` | | who is asking, their permissions, the password rules | `GET /api/me` |
-| `login(address, username, password, agent)` | | a session token, or `LoginFailed`; wrong passwords lock the address out for a while. `agent`: the browser or app (its User-Agent), shown in the sessions | `POST /api/login` |
-| `setup(address, username, password, agent)` | no users yet | creates the first admin, returns its token | `POST /api/setup` |
-| `setup_import(address, fileobj)` | no users yet | restores an export instead, then restarts | `POST /api/setup/import` |
-| `logout(token)` | | ends the session | `POST /api/logout` |
-| `change_password(user, token, current, new)` | logged in | the user's own password; other sessions of theirs end | `POST /api/me/password` |
-| `sessions(user, token)` | logged in | the user's own sessions; `current`: the one asking (Profile) | `GET /api/sessions` |
-| `all_sessions(user, token)` | `admin` | every user's sessions (the Users page) | `GET /api/sessions/all` |
-| `end_session(user, token, session_id)` | logged in; another user's: `admin` | logs that session out | `DELETE /api/sessions/<id>` |
-| `end_other_sessions(user, token)` | logged in | logs out every session of yours but this one | `POST /api/sessions/end-others` |
-| `users(user)` | `admin` | the users and the permission list | `GET /api/users` |
-| `add_user(user, name, password, permissions)` | `admin` | | `POST /api/users` |
-| `update_user(user, name, permissions, password)` | `admin` | either or both | `PUT /api/users/<name>` |
-| `remove_user(user, name)` | `admin` | not the only user | `DELETE /api/users/<name>` |
+#### `needs_setup()`
 
-**The network** (`network.json`):
+**Returns** `True` while there are no users (and the server wasn't started with
+`--no-login`): only `setup()` and `setup_import()` work then.
 
-| Method | Needs | Does | Web |
-|---|---|---|---|
-| `config(user)` | any permission | `network.json`; without `wifi` the passwords are hidden | `GET /api/config` |
-| `save_config(user, new)` | what the change touches | checks and saves it; the permissions come from what differs (`required_permissions` in `server/network_config.py`); hidden passwords are put back | `PUT /api/config` |
+#### `login_on()`
 
-**Status and history:**
+**Returns** `True` when there are users, so a login is needed.
 
-| Method | Needs | Does | Web |
-|---|---|---|---|
-| `status(user)` | `overview`, `access-points` or `reboot` | every AP's status and clients (the status monitor's last read) | `GET /api/status` |
-| `refresh_status(user)` | `overview` | reads every AP now | `POST /api/status/refresh` |
-| `history(user, hours, mac, since, by)` | `history` | client moves; `since`: only newer ones (the page adds them to what it has) | `GET /api/history` |
+#### `session_seconds()`
 
-**The APs:**
+**Returns** how long a session can last at most, in seconds: the login
+cookie's lifetime. With no limit (settings `sessions.idle_hours` 0): ten years.
 
-| Method | Needs | Does | Web |
-|---|---|---|---|
-| `radios(user, refresh)` | `channels` | each AP's radio capabilities (cached) and the countries | `GET /api/radios` |
-| `ap_bands(user)` | `wifi` | the bands each AP has a radio for | `GET /api/ap-bands` |
-| `reboot(user, name)` | `reboot` | not during an apply | `POST /api/devices/reboot` |
-| `forget_host_key(user, name)` | `admin` | accepts the AP's next SSH host key | `POST /api/devices/forget-key` |
-| `detect(user, name, host)` | `firmware` or `access-points` | an AP's model and OpenWrt device type | `POST /api/firmware/detect` |
-| `discovered(user)` | `access-points` | APs found on the network, not managed yet | `GET /api/discovery` |
-| `discovery_scan(user)` | `access-points` | asks the network now | `POST /api/discovery/scan` |
-| `adopt(user, address, name)` | `access-points` | adds a found AP; it's set up by itself | `POST /api/discovery/adopt` |
-| `ignore_discovered(user, address, reset)` | `access-points` | hides one, or shows all again | `POST /api/discovery/ignore` |
+#### `access_summary()`
 
-**Roaming and channels:**
+**Returns** `{"users": n, "no_login": bool}`, for the message the server prints
+when it starts.
 
-| Method | Needs | Does | Web |
-|---|---|---|---|
-| `usteer_defaults(user)` | `roaming` | usteer's default settings | `GET /api/usteer/defaults` |
-| `tune_usteer(user, samples)` | `roaming` | suggested usteer values from the clients' signals | `POST /api/usteer/tune` |
-| `plan_channels(user, samples, channels_2g, channels_5g, channels_6g, keep_width, own_only, ignore_radar)` | `channels` | a channel plan | `POST /api/channels/plan` |
+## Logins and you
 
-**Apply and jobs:**
+#### `me(user)`
 
-| Method | Needs | Does | Web |
-|---|---|---|---|
-| `pending_changes(user)` | `apply` | what needs applying, per AP and step, and the plan | `GET /api/changes` |
-| `steps(user)` | `apply` | the steps, and the job running now | `GET /api/steps` |
-| `apply(user, changed, steps, devices, skip_unreachable)` | `apply` | starts a job: what changed, or these steps on these APs | `POST /api/jobs` |
-| `job(user, job_id, offset)` | `apply` or `firmware` | a job and its log from `offset` | `GET /api/jobs/<id>` |
+Who is asking. **Needs** nothing (works without a login). **Returns**
+`{"login", "setup", "min_password", "user", "permissions", "all_permissions"}`:
+whether a login is needed, whether setup is, the shortest password, the user,
+their permissions (all of them with login off), and every permission with what
+it allows. **HTTP** `GET /api/me`.
 
-**Firmware and SSH keys:**
+#### `login(address, username, password, agent="")`
 
-| Method | Needs | Does | Web |
-|---|---|---|---|
-| `firmware(user, groups)` | `firmware` | versions, package groups, built images and whether each matches | `GET /api/firmware` |
-| `firmware_file(user, profile, build_id, file_name)` | `firmware` | the path of a built file, to download | `GET /api/firmware/download` |
-| `firmware_profiles(user, version)` | `firmware` or `access-points` | OpenWrt's device types | `GET /api/firmware/profiles` |
-| `build(user, profiles, version, groups)` | `firmware` | a job: build images | `POST /api/firmware/build` |
-| `flash(user, name, version, groups, build)` | `firmware` | a job: flash one AP (wipes it) | `POST /api/firmware/flash` |
-| `flash_all(user, confirm, version, groups)` | `firmware` | a job: flash every AP; `confirm` must be `flash all` | `POST /api/firmware/flash-all` |
-| `save_packages(user, groups)` | `firmware` | the edited package groups | `PUT /api/firmware/packages` |
-| `reset_packages(user)` | `firmware` | back to the default list | `DELETE /api/firmware/packages` |
-| `ssh_keys(user)` | `firmware` or `admin` | the keys put into images (`can_edit` for admins) | `GET /api/ssh-keys` |
-| `add_ssh_key(user, name, key)` | `admin` | | `POST /api/ssh-keys` |
-| `delete_ssh_key(user, name)` | `admin` | | `DELETE /api/ssh-keys/<name>` |
-| `install_server_key(user)` | `admin` | a job: the server's key onto every AP | `POST /api/ssh/install-server-key` |
+Logs in. **Needs** nothing.
+- `address`: the client's address (wrong passwords lock that address out);
+  `agent`: the browser or app (its User-Agent), shown in the sessions list.
+- **Returns** a new session token (a string).
+- **Raises** `LoginFailed("locked")` after too many wrong passwords from that
+  address (the message says how long to wait); `LoginFailed("wrong")` for a
+  wrong name or password, after a one second pause.
+- **HTTP** `POST /api/login` (the token goes into the cookie).
 
-**The server and its data:**
+#### `setup(address, username, password, agent="")`
 
-| Method | Needs | Does | Web |
-|---|---|---|---|
-| `settings(user)` | `admin` | the settings, defaults, limits, what needs a restart | `GET /api/settings` |
-| `save_settings(user, new, check_listen)` | `admin` | checks, saves and uses them; returns what only changes after a restart | `PUT /api/settings` |
-| `reset_settings(user)` | `admin` | back to the defaults | `DELETE /api/settings` |
-| `export_data(user)` | `admin` | a `.tar.gz` of `data/` | `GET /api/data/export` |
-| `import_data(user, fileobj)` | `admin` | stages an export (one from a newer HomeSDN is refused), then restarts; the restart converts an older one | `POST /api/data/import` |
-| `restart(user)` | `admin` | the process starts again with the same options (not during a job) | `POST /api/server/restart` |
+The first run: makes the first user, an admin, and logs them in. **Needs** no
+users yet.
+- **Returns** the new session token.
+- **Raises** `LoginFailed("closed")` when there are users already;
+  `ValueError` for a name or password that isn't allowed.
+- **HTTP** `POST /api/setup`.
 
-**Anyone** (no login needed, also on the login page):
+#### `setup_import(address, fileobj)`
 
-| Method | Does | Web |
-|---|---|---|
-| `about(user)` | name, version, commit, Python, copyright (logged in) | `GET /api/about` |
-| `project()` | the name and license | `GET /api/project` |
-| `doc_file(rel)` | a file of this documentation | `GET /docs/...` |
-| `license_text()` | the license | `GET /license` |
+The first run, from a backup instead: stages an export (an open file) and
+restarts the server with it. **Needs** no users yet.
+- **Returns** `{"files": [...], "restarting": True}`.
+- **Raises** `LoginFailed("closed")` when there are users; `ValueError` for a
+  file that isn't an export, or one from a newer HomeSDN.
+- **HTTP** `POST /api/setup/import`.
+
+#### `logout(token)`
+
+Ends that session (nothing when it isn't one). **HTTP** `POST /api/logout`.
+
+#### `change_password(user, token, current, new)`
+
+The user's own password. **Needs** a login. The other sessions of the user end;
+`token`'s stays. **Raises** `ValueError` with login off, for a wrong current
+password, or a new one that's too short. **HTTP** `POST /api/me/password`.
+
+### Sessions
+
+#### `sessions(user, token)`
+
+The user's own sessions. **Needs** a login. **Returns**
+`{"sessions": [{"id", "user", "created", "last", "expires", "address", "agent", "current"}]}`,
+last used first; `current`: `token`'s. With login off: `{"sessions": []}`.
+**Raises** `Forbidden` when not logged in. **HTTP** `GET /api/sessions`.
+
+#### `all_sessions(user, token)`
+
+Every user's sessions, the same way. **Needs** `admin`. **HTTP**
+`GET /api/sessions/all`.
+
+#### `end_session(user, token, session_id)`
+
+Logs one session out. **Needs** a login; another user's session: `admin`.
+- **Returns** `{"ended": True, "you": bool}`; `you`: it was `token`'s own.
+- **Raises** `Forbidden`; `NotFound` when there's no such session (it may have
+  ended already).
+- **HTTP** `DELETE /api/sessions/<id>`.
+
+#### `end_other_sessions(user, token)`
+
+Logs out every session of the user but `token`'s. **Needs** a login. **Returns**
+`{"ended": n}`. **HTTP** `POST /api/sessions/end-others`.
+
+### Users
+
+All need `admin`. The checks are `auth`'s: they raise `ValueError` for a name
+that isn't allowed (letters, digits, `.`, `_`, `-`, up to 32), a password that's
+too short, an unknown permission, or an unknown user.
+
+#### `users(user)`
+
+**Returns** `{"users": [{"name", "permissions", "created"}], "permissions": {name: what it allows}}`.
+**HTTP** `GET /api/users`.
+
+#### `add_user(user, name, password, permissions)`
+
+A new user. **Raises** `ValueError` also when the name is taken. **HTTP**
+`POST /api/users`.
+
+#### `update_user(user, name, permissions=None, password=None)`
+
+New permissions, a new password, or both (`None`: unchanged). A new password
+ends that user's sessions. **Raises** `ValueError` also when it would leave no
+admin. **HTTP** `PUT /api/users/<name>`.
+
+#### `remove_user(user, name)`
+
+Removes a user; their sessions end. **Raises** `ValueError` for the only user
+(without users the login is off and anyone could set the server up again) or
+the last admin. **HTTP** `DELETE /api/users/<name>`.
+
+## The network
+
+#### `config(user)`
+
+`network.json`. **Needs** any permission. **Returns** the file's contents (no
+`data_version`), each AP with `host` (its control-plane address, worked out);
+without `wifi` every password is `"********"`. **Raises** `Forbidden` for a
+user with no permissions. **HTTP** `GET /api/config`.
+
+#### `save_config(user, new)`
+
+Saves a whole new `network.json`.
+1. `host` is worked out again from `addresses`; an AP that moved by DHCP since
+   the page loaded keeps its new address.
+2. `"********"` passwords are put back; a new AP type must be an OpenWrt device.
+3. The permissions it needs come from what differs
+   (`network_config.required_permissions()`).
+4. It's checked (`validate_config()`) and written; what was applied follows
+   renamed and removed APs.
+
+- **Needs** what the change touches: `vlans`, `wifi`, `access-points`,
+  `channels`, `roaming`, cron jobs `admin`.
+- **Raises** `Forbidden` naming the permissions missing; `ValueError` for the
+  first rule it breaks (or a `data_version` in it).
+- **HTTP** `PUT /api/config`.
+
+## Status and history
+
+#### `status(user)`
+
+Every AP's last status, from the status monitor (it isn't read now). **Needs**
+`overview`, `access-points` or `reboot`. **Returns** `{"updated", "devices": [...]}`.
+**HTTP** `GET /api/status`.
+
+#### `refresh_status(user)`
+
+The same, read from every AP now, offline ones too. **Needs** `overview`.
+**HTTP** `POST /api/status/refresh`.
+
+#### `history(user, hours=None, mac="", since=None, by="")`
+
+Client moves. **Needs** `history`.
+- `hours`: how far back (default 24, between 1 and 2160); `mac`: all or part of
+  one; `by`: `usteer`, `client`, `ignored` (usteer requests not followed), else
+  all; `since`: a time, for only what's newer.
+- **Returns** `{"moves" (at most 1000), "total", "summary", "clients", "trackers", "now"}`;
+  with `since`: `{"moves", "now", "trackers", "incremental": True}`. Each move's
+  APs are named.
+- **HTTP** `GET /api/history`.
+
+## The APs
+
+#### `radios(user, refresh=False)`
+
+What each AP's radios can do, for the Channels page. **Needs** `channels`.
+**Returns** `{"devices": {AP: {"caps": {band: ...}, "age"} or {"error"}}, "countries": [...]}`;
+read from the APs at most every `radio_info_cache_s` (unless `refresh`); an
+offline AP keeps what was last read. **HTTP** `GET /api/radios`.
+
+#### `ap_bands(user)`
+
+The bands each AP has a radio for (from its wireless config, cached the same
+way), for the Wi-Fi page's warning. **Needs** `wifi`. **Returns**
+`{AP: ["2_4G", "5G", ...] or None}` (`None`: not known). **HTTP** `GET /api/ap-bands`.
+
+#### `reboot(user, name)`
+
+Reboots an AP (in the background, so the answer comes first). **Needs**
+`reboot`. **Raises** `ValueError` for an unknown AP, or while an apply runs.
+**HTTP** `POST /api/devices/reboot`.
+
+#### `forget_host_key(user, name)`
+
+Forgets an AP's SSH host key, so its next one is accepted (after replacing or
+reflashing it by hand). **Needs** `admin`: a new key could be an impostor's.
+**Raises** `ValueError` for an unknown AP. **HTTP** `POST /api/devices/forget-key`.
+
+#### `detect(user, name=None, host=None)`
+
+An AP's model and OpenWrt device type, over SSH: a saved AP by `name`, or any
+address by `host`. **Needs** `firmware` or `access-points`. **Returns**
+`{"type", "model"}`. **Raises** `ValueError` for an unknown AP or when it can't
+be read. **HTTP** `POST /api/firmware/detect`.
+
+### Discovery
+
+All need `access-points`, and raise `Unavailable` when discovery isn't running
+(except `discovered()`, which then says it's off).
+
+#### `discovered(user)`
+
+**Returns** `{"enabled", "listening", "pending": [APs found], "events": [...], "ignored", "foreign", "server_id"}`.
+**HTTP** `GET /api/discovery`.
+
+#### `discovery_scan(user)`
+
+Asks the network now. **HTTP** `POST /api/discovery/scan`.
+
+#### `adopt(user, address, name=None)`
+
+Manages a found AP: checked again over SSH, added to `network.json`, then set
+up by itself. **Returns** the new AP. **Raises** `NotFound` when it isn't found
+there any more; `ValueError` when it can't be reached. **HTTP**
+`POST /api/discovery/adopt`.
+
+#### `ignore_discovered(user, address=None, reset=False)`
+
+Hides a found AP until the server restarts; `reset`: shows them all again.
+**Raises** `NotFound` for an address with nothing found. **HTTP**
+`POST /api/discovery/ignore`.
+
+## Roaming and channels
+
+`tune_usteer()` and `plan_channels()` read every reachable AP for a while
+(about a second per sample) and save nothing; they **raise** `ValueError` when
+no AP can be reached.
+
+#### `usteer_defaults(user)`
+
+usteer's default settings, talking on the control plane. **Needs** `roaming`.
+**HTTP** `GET /api/usteer/defaults`.
+
+#### `tune_usteer(user, samples=5)`
+
+Suggested usteer settings from the signal each AP hears from the clients.
+**Needs** `roaming`. `samples`: 1 to 30. **Returns**
+`{"current", "suggested", "report"}`. **HTTP** `POST /api/usteer/tune`.
+
+#### `plan_channels(user, samples=10, channels_2g="1,6,11", channels_5g="all", channels_6g="all", keep_width=False, own_only=False, ignore_radar=False)`
+
+A channel and width plan. **Needs** `channels`.
+- `samples`: 1 to 60; `channels_*`: the channels to choose from; `keep_width`:
+  don't change widths; `own_only`: only count the clients of these APs;
+  `ignore_radar`: also use channels where radar was seen.
+- **Returns** `{"bands", "suggested", "changes", "aps", "missing"}`;
+  `suggested` is the whole `network.json` with the plan (passwords hidden
+  without `wifi`), `missing` the APs not read.
+- **HTTP** `POST /api/channels/plan`.
+
+## Apply
+
+#### `pending_changes(user)`
+
+What needs applying. **Needs** `apply`. **Returns**
+`{"changes": {AP: {step: reason}}, "plan": [{"steps", "devices"}], "auto_setup": [...]}`.
+**HTTP** `GET /api/changes`.
+
+#### `steps(user)`
+
+**Needs** `apply`. **Returns** `{"steps": [...], "current_job": id or None}`.
+**HTTP** `GET /api/steps`.
+
+#### `apply(user, changed=False, steps=None, devices=None, skip_unreachable=None)`
+
+Starts an apply job. **Needs** `apply`.
+- `changed`: what changed since the last apply, each AP with only its steps;
+  otherwise `steps` on `devices` (`[]`: every AP). `skip_unreachable`:
+  offline APs are skipped and stay pending (`None`: yes); `False`: stop.
+- **Returns** the job.
+- **Raises** `ValueError` when nothing changed, or for unknown steps or APs;
+  `RuntimeError` when a job runs.
+- **HTTP** `POST /api/jobs`.
+
+#### `job(user, job_id, offset=0)`
+
+A job, with its log from `offset` (the answer's `offset` is where to go on
+from). **Needs** `apply` or `firmware`. **Raises** `NotFound`. **HTTP**
+`GET /api/jobs/<id>`.
+
+## Firmware
+
+`version` is an OpenWrt version (`25.12.6`, `SNAPSHOT`, ...) or `None` for the
+current stable one; it raises `ValueError` when it isn't one, `Unavailable`
+when OpenWrt's servers can't be asked. `groups`: the optional package groups
+(the required ones are always in).
+
+#### `firmware(user, groups=())`
+
+Everything the Firmware page shows. **Needs** `firmware`. **Returns** the
+versions, package groups, built images (each with `matches`, `mismatch` and
+`kept`), the APs and their types, the SSH keys, and `current_job` (a build or
+flash running). **HTTP** `GET /api/firmware`.
+
+#### `firmware_file(user, profile, build_id, file_name)`
+
+**Needs** `firmware`. **Returns** the path of one file of a build, to send.
+**Raises** `NotFound` (deleted, or not a file of that build). **HTTP**
+`GET /api/firmware/download`.
+
+#### `firmware_profiles(user, version="")`
+
+OpenWrt's device types. **Needs** `firmware` or `access-points`. **Returns**
+`{"version", "profiles": [{"id", "target", "title"}]}`. **Raises**
+`Unavailable`. **HTTP** `GET /api/firmware/profiles`.
+
+#### `build(user, profiles, version=None, groups=())`
+
+A job: builds images for these device types. **Needs** `firmware`. **Raises**
+`ValueError` with no device type. **HTTP** `POST /api/firmware/build`.
+
+#### `flash(user, name, version=None, groups=(), build=False)`
+
+A job: flashes one AP (building a matching image first when there's none, or
+always with `build`). It **wipes** the AP; it comes back by DHCP and is set up
+again by itself. **Needs** `firmware`. **Raises** `ValueError` for an unknown
+AP. **HTTP** `POST /api/firmware/flash`.
+
+#### `flash_all(user, confirm, version=None, groups=())`
+
+A job: flashes every AP, one after the other. **Needs** `firmware`, and
+`confirm` must be `"flash all"`. **HTTP** `POST /api/firmware/flash-all`.
+
+#### `save_packages(user, groups)`
+
+The edited package groups (`{name: {"description", "required", "packages": [...]}}`).
+**Needs** `firmware`. **Returns** them as saved. **Raises** `ValueError` for a
+name or package that isn't allowed. **HTTP** `PUT /api/firmware/packages`.
+
+#### `reset_packages(user)`
+
+Back to the default list. **Needs** `firmware`. **HTTP** `DELETE /api/firmware/packages`.
+
+### SSH keys
+
+The public keys put into the images. Adding and removing need `admin`: a key
+gives root on every AP flashed afterwards.
+
+#### `ssh_keys(user)`
+
+**Needs** `firmware` or `admin`. **Returns** `{"keys": [{"file", "type", "comment", "fingerprint"}], "can_edit"}`.
+**HTTP** `GET /api/ssh-keys`.
+
+#### `add_ssh_key(user, name, key)`
+
+**Returns** the file name it's kept in. **Raises** `ValueError` for a name that
+isn't allowed, a private key, or anything but one public key line. **HTTP**
+`POST /api/ssh-keys`.
+
+#### `delete_ssh_key(user, name)`
+
+**Raises** `ValueError` for no such key. **HTTP** `DELETE /api/ssh-keys/<name>`.
+
+#### `install_server_key(user)`
+
+A job: the server's own key onto every AP that lacks it. **Needs** `admin`.
+**HTTP** `POST /api/ssh/install-server-key`.
+
+## The server
+
+#### `settings(user)`
+
+**Needs** `admin`. **Returns** `{"settings", "defaults", "limits", "restart_needed", "restart_pending", "running", "server_key", "import_pending"}`.
+**HTTP** `GET /api/settings`.
+
+#### `save_settings(user, new, check_listen=None)`
+
+Checks, saves and starts using new settings (most of them at once).
+**Needs** `admin`. `check_listen`: the way in's own check of the `listen`
+addresses. **Returns** the restart-only options that changed. **Raises**
+`ValueError` naming the option that's wrong (or a `data_version` in them).
+**HTTP** `PUT /api/settings`.
+
+#### `reset_settings(user)`
+
+Back to the defaults (the server's id stays). **Needs** `admin`. **HTTP**
+`DELETE /api/settings`.
+
+#### `export_data(user)`
+
+**Needs** `admin`. **Returns** `(file name, path)` of a temporary `.tar.gz` of
+all of `data/`; the way in sends it and deletes it. **HTTP** `GET /api/data/export`.
+
+#### `import_data(user, fileobj)`
+
+Stages an export (an open file); the server restarts to use it (after a running
+job, it waits for a restart). An export from an older HomeSDN is converted then.
+**Needs** `admin`. **Returns** `{"files", "restarting", "why"}`. **Raises**
+`ValueError` for a file that isn't an export, or one from a newer HomeSDN.
+**HTTP** `POST /api/data/import`.
+
+#### `restart(user)`
+
+Starts the server again in a moment (after the answer): the process replaces
+itself with a fresh one, same command and options. **Needs** `admin`.
+**Returns** `{"restarting": True}`. **Raises** `RuntimeError` while a job runs.
+**HTTP** `POST /api/server/restart`.
+
+#### `about(user)`
+
+**Needs** a login. **Returns** the name, version, commit, branch, date,
+Python version, license, copyright, authors and source address. **HTTP**
+`GET /api/about`.
+
+#### `project()`
+
+**Returns** `{"name", "license", "license_name"}`; anyone (the login page shows
+it). **HTTP** `GET /api/project`.
+
+#### `doc_file(rel)`
+
+A file of the documentation site (`docs/`): **returns** `(bytes, content type)`;
+only `.html`, `.js`, `.css`, `.json` and `.md` files inside `docs/`. **Raises**
+`NotFound`. Anyone. **HTTP** `GET /docs/...`.
+
+#### `license_text()`
+
+The license. Anyone. **HTTP** `GET /license`.
+
+## Inside the class
+
+Helpers for writing methods; not called by a way in.
+
+| Helper | Does |
+|---|---|
+| `can(user, perm)` | the user has this permission (`admin` and `""` have all; `None` none) |
+| `need(user, *perms)` | raises `Forbidden` unless the user has one of them |
+| `_ap(name, what="AP")` | the AP of that name from `network.json`; `ValueError` when there's none |
+| `_sessions(network)` | SSH sessions to the reachable APs (offline ones left out); `ValueError` when none |
+| `_offline()` | `{host: why}` of the APs the status monitor found offline (not tried again: each would wait for its timeout) |
+| `_radio_caps(refresh)`, `_country_list()` | the cached radio capabilities and countries behind `radios()` |
+| `_discovery()` | the discovery part; `Unavailable` when it isn't running |
+| `_version(version)` | the version given (checked: `25.12.6`, `SNAPSHOT`, ...), or the current stable one |
+| `_restart(who)` | the restart behind `restart()` and the imports; `RuntimeError` during a job |
+| `_use_settings(user, new)` | saves settings and hands the new values to the running parts (status interval, history, beacon requests) |
+
+In the module:
+
+| Function | Does |
+|---|---|
+| `_who(user)` | how a user shows in the server's log: the name, or `local user` when login is off |
+| `_reexec()` | replaces the process with a fresh run of the same command (the restart) |
 
 ## Adding an action
 
-1. **A method on `Server`** in `server/service.py`: check the permission
-   first (`self.need(user, ...)`), do the work (or start a job), return plain
-   data, and raise the exceptions above with a message for the user.
+1. **A method on `Server`**: check the permission first (`self.need(user, ...)`),
+   do the work (or start a job), return plain data, and raise the errors
+   above with a message for the user.
 2. **A request in `web-ui/web.py`**: a line in the GET `reads` table, or a
    case in `_post`, `_put` or `_delete`, passing the request's fields to the
    method. Nothing else: no checks, no logic.
 3. **The page** (`web-ui/static/app.js`): call it with `api(method, url, body)`;
    an error comes back as an exception with the server's message (show it with
    `toast(message, true)`).
-4. **The docs**: the [User manual](user-manual.md) for what it does, this page
-   for the method, and a new permission also in
+4. **The docs**: an entry here and in [the HTTP API](web-interface.md#the-http-api),
+   what it does in the [User manual](user-manual.md), and a new permission in
    [How it works](how-it-works.md#logins-and-permissions).
-
-## Helpers inside the class
-
-For writing methods; not called by a way in.
-
-| Helper | Does |
-|---|---|
-| `can(user, perm)` | the user has this permission (`admin` has all; `""` has all) |
-| `need(user, *perms)` | raises `Forbidden` unless the user has one of them |
-| `_ap(name, what="AP")` | the AP of that name from `network.json`, or `NotFound` |
-| `_sessions(network)` | SSH sessions to the reachable APs (offline ones left out) |
-| `_offline()` | `{host: why}` of the APs the status monitor found offline (not tried again: each would wait for its timeout) |
-| `_radio_caps(refresh)`, `_country_list()` | the cached radio capabilities and countries behind `radios()` |
-| `_version(version)` | the version given (checked: `25.12.6`, `SNAPSHOT`, ...), or the current stable one |
-| `_restart(who)` | the restart behind `restart()` and the imports: refused during a job |
-
-And in the module:
-
-| Function | Does |
-|---|---|
-| `_who(user)` | how a user shows in the server's log: the name, or `local user` when login is off |
-| `_reexec()` | replaces the process with a fresh run of the same command (the restart) |
