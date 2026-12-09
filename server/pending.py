@@ -109,6 +109,40 @@ def _set(root, path, value):
     return True
 
 
+def get(root, path):
+    """The value at path (MISSING: not there); for an "_order" path the
+    names of that list, in order."""
+    *parents, last = path
+    node = root
+    for k in parents:
+        node = _child(node, k, create=False)
+        if node is MISSING:
+            return MISSING
+    if last == "_order":
+        return [x.get("name") for x in node if isinstance(x, dict)] if isinstance(node, list) else MISSING
+    return _child(node, last, create=False)
+
+
+def revert(current, new, path):
+    """new with the change at path undone (as it is in current)."""
+    return patch(new, [(path, None, get(current, path))])
+
+
+def path_from(key):
+    """A path the page sent back (describe()'s "key") as a tuple; None when it isn't one."""
+    if not isinstance(key, list) or not key:
+        return None
+    out = []
+    for k in key:
+        if isinstance(k, str):
+            out.append(k)
+        elif isinstance(k, dict) and set(k) == {"name"} and isinstance(k["name"], str):
+            out.append(("name", k["name"]))
+        else:
+            return None
+    return tuple(out)
+
+
 def patch(current, edits):
     """current with the edits [(path, old, new)] put on it (a copy)."""
     out = copy.deepcopy(current)
@@ -173,7 +207,9 @@ def describe(current, new):
         keys = tuple(k for k in path if not isinstance(k, tuple))
         secret = any(keys[i:i + 2] == s for s in SECRET for i in range(len(keys)))
         kind = "added" if old is MISSING else "removed" if new_value is MISSING else "changed"
-        entry = {"path": names, "kind": kind}
+        # the exact place, for revert(): a named object as {"name": its name}
+        key = [{"name": k[1]} if isinstance(k, tuple) else k for k in path]
+        entry = {"path": names, "key": key, "kind": kind}
         if secret and not (isinstance(old, dict) or isinstance(new_value, dict)):
             entry["secret"] = True
         else:

@@ -424,6 +424,18 @@ class Server:
         return {"pending": True, "by": data.get("by"), "time": data.get("time"), "diff": diff,
                 "aps": aps, "reasons": reasons}
 
+    def revert_edit(self, user, key):
+        """Undo one pending change (key: its "key" in pending_edits' "diff"):
+        that place goes back to what network.json has; saved like any edit
+        (permissions, and the config must still be valid without it)."""
+        path = pending.path_from(key)
+        if path is None:
+            raise Problem("pending_key_invalid", "not a pending change")
+        current, new, data = self._edited()
+        if not data or not any(p == path for p, _, _ in pending.diff(pending._plain(current), pending._plain(new))):
+            raise Problem("pending_change_gone", "that change isn't pending any more")
+        self.save_config(user, pending.revert(current, new, path))
+
     def discard_edits(self, user):
         """Drop the pending changes (only someone who may make them all)."""
         current, new, data = self._edited()

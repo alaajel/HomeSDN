@@ -394,6 +394,9 @@ class Handler(BaseHTTPRequestHandler):
                                              body.get("build")))
         if p == "/api/firmware/flash-all":
             return self._send(200, api.flash_all(user, body.get("confirm"), body.get("version"), body.get("groups")))
+        if p == "/api/pending/revert":
+            api.revert_edit(user, body.get("key"))
+            return self._ok()
         if p == "/api/discovery/scan":
             api.discovery_scan(user)
             return self._ok()

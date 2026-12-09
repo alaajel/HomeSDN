@@ -2593,8 +2593,10 @@ function renderPending() {
         : e.kind === "removed" ? `<span class="old">${esc(showValue(e.old))}</span>`
         : `<span class="old">${esc(showValue(e.old))}</span> → <span class="new">${esc(showValue(e.new))}</span>`;
       return `<tr><td class="what">${esc(what)} ${e.kind !== "changed" ? `<span class="tag ${e.kind}">${esc(e.kind)}</span>` : ""}</td>
-        <td>${change}</td></tr>`;
+        <td>${change}</td>
+        <td class="pending-revert"><button class="small-btn" data-revert="${p.diff.indexOf(e)}" title="undo this change: back to what network.json has"${jobRunning ? " disabled" : ""}>Revert</button></td></tr>`;
     }).join("")}</table>`).join("");
+  $("#pending-diff").querySelectorAll("[data-revert]").forEach((b) => (b.onclick = () => revertEdit(p.diff[+b.dataset.revert])));
   const names = Object.keys(p.aps || {});
   $("#pending-aps").innerHTML = names.length ? names.map((n) => `<div class="change-row"><b>${esc(n)}</b>
       ${Object.entries(p.aps[n]).map(([step, why]) => `<span class="tag" title="${esc(why)}">${esc(step)}</span>`).join("")}
@@ -2623,6 +2625,17 @@ $("#pending-apply").onclick = async () => {
     loadPending();
   }
 };
+async function revertEdit(e) {
+  if (!$("#savebar").hidden && !confirm("You have unsaved edits: reverting reloads the saved ones and drops them. Go on?")) return;
+  try {
+    await api("POST", "/api/pending/revert", { key: e.key });
+    saved = await api("GET", "/api/config");
+    draft = clone(saved);
+    renderAll();
+    toast(`Reverted: ${e.path.join(" › ")}`);
+  } catch (err) { toast(`Not reverted: ${err.message}`, true); }
+  loadPending();
+}
 $("#pending-discard").onclick = async () => {
   if (!confirm("Discard all the pending changes? network.json stays as it is.")) return;
   try {

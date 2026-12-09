@@ -266,6 +266,8 @@ table.hist tr.new td { animation: hist-new 4s ease-out; }
 .pending-diff .new { color: var(--ok); }
 .pending-diff .tag.added { color: var(--ok); border-color: var(--ok); }
 .pending-diff .tag.removed { color: var(--bad); border-color: var(--bad); }
+.pending-diff td.pending-revert { width: 1%; text-align: right; white-space: nowrap; }
+.pending-diff td.pending-revert .small-btn { margin-top: 0; }
 .pending-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 14px; }
 .warn-text { color: var(--warn); }
 #tab-apply h2.or { margin-top: 22px; padding-top: 14px; border-top: 1px solid var(--border); }

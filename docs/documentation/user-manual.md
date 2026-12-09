@@ -473,8 +473,11 @@ The edits that were saved but aren't applied yet (the tab shows how many).
   the server can't reach it afterwards, every AP goes back and nothing is
   written. Changes that no AP uses (nothing to put on an AP) are just written.
   Your unsaved edits are saved first.
-- **Discard pending changes**: drops them all; `network.json` and the APs stay
-  as they are. Only someone allowed to make every one of the changes can.
+- **Revert** (on each change): undoes that one change only; the others stay
+  pending. It's refused when the rest needs it (a Wi-Fi network on a new VLAN:
+  revert the Wi-Fi change first, then the VLAN).
+- **Discard pending changes**: drops them all; `network.json` and the APs stay as they are.
+  Only someone allowed to make every one of the changes can.
 
 What the server changes by itself meanwhile (an adopted AP, an AP that moved to
 another DHCP address) is kept: the pending changes go on top of `network.json`

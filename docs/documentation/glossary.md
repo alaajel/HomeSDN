@@ -60,7 +60,7 @@ without a DNS server (224.0.0.251, port 5353). OpenWrt's `umdns` does it on the 
 
 **Pending changes**: Edits that were saved but aren't in `network.json` yet
 (`data/network.pending.json`): see them in Apply > Pending changes, then apply
-them (all or nothing) or discard them.
+them (all or nothing) or discard them (or revert them one by one).
 
 **Profile / type**: OpenWrt's id of a device model, e.g.
 `tplink_archer-c6-v2`; needed to build its firmware.

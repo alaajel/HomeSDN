@@ -137,7 +137,8 @@ compared by name; other lists as a whole.
 | `clear()` | drops them |
 | `merged(current, data=None)` | `current` with the edits on it |
 | `diff(old, new)` / `patch(current, edits)` | `[(path, old, new)]` / applied to a copy (an object removed meanwhile isn't brought back) |
-| `describe(current, new)` | the edits for the page: `[{"path", "kind", "old", "new"}]`, passwords only `"secret": true` |
+| `describe(current, new)` | the edits for the page: `[{"path", "key", "kind", "old", "new"}]`, passwords only `"secret": true`; `key` is the exact path (a named object as `{"name": n}`) |
+| `get(root, path)` / `revert(current, new, path)` / `path_from(key)` | the value at a path / `new` with that one change undone / a `key` from the page back to a path |
 
 ## jobs.py
 

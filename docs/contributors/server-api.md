@@ -414,12 +414,16 @@ Starts an apply job. **Needs** `apply`.
   when a job runs.
 - **HTTP** `POST /api/jobs`.
 
-#### `pending_edits(user)` / `discard_edits(user)`
+#### `pending_edits(user)` / `revert_edit(user, key)` / `discard_edits(user)`
 
 The pending changes: `{"pending", "by", "time", "diff"` (`pending.describe()`:
-`path`, `kind` added / removed / changed, `old`, `new`, or `secret`), `"aps"`,
-`"reasons"}`. Discarding needs every permission the changes need. **HTTP**
-`GET /api/pending`, `DELETE /api/pending`.
+`path`, `key`, `kind` added / removed / changed, `old`, `new`, or `secret`),
+`"aps"`, `"reasons"}`. `revert_edit` undoes one of them (`key`: its `"key"`),
+saved like any edit (`save_config`: permissions, and the config must still be
+valid without it; `pending_key_invalid`, `pending_change_gone` when it isn't
+pending). Discarding (all of them) needs every permission the changes need.
+**HTTP** `GET /api/pending`, `POST /api/pending/revert` `{"key"}`,
+`DELETE /api/pending`.
 
 #### `job(user, job_id, offset=0)`
 
