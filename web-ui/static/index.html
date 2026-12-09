@@ -203,6 +203,21 @@
         <th title="traffic routed between zones">Forward</th><th>Used by</th><th></th></tr></thead>
       <tbody><tr class="loading-row"><td colspan="20">loading…</td></tr></tbody>
     </table></div>
+    <div class="toolbar dev-section-head fwd-head">
+      <h2>Forwardings</h2>
+      <div class="right">
+        <select id="fwd-src" aria-label="from zone"></select> →
+        <select id="fwd-dest" aria-label="to zone"></select>
+        <button id="fwd-add">Add forwarding</button>
+      </div>
+    </div>
+    <p class="muted dev-section-note">Traffic routed from one zone to another, like OpenWrt's lan → wan: allowed from the first zone
+      to the second (one way; the answers come back). Without one, it follows the first zone's Forward policy.
+      The APs don't use these (they bridge, they don't route): they're kept for a router HomeSDN may manage later.</p>
+    <div class="table-wrap fwd-wrap"><table id="fwd-table" class="edit">
+      <thead><tr><th>From</th><th></th><th>To</th><th></th></tr></thead>
+      <tbody></tbody>
+    </table></div>
   </section>
 
   <section id="tab-devices" class="tab">

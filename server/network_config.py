@@ -72,6 +72,7 @@ SHAPE = {
     "vlans": {"*": {"description": str, "proto": str, "network": str, "gateway": str, "firewall": str,
                     "lan-untagged": bool, "wan-is-tagged": bool}},
     "firewall-zones": {"*": {"*": str}},
+    "firewall-forwardings": [{"src": str, "dest": str}],
     "wifi-networks": [{"name": NAME, "ssid": str, "vlan": str, "encryption": str, "key": str,
                        "bands": [str], "devices": [str], "crontab": [str]}],
     "usteer": {"*": SCALAR},
@@ -272,11 +273,11 @@ def required_permissions(old, new):
     need = set()
     same = lambda a, b: json.dumps(a, sort_keys=True) == json.dumps(b, sort_keys=True)  # noqa: E731
     known = {"access-points", "wifi-networks", "wifi-defaults", "usteer",
-             "wireless-country", "vlans", "control-vlan", "firewall-zones"}
+             "wireless-country", "vlans", "control-vlan", "firewall-zones", "firewall-forwardings"}
     for key in set(old) | set(new):
         if key not in known and not same(old.get(key), new.get(key)):
             need.add("admin")
-    if not all(same(old.get(k), new.get(k)) for k in ("vlans", "control-vlan", "firewall-zones")):
+    if not all(same(old.get(k), new.get(k)) for k in ("vlans", "control-vlan", "firewall-zones", "firewall-forwardings")):
         need.add("vlans")
     if not same(old.get("wireless-country"), new.get("wireless-country")):
         need.add("channels")

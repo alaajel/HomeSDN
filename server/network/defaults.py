@@ -25,6 +25,7 @@ DEFAULT_NETWORK = {
     "firewall-zones": {
         "lan": {"input": "ACCEPT", "output": "ACCEPT", "forward": "ACCEPT"}
     },
+    "firewall-forwardings": [],
     "wifi-networks": [],
     "usteer": usteer.defaults(),
     "wifi-defaults": {

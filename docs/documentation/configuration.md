@@ -11,7 +11,7 @@ start; the web UI edits them.
 Both are JSON. Edit them in the web UI when you can: it checks everything before
 saving. If you edit them by hand, see [Editing by hand](#editing-by-hand).
 
-Each starts with `"data_version": 1`, the version of its format (every JSON
+Each starts with `"data_version"`, the version of its format (every JSON
 file in `data/` has one): leave it as it is. A newer HomeSDN converts an older
 file when it starts; an older HomeSDN doesn't start with a newer file
 ([Data versions](maintenance.md#data-versions)). The web UI doesn't show it.
@@ -27,7 +27,7 @@ control plane, by DHCP); you add the rest in the web UI:
 
 ```json
 {
-    "data_version": 1,
+    "data_version": 2,
     "access-points": [],
     "control-vlan": "1",
     "vlans": {
@@ -46,6 +46,7 @@ control plane, by DHCP); you add the rest in the web UI:
             "forward": "ACCEPT"
         }
     },
+    "firewall-forwardings": [],
     "wifi-networks": [],
     "usteer": {
         "network": "vlan1",
@@ -83,6 +84,7 @@ empty (`access-points`, `wifi-networks`, more VLANs and zones).
 | `access-points` | yes | the APs |
 | `vlans` | yes | the VLANs |
 | `firewall-zones` | no | the APs' firewall zones |
+| `firewall-forwardings` | no (none) | traffic allowed from one zone to another (for a router: the APs don't use it) |
 | `wifi-networks` | yes | the wifi networks |
 | `wifi-defaults` | no | the global wifi options |
 | `usteer` | yes | roaming and band steering |
@@ -249,6 +251,26 @@ Each policy is `ACCEPT`, `REJECT` or `DROP`. A VLAN joins a zone with its
 `firewall` field. The control plane's zone must let HomeSDN in by SSH
 (`input: ACCEPT`), or an apply is rolled back.
 
+### firewall-forwardings
+
+Traffic routed from one zone to another, the way OpenWrt's `lan` → `wan`
+works: each one lets traffic from zone `src` go to zone `dest` (one way; the
+answers come back). Traffic between zones that have none follows the `forward`
+policy of the zone it comes from.
+
+**The APs don't use them**: they bridge, they don't route, so Apply leaves
+forwardings out. They're kept for a router HomeSDN may manage later.
+
+```json
+"firewall-forwardings": [
+    { "src": "lan",   "dest": "wan" },
+    { "src": "guest", "dest": "wan" }
+]
+```
+
+Both zones must be in `firewall-zones`, and different. Optional: none when it's
+missing.
+
 ### wifi-networks
 
 A list, one object per wifi network, with the bands it's on.
@@ -359,6 +381,7 @@ say which:
   every AP has an address on it; addresses are inside their VLAN, not its gateway,
   not shared;
 - firewall zones have valid names and policies, and the VLANs' zones exist;
+  forwardings are between two different existing zones, each one once;
 - wifi networks use existing VLANs and APs; 6 GHz uses WPA3 or OWE; no same
   SSID on the same band on the same AP;
 - SSIDs are at most 32 bytes (a letter like `é` takes two); passwords are 8 to

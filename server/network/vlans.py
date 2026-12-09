@@ -112,6 +112,7 @@ def validate_vlans(network):
             errors.append(Problem("zone_name_invalid", f"firewall zone {zone!r}: a letter, then letters, digits or _ (up to 11)", zone=zone))
         if not isinstance(conf, dict) or any(conf.get(p) not in POLICIES for p in ("input", "output", "forward")):
             errors.append(Problem("zone_policy_invalid", f"firewall zone {zone}: input, output and forward must each be {', '.join(POLICIES)}", zone=zone, policies=', '.join(POLICIES)))
+    errors += forwarding_problems(network.get("firewall-forwardings"), zones)
     if not re.fullmatch(r"[0-9]{1,4}", control):
         errors.append(Problem("control_vlan_invalid", f"control-vlan {control!r} must be a VLAN id", vlan=control))
     elif control not in {str(v) for v in vlans}:
@@ -342,6 +343,33 @@ POLICIES = ("ACCEPT", "REJECT", "DROP")
 ZONE_NAME = re.compile(r"[A-Za-z][A-Za-z0-9_]{0,10}")   # OpenWrt allows up to 11 characters
 
 
+def forwarding_problems(forwardings, zones):
+    """What's wrong with "firewall-forwardings" ([{"src", "dest"}]: traffic
+    from zone src may go to zone dest). Kept for a router (the APs don't
+    route, Apply leaves it out)."""
+    if forwardings is None:
+        return []
+    if not isinstance(forwardings, list):
+        return [Problem("forwardings_not_list", "firewall-forwardings must be a list of {src, dest}")]
+    out, seen = [], set()
+    for f in forwardings:
+        if not isinstance(f, dict) or not isinstance(f.get("src"), str) or not isinstance(f.get("dest"), str):
+            out.append(Problem("forwarding_invalid", "firewall-forwardings: each one is {\"src\": zone, \"dest\": zone}"))
+            continue
+        src, dest = f["src"], f["dest"]
+        for z in (src, dest):
+            if z not in zones:
+                out.append(Problem("forwarding_zone_unknown", f"forwarding {src} -> {dest}: zone {z!r} isn't in firewall-zones",
+                                   src=src, dest=dest, zone=z))
+        if src == dest:
+            out.append(Problem("forwarding_same_zone", f"forwarding {src} -> {dest}: a zone to itself is its forward policy",
+                               src=src, dest=dest))
+        elif (src, dest) in seen:
+            out.append(Problem("forwarding_duplicate", f"forwarding {src} -> {dest} is there twice", src=src, dest=dest))
+        seen.add((src, dest))
+    return out
+
+
 def zone_section(zone):
     """The uci section the server keeps a zone in: firewall.zone_<name>."""
     return f"zone_{zone}"
@@ -352,7 +380,8 @@ def apply_firewall(device, ssh, network):
     each with the VLAN interfaces (vlan<id>) whose "firewall" names it.
     Other zones (OpenWrt's own lan / wan, removed ones) are deleted, with the
     forwardings, rules and redirects that use them. The firewall's defaults
-    section is left alone."""
+    section is left alone. ("firewall-forwardings" isn't for the APs: they
+    bridge, they don't route; it's kept for a router.)"""
     name = device["name"]
     before = snapshot(ssh, "firewall")
     if not before.strip():
@@ -360,17 +389,20 @@ def apply_firewall(device, ssh, network):
         return
     zones = network.get("firewall-zones") or {}
     ours = {zone_section(z) for z in zones}
-    cmds = []
+    gone = []
     for sec, o in parse_uci_show(before).items():
         kind = o.get("_type")
         if kind == "zone" and sec not in ours:
             print(f"[{name}]: firewall: removing zone {o.get('name', sec)} (not in network.json)")
-            cmds.append(f"uci -q delete firewall.{sec} || true")
+            gone.append(sec)
         elif kind in ("forwarding", "rule", "redirect"):
             used = {o.get("src"), o.get("dest")} - {None, "", "*"}
             if used - set(zones):
                 print(f"[{name}]: firewall: removing {kind} {o.get('name', sec)} (uses zone {', '.join(sorted(used - set(zones)))})")
-                cmds.append(f"uci -q delete firewall.{sec} || true")
+                gone.append(sec)
+    # unnamed sections (@rule[3]) from the last one down: deleting one renumbers the ones after it
+    index = lambda sec: int(m.group(1)) if (m := re.fullmatch(r"@\w+\[(\d+)\]", sec)) else -1  # noqa: E731
+    cmds = [f"uci -q delete firewall.{sec} || true" for sec in sorted(gone, key=index, reverse=True)]
     for zone, conf in zones.items():
         sec = zone_section(zone)
         cmds += [f"uci set firewall.{sec}=zone",

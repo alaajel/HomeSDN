@@ -1364,6 +1364,10 @@ function apAddressList(id) {
 const POLICIES = ["ACCEPT", "REJECT", "DROP"];
 const zones = () => draft["firewall-zones"] || (draft["firewall-zones"] = {});
 const zoneUsers = (z) => vlanIds().filter((id) => (draft.vlans[id].firewall || "") === z);
+// zone -> zone forwardings (network.json "firewall-forwardings": [{src, dest}])
+// (read only: rendering mustn't add the key, or a config without it would look edited)
+const forwardings = () => draft["firewall-forwardings"] || [];
+const zoneForwardings = (z) => forwardings().filter((f) => f.src === z || f.dest === z);
 
 // the zone a VLAN's interface goes in; the control plane needs one (its policies: rollback.py undoes a lockout)
 function zoneSelect(id, v, ctl, dis) {
@@ -1402,13 +1406,49 @@ function renderZones() {
     const used = zoneUsers(z);
     const pol = (k) => `<select data-z="${esc(z)}" data-p="${k}"${dis}>${
       options(POLICIES.map((x) => [x, x]), p[k])}</select>`;
+    const fw = zoneForwardings(z).map((f) => `${f.src} → ${f.dest}`);
+    const uses = [...used.map((id) => `VLAN ${id}`), ...fw];
     return `<tr><td><b>${esc(z)}</b>${z === ctlZone ? ' <span class="ctl-tag">control</span>' : ""}</td>
       <td>${pol("input")}</td><td>${pol("output")}</td><td>${pol("forward")}</td>
-      <td class="small">${used.length ? used.map((id) => `VLAN ${id}`).join(", ") : '<span class="muted">nothing</span>'}</td>
-      <td>${used.length ? `<button class="icon" disabled title="used by ${used.map((id) => `VLAN ${id}`).join(", ")}">✕</button>`
+      <td class="small">${uses.length ? esc(uses.join(", ")) : '<span class="muted">nothing</span>'}</td>
+      <td>${uses.length ? `<button class="icon" disabled title="used by ${esc(uses.join(", "))}">✕</button>`
         : `<button class="icon" data-zdel="${esc(z)}" title="delete"${dis}>✕</button>`}</td></tr>`;
   }).join("") || '<tr><td colspan="6" class="muted">no zones: the APs get none</td></tr>';
+  renderForwardings();
 }
+
+function renderForwardings() {
+  const edit = can("vlans");
+  const names = Object.keys(zones());
+  for (const id of ["#fwd-src", "#fwd-dest"]) {
+    const keep = $(id).value;
+    $(id).innerHTML = names.map((z) => `<option value="${esc(z)}"${z === keep ? " selected" : ""}>${esc(z)}</option>`).join("");
+    $(id).disabled = !edit;
+  }
+  $("#fwd-add").hidden = !edit;
+  $("#fwd-add").disabled = names.length < 2;
+  $("#fwd-table tbody").innerHTML = forwardings().map((f, i) => {
+    const bad = !zones()[f.src] || !zones()[f.dest];
+    return `<tr><td><b>${esc(f.src)}</b></td><td>→</td><td><b>${esc(f.dest)}</b>${bad ? ' <span class="bad-text small">(zone missing)</span>' : ""}</td>
+      <td><button class="icon" data-fdel="${i}" title="delete"${edit ? "" : " disabled"}>✕</button></td></tr>`;
+  }).join("") || '<tr><td colspan="4" class="muted">none: traffic between zones follows each zone\'s Forward policy</td></tr>';
+}
+$("#fwd-add").onclick = () => {
+  const src = $("#fwd-src").value, dest = $("#fwd-dest").value;
+  if (!src || !dest) return;
+  if (src === dest) return toast("Pick two different zones (within a zone, its Forward policy counts)", true);
+  if (forwardings().some((f) => f.src === src && f.dest === dest)) return toast(`${src} → ${dest} is there already`, true);
+  draft["firewall-forwardings"] = [...forwardings(), { src, dest }];
+  renderZones(); updateDirty();
+};
+$("#fwd-table tbody").addEventListener("click", (ev) => {
+  const b = ev.target.closest("[data-fdel]");
+  if (!b) return;
+  draft["firewall-forwardings"] = forwardings().filter((_, i) => i !== +b.dataset.fdel);
+  // the last one gone, on a config that never had any: as it was (not an edit)
+  if (!draft["firewall-forwardings"].length && !("firewall-forwardings" in saved)) delete draft["firewall-forwardings"];
+  renderZones(); updateDirty();
+});
 $("#zone-table tbody").addEventListener("change", (ev) => {
   const el = ev.target;
   if (!el.dataset.z) return;
@@ -1418,7 +1458,7 @@ $("#zone-table tbody").addEventListener("change", (ev) => {
 });
 $("#zone-table tbody").addEventListener("click", (ev) => {
   const b = ev.target.closest("[data-zdel]");
-  if (!b || zoneUsers(b.dataset.zdel).length) return;
+  if (!b || zoneUsers(b.dataset.zdel).length || zoneForwardings(b.dataset.zdel).length) return;
   if (!confirm(`Delete firewall zone ${b.dataset.zdel}? Apply removes it from the APs.`)) return;
   delete zones()[b.dataset.zdel];
   renderVlans(); updateDirty();
@@ -2573,7 +2613,7 @@ $("#run-changed").onclick = async () => {
 /* ---------------- pending changes: saved edits not in network.json yet ---------------- */
 
 const SECTION_NAMES = {
-  "access-points": "Devices", "wifi-networks": "Wi-Fi networks", vlans: "VLANs", "firewall-zones": "Firewall zones",
+  "access-points": "Devices", "wifi-networks": "Wi-Fi networks", vlans: "VLANs", "firewall-zones": "Firewall zones", "firewall-forwardings": "Firewall forwardings",
   usteer: "Roaming", "wifi-defaults": "Wi-Fi defaults", "control-vlan": "Control VLAN", "wireless-country": "Wireless country",
 };
 async function loadPendingEdits() {
@@ -2590,6 +2630,8 @@ async function loadPendingEdits() {
 async function loadPending() { await loadPendingEdits(); renderPending(); }
 
 const showValue = (v) => v === null || v === undefined ? "–"
+  : Array.isArray(v) && v.length && v.every((f) => f && typeof f.src === "string" && typeof f.dest === "string")
+    ? v.map((f) => `${f.src} → ${f.dest}`).join(", ")        // firewall-forwardings
   : typeof v === "object" ? JSON.stringify(v) : typeof v === "string" ? `"${v}"` : String(v);
 function renderPending() {
   const p = pendingEdits;

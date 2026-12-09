@@ -67,12 +67,29 @@ def _users_1(raw):
     return raw
 
 
+def _network_1(raw):
+    """Version 1 -> 2: "firewall-forwardings" (traffic allowed from one
+    firewall zone to another): none yet. The zones stay as they are."""
+    raw.setdefault("firewall-forwardings", [])
+    return raw
+
+
+def _pending_1(raw):
+    """Version 1 -> 2: the network.json copies in it (base: the one the edits
+    were made on, config: as saved) as network.json 2."""
+    for key in ("base", "config"):
+        if isinstance(raw.get(key), dict):
+            _network_1(raw[key])
+    return raw
+
+
 def _db_as_is(db):
     """Same tables, now with a version."""
 
 
 CONVERTERS = {
-    df.NETWORK: {0: _as_is},
+    df.NETWORK: {0: _as_is, 1: _network_1},
+    df.PENDING: {1: _pending_1},          # (made with data versions: never without one)
     df.SETTINGS: {0: _as_is},
     df.USERS: {0: _as_is, 1: _users_1},  # 0: it already was {"users": {...}}
     df.SESSIONS: {0: _wrap("sessions"), 1: _sessions_1},

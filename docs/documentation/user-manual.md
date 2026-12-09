@@ -325,7 +325,13 @@ says so in the list, e.g. *lan (input REJECT)*.
 | Input | traffic to the AP itself (SSH, ping, usteer): ACCEPT, REJECT or DROP |
 | Output | traffic from the AP (discovery, DHCP) |
 | Forward | traffic routed between zones (wifi clients are bridged, not routed) |
-| Used by | the VLANs in it |
+| Used by | the VLANs in it, and its forwardings |
+
+**Forwardings** (under the zones): traffic routed from one zone to another, like
+OpenWrt's `lan → wan`. Each one lets traffic go from the first zone to the
+second (one way; the answers come back). Between zones without one, the first
+zone's Forward policy counts. The APs don't use them (they bridge, they don't
+route): they're kept for a router HomeSDN may manage later.
 
 ### What you can do
 
@@ -333,7 +339,9 @@ says so in the list, e.g. *lan (input REJECT)*.
 - **Add zone**: type a name (a letter, then letters, digits or `_`, up to 11)
   and press the button, or Enter. A new zone rejects input and forwarding.
 - Change a zone's policies in its row.
-- ✕ deletes a zone that no VLAN uses.
+- **Add forwarding**: pick the zone it comes from and the zone it goes to, and
+  press the button. ✕ removes one.
+- ✕ deletes a zone that no VLAN and no forwarding uses.
 
 ### Good to know
 

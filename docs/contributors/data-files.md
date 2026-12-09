@@ -11,8 +11,8 @@ How this looks to users: [Maintenance > Data versions](maintenance.md#data-versi
 
 | Object in `data_format` | File | Version | Contents under | Mode |
 |---|---|---|---|---|
-| `NETWORK` | `network.json` | 1 | the top level | 600 |
-| `PENDING` | `network.pending.json` | 1 | the top level: `base` (network.json the edits were made on), `config` (as saved), `by`, `time` | 600 |
+| `NETWORK` | `network.json` | 2 | the top level | 600 |
+| `PENDING` | `network.pending.json` | 2 | the top level: `base` (network.json the edits were made on), `config` (as saved), `by`, `time` | 600 |
 | `SETTINGS` | `settings.json` | 1 | the top level | 644 |
 | `USERS` | `users.json` | 2 | `"users"` | 600 |
 | `SESSIONS` | `sessions.json` | 2 | `"sessions"` | 600 |
@@ -142,5 +142,7 @@ straight to the newest, through every step.
 | File | Version | Change |
 |---|---|---|
 | every file | 1 | the first data versions; before them files had none (converter `0`: the version is added; `sessions`, `applied`, `flashed` and the expected host keys move their entries under a key) |
+| `network.json` | 2 | `firewall-forwardings` (from one firewall zone to another, for a router: the APs don't use it); converter `_network_1` adds an empty one, the zones stay as they are |
+| `network.pending.json` | 2 | its `base` and `config` are `network.json` 2; converter `_pending_1` converts both |
 | `sessions.json` | 2 | each session also has `address`, `agent` (the browser or app) and `last` (last used), for the sessions lists; converter `_sessions_1` fills them in (empty, and `last` = when it started) |
 | `users.json` | 2 | each user also has `preferences` (`{name: value}`, chosen by the pages and apps, e.g. `web-ui-language`); converter `_users_1` gives each user an empty one |
