@@ -28,6 +28,7 @@ def info(access_points, groups=()):
         out["stable"], out["versions"] = openwrt_api.versions()
     except openwrt_api.OpenWrtError as e:
         out["stable"], out["versions"], out["error"] = None, [], str(e)
+        out["error_code"], out["error_params"] = "openwrt_unreachable", {"detail": str(e)}
     try:
         want = images.wanted(groups)
     except Exception as e:          # e.g. no SSH keys, unknown group
@@ -50,6 +51,7 @@ def info(access_points, groups=()):
             known = {p["id"] for p in openwrt_api.profiles(out["stable"])}
         except openwrt_api.OpenWrtError as e:
             out["error"] = str(e)
+            out["error_code"], out["error_params"] = "openwrt_unreachable", {"detail": str(e)}
     done = flasher.flashed()
     out["access_points"] = [{"name": a["name"], "host": a["host"], "type": a.get("type") or "",
                              "type_ok": (a.get("type") in known) if known and a.get("type") else None,

@@ -52,7 +52,8 @@ def list_keys():
                 k = parse(line)
                 out.append({"file": f.name, "type": k["type"], "comment": k["comment"], "fingerprint": k["fingerprint"]})
             except ValueError as e:
-                out.append({"file": f.name, "error": str(e)})
+                out.append({"file": f.name, "error": str(e), "error_code": getattr(e, "code", None),
+                            "error_params": getattr(e, "params", {})})
     return out
 
 

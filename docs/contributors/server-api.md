@@ -488,7 +488,7 @@ all of `data/`; the way in sends it and deletes it. **HTTP** `GET /api/data/expo
 
 Stages an export (an open file); the server restarts to use it (after a running
 job, it waits for a restart). An export from an older HomeSDN is converted then.
-**Needs** `admin`. **Returns** `{"files", "restarting", "why"}`. **Raises**
+**Needs** `admin`. **Returns** `{"files", "restarting", "why", "why_code", "why_params"}`. **Raises**
 `ValueError` for a file that isn't an export, or one from a newer HomeSDN.
 **HTTP** `POST /api/data/import`.
 

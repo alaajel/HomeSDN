@@ -49,6 +49,11 @@ where each error is raised); an error without a code (rare: an unexpected one)
 only has its message. Several problems found at once (saving `network.json`)
 also have `"items"`, a list of `{"error", "code", "params"}`, one per problem.
 
+A problem reported inside an answer that worked (an AP that's offline, an SSH
+key file that can't be read, OpenWrt's servers not answering) works the same
+way: next to its text (`error`, `why`) are `error_code` and `error_params`
+(`why_code`, `why_params`).
+
 | Status | When |
 |---|---|
 | 400 | a bad request (a value that isn't allowed, a missing field, another job running); the message says why |
@@ -173,8 +178,11 @@ what differs: VLANs and zones `vlans`, wifi networks `wifi`, APs
 ]}
 ```
 
-An AP that can't be reached has `"online": false`, `error` (why, in words) and
-`error_detail`; `reflashing: true` while it's being flashed.
+An AP that can't be reached has `"online": false`, `error` (why, in words),
+`error_code` (`offline_timeout`, `offline_no_route`, `offline_ssh_refused`,
+`offline_login_refused`, `offline_host_key`, or `offline_other` with the error
+as `error_params.detail`) and `error_detail` (the whole error); `reflashing:
+true` while it's being flashed.
 
 `GET /api/history`: `{"moves": [...] (at most 1000), "total", "summary": {"moves", "usteer", "client", "ft", "full", "ap", "band", "ignored"}, "clients": [{"mac", "moves", "usteer", "ft", "last"}], "trackers": [...], "now"}`.
 With `since`: only `{"moves", "now", "trackers", "incremental": true}`.
@@ -254,7 +262,7 @@ Steps: `hostname`, `vlans`, `wifi`, `radios`, `usteer`, `crontab`; in
 | `DELETE /api/settings` | `admin` | | the same: back to the defaults |
 | `POST /api/server/restart` | `admin` | | `{"restarting": true}`; 400 during a job |
 | `GET /api/data/export` | `admin` | | all of `data/` as a `.tar.gz` (it has the wifi passwords and keys) |
-| `POST /api/data/import` | `admin` | an export as the body (`Content-Type: application/gzip`, at most 2 GiB) | `{"files", "restarting"}`; one from a newer HomeSDN is refused (400) |
+| `POST /api/data/import` | `admin` | an export as the body (`Content-Type: application/gzip`, at most 2 GiB) | `{"files", "restarting"}`, and `why` (`why_code`, `why_params`) when it waits for a job; one from a newer HomeSDN is refused (400) |
 | `GET /api/about` | logged in | | `{"name", "version", "release_name", "development", "commit", "branch", "date", "modified", "python", "license", "license_name", "copyright", "authors", "source_url"}` |
 | `GET /api/project` | | | `{"name", "license", "license_name"}`; works without a login |
 | `GET /license` | | | the license text |

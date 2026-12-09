@@ -264,20 +264,22 @@ def _client_report(c, node, usteer):
 
 
 def offline_reason(e):
-    """(short reason in plain words, full error) for an AP that can't be reached."""
+    """(short reason in plain words, full error, code) for an AP that can't be
+    reached; the code lets the page say the reason in the user's language
+    (an unknown one: "offline_other", with the error as its "detail")."""
     full = str(e) or type(e).__name__
     text = full.lower()
     if isinstance(e, known_hosts.HostKeyChanged):
-        return "SSH host key changed", full
+        return "SSH host key changed", full, "offline_host_key"
     if isinstance(e, paramiko.AuthenticationException):
-        return "login refused: the server's SSH key isn't on this AP", full
+        return "login refused: the server's SSH key isn't on this AP", full, "offline_login_refused"
     if isinstance(e, paramiko.ssh_exception.NoValidConnectionsError) or "connection refused" in text:
-        return "SSH not answering (booting?)", full
+        return "SSH not answering (booting?)", full, "offline_ssh_refused"
     if isinstance(e, (socket.timeout, TimeoutError)) or "timed out" in text:
-        return "no answer (timed out)", full
+        return "no answer (timed out)", full, "offline_timeout"
     if "no route to host" in text or "network is unreachable" in text:
-        return "unreachable (no route)", full
-    return full[:80], full
+        return "unreachable (no route)", full, "offline_no_route"
+    return full[:80], full, "offline_other"
 
 
 class StatusMonitor:
@@ -315,7 +317,8 @@ class StatusMonitor:
             self._failed.pop(host, None)
         except Exception as e:  # unreachable, auth failure, ...
             self.manager.close_session(host)
-            entry["error"], entry["error_detail"] = offline_reason(e)
+            entry["error"], entry["error_detail"], entry["error_code"] = offline_reason(e)
+            entry["error_params"] = {"detail": entry["error"]} if entry["error_code"] == "offline_other" else {}
             entry["host_key_changed"] = isinstance(e, known_hosts.HostKeyChanged)
             # flashed and not back yet: a new SSH key is expected (and will be accepted)
             entry["reflashing"] = known_hosts.expecting_new_key(host)

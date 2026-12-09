@@ -770,7 +770,7 @@ class Server:
         try:
             self.restart(user)
         except RuntimeError as e:        # a job is running: it waits for a restart
-            return {"files": files, "restarting": False, "why": str(e)}
+            return {"files": files, "restarting": False, "why": str(e), "why_code": e.code, "why_params": e.params}
         return {"files": files, "restarting": True}
 
     # ---------- restarting the server ----------
