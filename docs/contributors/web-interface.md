@@ -48,11 +48,20 @@ to 63 characters (or 64 hex digits)", "code": "wifi_password_length", "params":
 where each error is raised); an error without a code (rare: an unexpected one)
 only has its message. Several problems found at once (saving `network.json`)
 also have `"items"`, a list of `{"error", "code", "params"}`, one per problem.
+A request the HTTP server itself can't take (a method like `PATCH`, a URL too
+long, a request it can't read) is answered the same way, in JSON:
+`method_unsupported`, `url_too_long`, `request_malformed`, ... with
+`{"status", "method"}`.
 
-A problem reported inside an answer that worked (an AP that's offline, an SSH
-key file that can't be read, OpenWrt's servers not answering) works the same
-way: next to its text (`error`, `why`) are `error_code` and `error_params`
-(`why_code`, `why_params`).
+A problem or a status reported inside an answer that worked (an AP that's
+offline, why an AP needs applying, a job's progress) works the same way: the
+English text, and next to it a code and its values (`server/network/problem.py`
+`coded()`). A field `x` has `x_code` and `x_params` beside it (`error_code`,
+`why_code`, `detail_code`, `result_code`); a list of texts has a list of
+`{"code", "params"}` (`mismatch_codes`); `reasons` in `/api/changes` has the
+shape of `changes`. A page shows the text when it doesn't know the code.
+An error about an AP it couldn't reach (`ap_unreachable`, `ap_model_unreadable`)
+has the offline code as its `reason` param.
 
 | Status | When |
 |---|---|
@@ -77,12 +86,16 @@ its log with `GET /api/jobs/<id>?offset=<n>` until `status` isn't `running`:
   "skip_unreachable": true,
   "started": 1765300000.0, "finished": null,
   "log": "...the log from offset on...", "offset": 2048,
-  "progress": {"label": "...", "value": 0.4, "busy": false}
+  "progress": {"label": "ap-office: uploading", "code": "progress_uploading", "params": {"host": "..."},
+               "value": 0.4, "busy": false},
+  "task": {"code": "task_flash", "params": {"ap": "ap-office"}}
 }
 ```
 
 `status`: `running`, `ok` or `failed`. `offset`: pass it back to get only
-what's new. `progress`: firmware jobs only, else `null`.
+what's new. `progress`: firmware jobs only, else `null`; with `"failed": true`
+when the job failed there (its code stays). `task`: a build, flash or key
+install's title as a code (its English is in `steps`), else `null`.
 
 ### Logins and you
 
@@ -150,7 +163,11 @@ limit). `current`: the session asking.
 | `GET /api/config` | any permission | | `network.json` (see the [Configuration reference](configuration.md)); without `wifi` the passwords are `"********"`. Each AP also has `host` (its control-plane address; not saved) |
 | `PUT /api/config` | what the change touches | the whole `network.json` (as from `GET`) | `{"ok": true}`; 400 with the rule it breaks; 403 with the permission a part of the change needs |
 
-`PUT /api/config` takes the whole file: read it, change it, send it back.
+`PUT /api/config` takes the whole file: read it, change it, send it back. A part
+of the wrong type (a number for a name, text for a list) is refused first, with
+its place in the file: `config_type_object`, `config_type_list`,
+`config_type_text`, `config_type_bool` or `config_type_value`, and `{"path":
+"wifi-networks[0].devices[1]"}` (`SHAPE` in `server/network_config.py`).
 `"********"` passwords are kept as they are; `host` is ignored (it follows
 `addresses`); a `data_version` is refused. The permissions needed come from
 what differs: VLANs and zones `vlans`, wifi networks `wifi`, APs
@@ -186,12 +203,17 @@ true` while it's being flashed.
 
 `GET /api/history`: `{"moves": [...] (at most 1000), "total", "summary": {"moves", "usteer", "client", "ft", "full", "ap", "band", "ignored"}, "clients": [{"mac", "moves", "usteer", "ft", "last"}], "trackers": [...], "now"}`.
 With `since`: only `{"moves", "now", "trackers", "incremental": true}`.
+A usteer request the client turned down or ignored has `result` (in words) and
+`result_code` (`accepted`, `accepted_stayed`, `rejected`,
+`rejected_no_better_ap`, `rejected_no_candidate`, `rejected_other` with the
+status as `result_params.status`); a tracker that's down has `error` and
+`error_code` (the offline codes above).
 
 ### The APs
 
 | Request | Needs | Body or query | Answer |
 |---|---|---|---|
-| `GET /api/radios` | `channels` | `?refresh` to read them again | `{"devices": {AP: {"caps": {band: {...}}, "age"} or {"error"}}, "countries": [...]}` |
+| `GET /api/radios` | `channels` | `?refresh` to read them again | `{"devices": {AP: {"caps": {band: {...}}, "age"} or {"error", "error_code", "error_params"}}, "countries": [...]}` |
 | `GET /api/ap-bands` | `wifi` | | `{AP: ["2_4G", "5G"] or null}` (`null`: not known, offline) |
 | `POST /api/devices/reboot` | `reboot` | `{"name"}` | `{"ok": true}`; not during an apply |
 | `POST /api/devices/forget-key` | `admin` | `{"name"}` | `{"ok": true}`: its next SSH host key is accepted |
@@ -201,7 +223,7 @@ With `since`: only `{"moves", "now", "trackers", "incremental": true}`.
 
 | Request | Needs | Body | Answer |
 |---|---|---|---|
-| `GET /api/discovery` | `access-points` | | `{"enabled", "listening", "pending": [found APs], "events": [...], "ignored", "foreign", "server_id"}` |
+| `GET /api/discovery` | `access-points` | | `{"enabled", "listening", "pending": [found APs], "events": [{"time", "text", "code", "params"}], "ignored", "foreign", "server_id"}` |
 | `POST /api/discovery/scan` | `access-points` | | `{"ok": true}`: asks the network now |
 | `POST /api/discovery/adopt` | `access-points` | `{"address", "name"}` | `{"ok": true, "ap": {the new AP}}`; 404 not found there any more |
 | `POST /api/discovery/ignore` | `access-points` | `{"address"}`, or `{"reset": true}` to show all again | `{"ok": true}` |
@@ -211,8 +233,8 @@ With `since`: only `{"moves", "now", "trackers", "incremental": true}`.
 | Request | Needs | Body | Answer |
 |---|---|---|---|
 | `GET /api/usteer/defaults` | `roaming` | | usteer's default settings |
-| `POST /api/usteer/tune` | `roaming` | `{"samples": 5}` (1-30) | `{"current", "suggested", "report"}`: suggested usteer settings |
-| `POST /api/channels/plan` | `channels` | `{"samples": 10, "channels_2g": "1,6,11", "channels_5g": "all", "channels_6g": "all", "keep_width": false, "own_only": false, "ignore_radar": false}` | `{"bands": {band: {"rows", "conflicts", "width", "score", ...}}, "suggested": network.json with the plan, "changes": [...], "aps", "missing"}` |
+| `POST /api/usteer/tune` | `roaming` | `{"samples": 5}` (1-30) | `{"current", "suggested", "report"}`: suggested usteer settings; `report.notes` (in words) and `report.note_codes` |
+| `POST /api/channels/plan` | `channels` | `{"samples": 10, "channels_2g": "1,6,11", "channels_5g": "all", "channels_6g": "all", "keep_width": false, "own_only": false, "ignore_radar": false}` | `{"bands": {band: {"rows", "conflicts", "width", "score", ...}}, "suggested": network.json with the plan, "changes": [what it fills in, in words], "change_codes": [...], "aps", "missing"}` |
 
 Both take about a second per sample (they read every AP). Nothing is saved:
 to use a suggestion, put it into `network.json` and save it with
@@ -223,7 +245,7 @@ to use a suggestion, put it into `network.json` and save it with
 
 | Request | Needs | Body or query | Answer |
 |---|---|---|---|
-| `GET /api/changes` | `apply` | | `{"changes": {AP: {step: reason}}, "plan": [{"steps", "devices"}], "auto_setup": [...]}` |
+| `GET /api/changes` | `apply` | | `{"changes": {AP: {step: reason}}, "reasons": {AP: {step: {"code", "params"}}}, "plan": [{"steps", "devices"}], "auto_setup": [{"name", "flashed", "state", "detail", "detail_code", "detail_params", "job"}]}` |
 | `GET /api/steps` | `apply` | | `{"steps": [...], "current_job": id or null}` |
 | `POST /api/jobs` | `apply` | `{"changed": true}` (what changed), or `{"steps": [...], "devices": [...]}` (`[]`: all); `"skip_unreachable"` (default `true`) | a job (see [Jobs](#jobs)); 400 nothing changed, or another job runs |
 | `GET /api/jobs/<id>` | `apply` or `firmware` | `?offset=` | the job and its log from `offset` |
@@ -235,7 +257,7 @@ Steps: `hostname`, `vlans`, `wifi`, `radios`, `usteer`, `crontab`; in
 
 | Request | Needs | Body or query | Answer |
 |---|---|---|---|
-| `GET /api/firmware` | `firmware` | `?groups=a,b` (the optional package groups chosen) | versions, package groups, built images (`matches`, `kept`, `mismatch`), the APs' types, the SSH keys, `current_job` |
+| `GET /api/firmware` | `firmware` | `?groups=a,b` (the optional package groups chosen) | versions, package groups, built images (`matches`, `kept`, `mismatch`, `mismatch_codes`), the APs' types, the SSH keys, `current_job` |
 | `GET /api/firmware/profiles` | `firmware` or `access-points` | `?version=` (default: the stable one) | `{"version", "profiles": [{"id", "target", "title"}]}` |
 | `POST /api/firmware/build` | `firmware` | `{"profiles": [...], "version", "groups": [...]}` | a job |
 | `POST /api/firmware/flash` | `firmware` | `{"name", "version", "groups", "build": false}` | a job; it **wipes** the AP |
@@ -263,7 +285,7 @@ Steps: `hostname`, `vlans`, `wifi`, `radios`, `usteer`, `crontab`; in
 | `POST /api/server/restart` | `admin` | | `{"restarting": true}`; 400 during a job |
 | `GET /api/data/export` | `admin` | | all of `data/` as a `.tar.gz` (it has the wifi passwords and keys) |
 | `POST /api/data/import` | `admin` | an export as the body (`Content-Type: application/gzip`, at most 2 GiB) | `{"files", "restarting"}`, and `why` (`why_code`, `why_params`) when it waits for a job; one from a newer HomeSDN is refused (400) |
-| `GET /api/about` | logged in | | `{"name", "version", "release_name", "development", "commit", "branch", "date", "modified", "python", "license", "license_name", "copyright", "authors", "source_url"}` |
+| `GET /api/about` | logged in | | `{"name", "version", "release_name", "development", "commit", "branch", "date", "modified", "python", "license", "license_name", "copyright" (and its "years", "copyright_holder"), "authors", "source_url"}` |
 | `GET /api/project` | | | `{"name", "license", "license_name"}`; works without a login |
 | `GET /license` | | | the license text |
 | `GET /docs/...` | | | this documentation |

@@ -15,7 +15,10 @@
 
 The rule that keeps this simple: **logic lives in `server/`**. A way in only
 translates, and never opens files in `data/`. A permission is checked in the
-`Server` method, never only in the way in.
+`Server` method, never only in the way in. Every error and status a person
+reads has a code beside its English (`server/network/problem.py`,
+[Core modules](core-modules.md#problempy)), so the page can show it in their
+language.
 
 ## Starting
 

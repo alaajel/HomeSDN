@@ -44,7 +44,22 @@ can say it in the user's language: raise `Problem("wifi_password_length",
 "wifi home: the password needs ...", wifi="home")` rather than a bare
 `ValueError` (`Problem` is one). `Problem.several(problems, heading)` is one
 error for a list of them (`.items`); `Busy(code, message)` is the
-`RuntimeError` for a running job.
+`RuntimeError` for a running job. A request value of the wrong type gets a
+code too: `_number()` (`number_invalid`) and `_names()` (`names_invalid`) in
+`service.py`, `check_shape()` for `network.json` (`config_type_*`). An error
+from outside (`OpenWrtError`, `FlashError`) can carry a code the same way; an
+AP that can't be reached gets the offline code (`status.offline_reason()`) as
+its `reason` param.
+
+**Statuses** in an answer that worked are the same idea: a text a person reads
+(why an AP is offline, why it needs applying, a job's progress, a discovery
+event) has its English, and a code with its values beside it, made by
+`problem.coded(code, **params)` (`{"code", "params"}`): a field `x` gets
+`x_code` and `x_params`, a list of texts a list of codes. A status that's one
+value (a job's `status`, an automatic setup's `state`) is a code by itself:
+one word, snake_case (`gave_up`). When you add a text to an answer, add its
+code, and its message to the language files
+([Web interface > Languages](web-interface.md#languages)).
 
 | Raises | When | HTTP |
 |---|---|---|
@@ -62,8 +77,10 @@ them; `self.can(user, "a")` answers yes or no. The permissions:
 
 **Jobs**: long work (apply, build, flash, installing the server's key) runs in
 the background, one job at a time. The method starts it and returns
-`job.to_dict()` (`id`, `status`, `log`, ...); it raises `RuntimeError` when
-another job runs. The log is read with `job()`.
+`job.to_dict()` (`id`, `status`, `log`, ...); it raises `Busy` when another
+job runs. The log is read with `job()`; its lines stay English. A task's title
+(`task`: `task_build`, `task_flash`, ...) and a build or flash's `progress`
+(`progress_uploading`, ...) have codes.
 
 **Sessions** are named by an `id`: the first 16 characters of the hash the
 server keeps of the session's token. It identifies a session to list or end
@@ -224,6 +241,9 @@ user with no permissions. **HTTP** `GET /api/config`.
 #### `save_config(user, new)`
 
 Saves a whole new `network.json`.
+0. Each part must have the right type (`check_shape()`, `SHAPE` in
+   `network_config.py`): a wrong one is refused first with `config_type_*` and
+   its `path`.
 1. `host` is worked out again from `addresses`; an AP that moved by DHCP since
    the page loaded keeps its new address.
 2. `"********"` passwords are put back; a new AP type must be an OpenWrt device.
@@ -259,7 +279,9 @@ Client moves. **Needs** `history`.
   all; `since`: a time, for only what's newer.
 - **Returns** `{"moves" (at most 1000), "total", "summary", "clients", "trackers", "now"}`;
   with `since`: `{"moves", "now", "trackers", "incremental": True}`. Each move's
-  APs are named.
+  APs are named. A usteer request's `result` has `result_code`
+  (`rejected_no_better_ap`, `accepted_stayed`, ...); a tracker that's down,
+  `error_code`.
 - **HTTP** `GET /api/history`.
 
 ## The APs
@@ -267,7 +289,7 @@ Client moves. **Needs** `history`.
 #### `radios(user, refresh=False)`
 
 What each AP's radios can do, for the Channels page. **Needs** `channels`.
-**Returns** `{"devices": {AP: {"caps": {band: ...}, "age"} or {"error"}}, "countries": [...]}`;
+**Returns** `{"devices": {AP: {"caps": {band: ...}, "age"} or {"error", "error_code", "error_params"}}, "countries": [...]}`;
 read from the APs at most every `radio_info_cache_s` (unless `refresh`); an
 offline AP keeps what was last read. **HTTP** `GET /api/radios`.
 
@@ -280,8 +302,9 @@ way), for the Wi-Fi page's warning. **Needs** `wifi`. **Returns**
 #### `reboot(user, name)`
 
 Reboots an AP (in the background, so the answer comes first). **Needs**
-`reboot`. **Raises** `ValueError` for an unknown AP, or while an apply runs.
-**HTTP** `POST /api/devices/reboot`.
+`reboot`. **Raises** `Problem` for an unknown AP (`device_unknown`), while an
+apply runs, or when the AP can't be reached (`ap_unreachable`, with the offline
+code as `reason`). **HTTP** `POST /api/devices/reboot`.
 
 #### `forget_host_key(user, name)`
 
@@ -293,8 +316,9 @@ reflashing it by hand). **Needs** `admin`: a new key could be an impostor's.
 
 An AP's model and OpenWrt device type, over SSH: a saved AP by `name`, or any
 address by `host`. **Needs** `firmware` or `access-points`. **Returns**
-`{"type", "model"}`. **Raises** `ValueError` for an unknown AP or when it can't
-be read. **HTTP** `POST /api/firmware/detect`.
+`{"type", "model"}`. **Raises** `Problem` for an unknown AP, one that isn't
+OpenWrt (`ap_not_openwrt`), or one that can't be read (`ap_model_unreadable`,
+with the offline code as `reason`). **HTTP** `POST /api/firmware/detect`.
 
 ### Discovery
 
@@ -303,7 +327,8 @@ All need `access-points`, and raise `Unavailable` when discovery isn't running
 
 #### `discovered(user)`
 
-**Returns** `{"enabled", "listening", "pending": [APs found], "events": [...], "ignored", "foreign", "server_id"}`.
+**Returns** `{"enabled", "listening", "pending": [APs found], "events": [{"time", "text", "code", "params"}], "ignored", "foreign", "server_id"}`;
+each event's code: `found_new`, `found_moved_key`, `found_adopted`, ...
 **HTTP** `GET /api/discovery`.
 
 #### `discovery_scan(user)`
@@ -338,7 +363,8 @@ usteer's default settings, talking on the control plane. **Needs** `roaming`.
 
 Suggested usteer settings from the signal each AP hears from the clients.
 **Needs** `roaming`. `samples`: 1 to 30. **Returns**
-`{"current", "suggested", "report"}`. **HTTP** `POST /api/usteer/tune`.
+`{"current", "suggested", "report"}`; `report.notes` (in words) has
+`report.note_codes`. **HTTP** `POST /api/usteer/tune`.
 
 #### `plan_channels(user, samples=10, channels_2g="1,6,11", channels_5g="all", channels_6g="all", keep_width=False, own_only=False, ignore_radar=False)`
 
@@ -346,9 +372,10 @@ A channel and width plan. **Needs** `channels`.
 - `samples`: 1 to 60; `channels_*`: the channels to choose from; `keep_width`:
   don't change widths; `own_only`: only count the clients of these APs;
   `ignore_radar`: also use channels where radar was seen.
-- **Returns** `{"bands", "suggested", "changes", "aps", "missing"}`;
+- **Returns** `{"bands", "suggested", "changes", "change_codes", "aps", "missing"}`;
   `suggested` is the whole `network.json` with the plan (passwords hidden
-  without `wifi`), `missing` the APs not read.
+  without `wifi`), `changes` what it fills in (in words, codes in
+  `change_codes`), `missing` the APs not read.
 - **HTTP** `POST /api/channels/plan`.
 
 ## Apply
@@ -356,8 +383,12 @@ A channel and width plan. **Needs** `channels`.
 #### `pending_changes(user)`
 
 What needs applying. **Needs** `apply`. **Returns**
-`{"changes": {AP: {step: reason}}, "plan": [{"steps", "devices"}], "auto_setup": [...]}`.
-**HTTP** `GET /api/changes`.
+`{"changes": {AP: {step: reason}}, "reasons": {AP: {step: {"code", "params"}}}, "plan": [{"steps", "devices"}], "auto_setup": [...]}`.
+`reasons` are the reasons as codes (`change_not_applied`, `change_vlans`,
+`change_reset`, ...). `auto_setup`: the flashed APs the server sets up by
+itself, each `{"name", "flashed", "state", "detail", "detail_code",
+"detail_params", "job"}`; `state` is `off`, `waiting`, `settling`, `queued`,
+`applying`, `retry` or `gave_up`. **HTTP** `GET /api/changes`.
 
 #### `steps(user)`
 
@@ -371,8 +402,9 @@ Starts an apply job. **Needs** `apply`.
   otherwise `steps` on `devices` (`[]`: every AP). `skip_unreachable`:
   offline APs are skipped and stay pending (`None`: yes); `False`: stop.
 - **Returns** the job.
-- **Raises** `ValueError` when nothing changed, or for unknown steps or APs;
-  `RuntimeError` when a job runs.
+- **Raises** `Problem` when nothing changed, for unknown steps or APs, or
+  `steps` / `devices` that aren't lists of names (`names_invalid`); `Busy`
+  when a job runs.
 - **HTTP** `POST /api/jobs`.
 
 #### `job(user, job_id, offset=0)`
@@ -392,8 +424,9 @@ when OpenWrt's servers can't be asked. `groups`: the optional package groups
 
 Everything the Firmware page shows. **Needs** `firmware`. **Returns** the
 versions, package groups, built images (each with `matches`, `mismatch` and
-`kept`), the APs and their types, the SSH keys, and `current_job` (a build or
-flash running). **HTTP** `GET /api/firmware`.
+its `mismatch_codes`, and `kept`), the APs and their types, the SSH keys, and
+`current_job` (a build or flash running). OpenWrt's servers not answering:
+`error` with `error_code` (`openwrt_unreadable`, `openwrt_http`, ...). **HTTP** `GET /api/firmware`.
 
 #### `firmware_file(user, profile, build_id, file_name)`
 
@@ -503,7 +536,8 @@ itself with a fresh one, same command and options. **Needs** `admin`.
 
 **Needs** a login. **Returns** the name, version, release name, whether it's a
 development snapshot, the commit, branch, date,
-Python version, license, copyright, authors and source address. **HTTP**
+Python version, license, copyright (and its parts, `years` and
+`copyright_holder`), authors and source address. **HTTP**
 `GET /api/about`.
 
 #### `project()`

@@ -3,6 +3,25 @@
 The modules in `server/` that the `Server` class builds on. Each reads and
 writes its files through `data_format` ([Data files](data-files.md)).
 
+## problem.py
+
+`server/network/problem.py`: errors and statuses with a code, so a page can say
+them in the user's language. The English stays (the logs, the command line,
+API users, and the page when it doesn't know a code).
+
+| Name | Is |
+|---|---|
+| `Problem(code, message, **params)` | a `ValueError` (400 on the web) with `.code` and `.params` |
+| `Problem.several(problems, heading)` | one error for a list of them (`.items`, each with its code) |
+| `Busy(code, message, **params)` | a `RuntimeError` for something running (a job) |
+| `coded(code, **params)` | `{"code", "params"}`, for a status inside an answer (next to its text) |
+
+A code is snake_case, says what happened (`wifi_password_length`,
+`offline_timeout`), and keeps its meaning: a different meaning gets a new
+code. Its params are the values the message shows, as data (names, numbers);
+never English words. Each code needs its message in the page's language files
+([Web interface > Languages](web-interface.md#languages)).
+
 ## auth.py
 
 Users (`data/users.json`), sessions (`data/sessions.json`) and permissions.
@@ -74,7 +93,8 @@ Settings page (`SETTINGS_GROUPS` in `app.js`), and document it in the
 | Function | Does |
 |---|---|
 | `read_config()` | `network.json`, with each AP's `host` filled in |
-| `validate_config(network)` | every rule `network.json` must follow; raises `ValueError` with the reason |
+| `check_shape(network)` | each part has the right type (`SHAPE`: an object, a list, text, ...); raises `Problem` `config_type_*` with the part's `path` |
+| `validate_config(network)` | every rule `network.json` must follow; raises `Problem` (a `ValueError`) with the reason and its code |
 | `write_config(network)` | checks, copies the wifi defaults into the networks that use them, keeps the old file as `network.json.bak`, writes |
 | `required_permissions(old, new)` | which permissions a change needs (`vlans`, `wifi`, `channels`, ...); cron jobs need `admin` |
 | `redact(network)`, `unredact(new, old)` | hides the wifi passwords (for users without `wifi`), and puts them back on save |
@@ -82,8 +102,9 @@ Settings page (`SETTINGS_GROUPS` in `app.js`), and document it in the
 | `same_ssid_same_band(wifis)` | two enabled networks with the same SSID on one band of one AP |
 | `validate_usteer(steer)` | usteer's option names and values |
 
-A new rule: in `validate_config()`, with a message that says what to fix; the
-page shows the same problem before saving when it can.
+A new rule: in `validate_config()`, a `Problem` with a new code and a message
+that says what to fix; the page shows the same problem before saving when it
+can. A new key: its type in `SHAPE` too.
 
 ## changes.py
 
@@ -94,7 +115,7 @@ What needs applying (the *Apply changes* button).
 | `step_inputs(step, device, network)` | the part of `network.json` a step uses for one AP |
 | `fingerprint(step, device, network)` | a hash of that |
 | `record(network, device_names, steps)` | after an apply: these steps are done on these APs, with this config |
-| `detect(network, steps, status)` | `{AP name: {step: reason}}` for everything pending |
+| `detect(network, steps, status, codes=None)` | `{AP name: {step: reason}}` for everything pending; `codes` (a dict) gets the same as `{"code", "params"}` |
 | `plan(changes, steps)` | groups the APs that need the same steps into jobs |
 | `load_applied()` | `data/applied.json`: `{AP name: {step: {"fp", "time"}}}` |
 | `follow_names(old, new)` | a renamed AP keeps its record, a removed one loses it |
@@ -108,12 +129,14 @@ What needs applying (the *Apply changes* button).
 | Method | Does |
 |---|---|
 | `start(steps, devices, skip_unreachable, groups=None)` | an apply job: steps on APs, or (`groups`) different steps on different APs; records what was applied |
-| `start_task(title, devices, fn)` | any other work (build, flash) as a job: `fn()` runs in the background and returns `True` when it went well |
+| `start_task(title, devices, fn, code=None, **params)` | any other work (build, flash) as a job: `fn()` runs in the background and returns `True` when it went well; `code`, `params`: its title for the page (`task`) |
 | `get(job_id)`, `current` | a job; the one running or last run |
 
 A **`Job`** has `id`, `steps`, `devices`, `status` (`running`, `ok`, `failed`),
-`progress` (for firmware jobs), its log, and `to_dict(offset)` (what the page
-reads). What a job's thread prints (and
+`progress` (for firmware jobs: `{"label", "code", "params", "value", "busy"}`,
+with `"failed": true` where it stopped; the firmware code reports it with
+`progress.report(label, fraction, code=..., **params)`), its log, and
+`to_dict(offset)` (what the page reads). What a job's thread prints (and
 the threads it starts) goes into its log; everything else goes to the
 terminal.
 
@@ -133,5 +156,5 @@ result:
 |---|---|
 | `parse_status(text)` | the output of the one script each read runs on an AP |
 | `parse_stations(text)` | `iw dev X station dump` per client |
-| `offline_reason(e)` | why an AP can't be reached, in plain words |
+| `offline_reason(e)` | why an AP can't be reached: `(in plain words, the whole error, code)`; the codes: `offline_timeout`, `offline_no_route`, `offline_ssh_refused`, `offline_login_refused`, `offline_host_key`, `offline_other` |
 | `band_of(freq)` | the band of a frequency |

@@ -15,7 +15,7 @@ repository.
 | [Web interface and API](web-interface.md) | the HTTP API (every `/api/...` request: what it needs, takes and answers; logging in from an app; errors; jobs), how `web-ui/web.py` handles a request, and the page in `web-ui/static/` |
 | [Data files](data-files.md) | `server/network/data_format.py`, data versions, `server/upgrade_data.py` |
 | [Apply steps](apply-steps.md) | The scripts that configure an AP: the step contract, `runner`, `uci_util`, what needs applying |
-| [Core modules](core-modules.md) | `auth`, `settings`, `network_config`, `changes`, `jobs`, `status`: their functions |
+| [Core modules](core-modules.md) | `problem` (error and status codes), `auth`, `settings`, `network_config`, `changes`, `jobs`, `status`: their functions |
 
 ## Setting up
 
