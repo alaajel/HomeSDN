@@ -2449,10 +2449,10 @@ function updateQuickApply() {
   if (autoPending.length) {
     const states = [...new Set(autoPending.map((a) => a.state))];
     note.textContent = `⚙ auto setup: ${autoPending.map((a) => a.name).join(", ")}`;
-    note.title = autoPending.map((a) => `${a.name}: ${a.state} (${a.detail})`).join("\n") +
+    note.title = autoPending.map((a) => `${a.name}: ${autoState(a.state)} (${a.detail})`).join("\n") +
       "\n\nAfter flashing, the server applies all the settings by itself once each AP is back.";
     note.classList.toggle("busy", states.includes("applying"));
-    note.classList.toggle("bad", states.includes("gave up"));
+    note.classList.toggle("bad", states.includes("gave_up"));
   }
 }
 $("#quick-apply").onclick = async () => {
@@ -2492,12 +2492,13 @@ async function loadChanges() {
   changesTimer = setTimeout(loadChanges, 10000);
 }
 // flashed APs the server sets up by itself once they're back
-const AUTO_ICON = { waiting: "⏳", settling: "⏳", queued: "🕒", applying: "⚙", retry: "↻", "gave up": "⚠", off: "–" };
+const AUTO_ICON = { waiting: "⏳", settling: "⏳", queued: "🕒", applying: "⚙", retry: "↻", gave_up: "⚠", off: "–" };
+const autoState = (state) => String(state).replace(/_/g, " ");     // "gave_up" -> "gave up"
 function renderAutoSetup(list) {
   const box = $("#auto-setup");
   box.hidden = !list.length;
   box.innerHTML = list.length ? `<h2>After flashing</h2>` + list.map((a) => `<div class="change-row">
-      <b>${esc(a.name)}</b> <span class="tag${a.state === "gave up" ? " bad" : ""}">${AUTO_ICON[a.state] || ""} ${esc(a.state)}</span>
+      <b>${esc(a.name)}</b> <span class="tag${a.state === "gave_up" ? " bad" : ""}">${AUTO_ICON[a.state] || ""} ${esc(autoState(a.state))}</span>
       <span class="muted small">${esc(a.detail)} · flashed ${esc(new Date(a.flashed * 1000).toLocaleTimeString())}</span>
       ${a.job ? `<button class="link" data-autojob="${a.job}">log</button>` : ""}</div>`).join("") : "";
 }

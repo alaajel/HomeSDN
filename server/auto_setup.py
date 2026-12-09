@@ -136,7 +136,7 @@ class AutoSetup(threading.Thread):
                 state, detail, why = "settling", f"back, first-boot setup finishing (about {left} s)", \
                     coded("auto_settling", seconds=left)
             elif tries >= MAX_TRIES:
-                state, detail, why = "gave up", f"{tries} tries failed: see the job log, then use Apply changes", \
+                state, detail, why = "gave_up", f"{tries} tries failed: see the job log, then use Apply changes", \
                     coded("auto_gave_up", tries=tries)
             elif tries and now - last < RETRY_AFTER:
                 left = int(RETRY_AFTER - (now - last))
