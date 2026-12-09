@@ -30,14 +30,18 @@
   let index = null;          // index.json
 
   // ---- Markdown -> HTML: headings (with ids like GitHub's), paragraphs, lists,
-  // tables, code blocks, quotes, rules; inline code, bold, italic, links.
+  // tables, code blocks, quotes, rules; inline code, bold, italic, links, images.
   // Everything is escaped first: a page can't inject HTML.
+  let pageDir = "";          // the folder of the page shown ("documentation"): images are next to it
   function slug(text) {
     return text.toLowerCase().replace(/<[^>]+>/g, "").replace(/[^\w\- ]/g, "").replace(/ /g, "-");
   }
   function inline(text) {
     const codes = [];
     let s = esc(text).replace(/`([^`]+)`/g, (_, c) => `\u0000${codes.push(c) - 1}\u0000`);
+    // images: only .svg / .png files of the docs, next to the page (as GitHub shows them)
+    s = s.replace(/!\[([^\]]*)\]\(([\w/-]+\.(?:svg|png))\)/g, (_, alt, src) =>
+      `<img class="figure" src="${pageDir ? `${pageDir}/` : ""}${src}" alt="${alt}">`);
     // links: only web addresses, other pages and headings (nothing else runs)
     s = s.replace(/\[([^\]]+)\]\(([^)\s]+)\)/g, (_, t, href) =>
       /^(https?:|#|[\w./-]+(#[\w-]*)?$)/.test(href) && !/^javascript:/i.test(href) ? `<a href="${href}">${t}</a>` : t)
@@ -202,6 +206,7 @@
     const { page, anchor } = target();
     document.querySelectorAll("#docs-nav a").forEach((a) => a.classList.toggle("active", a.dataset.id === page.id));
     try {
+      pageDir = page.file.includes("/") ? page.file.slice(0, page.file.lastIndexOf("/")) : "";
       $("#docs-page").innerHTML = markdown(await read(page.file, false));
       linkAppPages($("#docs-page"));
     } catch (e) {

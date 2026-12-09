@@ -2,13 +2,7 @@
 
 ## The big picture
 
-```
- browser --HTTP--> web-ui/web.py --calls--> server/service.py (Server) --SSH--> the APs
-                   (the web interface)      (everything HomeSDN can do)        (OpenWrt)
-                                                     |
-                                                     v
-                                                  data/  (your network, users, history, ...)
-```
+![The browser talks HTTP to the web interface (web-ui/web.py), which calls the server (server/service.py); the server configures the APs over SSH and keeps everything in data/](images/how-it-works.svg)
 
 - **The APs run OpenWrt** and are configured with OpenWrt's own tools (`uci`,
   `wifi`, the network and firewall services) over **SSH**. HomeSDN installs

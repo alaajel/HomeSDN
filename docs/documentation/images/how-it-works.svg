@@ -1,0 +1,64 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 900 250" width="900" height="250" role="img" aria-labelledby="t d">
+  <title id="t">How HomeSDN fits together</title>
+  <desc id="d">The browser talks HTTP to the web interface (web-ui/web.py), which calls the server (server/service.py). The server configures the APs over SSH and keeps everything in the data folder.</desc>
+  <defs>
+    <marker id="arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8" orient="auto-start-reverse">
+      <path d="M0,0 L10,5 L0,10 z" fill="#8a94a6"/>
+    </marker>
+  </defs>
+  <style>
+    .box { fill: #ffffff; stroke: #c5ccd8; stroke-width: 1.5; }
+    .server { fill: #e8efff; stroke: #5b8def; }
+    .aps { fill: #e7f6ee; stroke: #3ba55c; }
+    .data { fill: #fff6e5; stroke: #e0a43a; }
+    .title { font: 600 16px system-ui, -apple-system, "Segoe UI", sans-serif; fill: #1f2733; }
+    .sub { font: 13px system-ui, -apple-system, "Segoe UI", sans-serif; fill: #4f5a6b; }
+    .mono { font: 12.5px ui-monospace, "SF Mono", Menlo, Consolas, monospace; fill: #3b4554; }
+    .line { stroke: #8a94a6; stroke-width: 2; fill: none; }
+    .tag { fill: #eef1f6; stroke: #c5ccd8; }
+    .tagtext { font: 600 12px system-ui, -apple-system, "Segoe UI", sans-serif; fill: #3b4554; }
+  </style>
+
+  <!-- the browser -->
+  <rect class="box" x="10" y="40" width="130" height="80" rx="10"/>
+  <text class="title" x="75" y="74" text-anchor="middle">Browser</text>
+  <text class="sub" x="75" y="96" text-anchor="middle">the web UI</text>
+
+  <!-- the web interface -->
+  <rect class="box" x="210" y="40" width="170" height="80" rx="10"/>
+  <text class="title" x="295" y="74" text-anchor="middle">Web interface</text>
+  <text class="mono" x="295" y="96" text-anchor="middle">web-ui/web.py</text>
+
+  <!-- the server -->
+  <rect class="box server" x="450" y="32" width="210" height="96" rx="10"/>
+  <text class="title" x="555" y="64" text-anchor="middle">Server</text>
+  <text class="mono" x="555" y="86" text-anchor="middle">server/service.py</text>
+  <text class="sub" x="555" y="108" text-anchor="middle">everything HomeSDN can do</text>
+
+  <!-- the APs -->
+  <rect class="box aps" x="730" y="40" width="160" height="80" rx="10"/>
+  <text class="title" x="810" y="74" text-anchor="middle">The APs</text>
+  <text class="sub" x="810" y="96" text-anchor="middle">OpenWrt</text>
+
+  <!-- data/ -->
+  <rect class="box data" x="455" y="172" width="200" height="66" rx="10"/>
+  <text class="mono" x="555" y="198" text-anchor="middle" style="font-weight:600">data/</text>
+  <text class="sub" x="555" y="220" text-anchor="middle">your network, users, history</text>
+
+  <!-- arrows, each with what goes over it -->
+  <line class="line" x1="142" y1="80" x2="206" y2="80" marker-end="url(#arrow)"/>
+  <rect class="tag" x="148" y="56" width="52" height="20" rx="10"/>
+  <text class="tagtext" x="174" y="70" text-anchor="middle">HTTP</text>
+
+  <line class="line" x1="382" y1="80" x2="446" y2="80" marker-end="url(#arrow)"/>
+  <rect class="tag" x="388" y="56" width="52" height="20" rx="10"/>
+  <text class="tagtext" x="414" y="70" text-anchor="middle">calls</text>
+
+  <line class="line" x1="662" y1="80" x2="726" y2="80" marker-end="url(#arrow)"/>
+  <rect class="tag" x="668" y="56" width="52" height="20" rx="10"/>
+  <text class="tagtext" x="694" y="70" text-anchor="middle">SSH</text>
+
+  <line class="line" x1="555" y1="130" x2="555" y2="168" marker-end="url(#arrow)" marker-start="url(#arrow)"/>
+  <rect class="tag" x="568" y="139" width="98" height="20" rx="10"/>
+  <text class="tagtext" x="617" y="153" text-anchor="middle">reads, saves</text>
+</svg>

@@ -2,13 +2,7 @@
 
 ## The parts
 
-```
- browser --HTTP--> web-ui/web.py --calls--> server/service.py (Server) --> the running parts
-                   (a way in)                (everything HomeSDN can do)    status, jobs, history,
-                                                      |                     discovery, logins
-                                                      v
-                                            server/network/data_format.py --> data/
-```
+![The browser or an app talks HTTP to a way in (web-ui/web.py), which calls the Server (server/service.py); the Server uses the running parts, which reach the APs over SSH, and reads and writes data/ only through server/network/data_format.py](images/architecture.svg)
 
 | Part | Where | Role |
 |---|---|---|

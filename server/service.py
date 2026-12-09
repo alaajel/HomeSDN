@@ -250,18 +250,20 @@ class Server:
     # ---------- the manual (docs/) ----------
 
     DOC_TYPES = {".html": "text/html", ".js": "text/javascript", ".css": "text/css",
-                 ".json": "application/json", ".md": "text/markdown"}
+                 ".json": "application/json", ".md": "text/markdown",
+                 ".svg": "image/svg+xml", ".png": "image/png"}
 
     def doc_file(self, rel):
         """A file of the documentation site (docs/: index.html, docs.js,
-        docs.css, index.json, documentation/*.md, contributors/*.md) ->
-        (bytes, content type).
+        docs.css, index.json, documentation/*.md, contributors/*.md, their
+        images) -> (bytes, content type).
         Anyone may read it; nothing outside docs/, only those kinds of files."""
         root = paths.DOCS_DIR.resolve()
         path = (root / (rel or "index.html")).resolve()
         if root not in path.parents or path.suffix not in self.DOC_TYPES or not path.is_file():
             raise NotFound("no such page")
-        return path.read_bytes(), self.DOC_TYPES[path.suffix] + "; charset=utf-8"
+        ctype = self.DOC_TYPES[path.suffix]
+        return path.read_bytes(), ctype if ctype == "image/png" else ctype + "; charset=utf-8"
 
     def license_text(self):
         """The full license text (anyone: the AGPL is offered to every user)."""

@@ -638,4 +638,6 @@ heading).
 It's the documentation of the version you're running: the `docs/` folder. It's
 also at `/docs/` on its own, and works from any web server, e.g.
 `python3 -m http.server -d docs`. To add a page, put its `.md` file in
-`docs/documentation/` and add it to `docs/index.json`.
+`docs/documentation/` and add it to `docs/index.json`. A picture (`.svg` or
+`.png`) goes in the `images/` folder next to the page, and into the page as
+`![what it shows](images/name.svg)`; GitHub shows it the same way.

@@ -1,0 +1,74 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 980 270" width="980" height="270" role="img" aria-labelledby="t d">
+  <title id="t">HomeSDN's architecture</title>
+  <desc id="d">The browser talks HTTP to a way in, web-ui/web.py, which calls the Server in server/service.py. The Server uses the running parts (status, jobs, history, discovery, logins), which reach the APs over SSH, and reads and writes data/ only through server/network/data_format.py.</desc>
+  <defs>
+    <marker id="arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8" orient="auto-start-reverse">
+      <path d="M0,0 L10,5 L0,10 z" fill="#8a94a6"/>
+    </marker>
+  </defs>
+  <style>
+    .box { fill: #ffffff; stroke: #c5ccd8; stroke-width: 1.5; }
+    .server { fill: #e8efff; stroke: #5b8def; }
+    .parts { fill: #f1effd; stroke: #8b7be0; }
+    .aps { fill: #e7f6ee; stroke: #3ba55c; }
+    .data { fill: #fff6e5; stroke: #e0a43a; }
+    .title { font: 600 16px system-ui, -apple-system, "Segoe UI", sans-serif; fill: #1f2733; }
+    .sub { font: 13px system-ui, -apple-system, "Segoe UI", sans-serif; fill: #4f5a6b; }
+    .mono { font: 12.5px ui-monospace, "SF Mono", Menlo, Consolas, monospace; fill: #3b4554; }
+    .line { stroke: #8a94a6; stroke-width: 2; fill: none; }
+    .tag { fill: #eef1f6; stroke: #c5ccd8; }
+    .tagtext { font: 600 12px system-ui, -apple-system, "Segoe UI", sans-serif; fill: #3b4554; }
+  </style>
+
+  <!-- top row: browser, the way in, the server, the running parts -->
+  <rect class="box" x="10" y="40" width="120" height="80" rx="10"/>
+  <text class="title" x="70" y="74" text-anchor="middle">Browser</text>
+  <text class="sub" x="70" y="96" text-anchor="middle">or an app</text>
+
+  <rect class="box" x="200" y="40" width="160" height="80" rx="10"/>
+  <text class="title" x="280" y="74" text-anchor="middle">A way in</text>
+  <text class="mono" x="280" y="96" text-anchor="middle">web-ui/web.py</text>
+
+  <rect class="box server" x="430" y="32" width="210" height="96" rx="10"/>
+  <text class="title" x="535" y="64" text-anchor="middle">Server</text>
+  <text class="mono" x="535" y="86" text-anchor="middle">server/service.py</text>
+  <text class="sub" x="535" y="108" text-anchor="middle">everything HomeSDN can do</text>
+
+  <rect class="box parts" x="710" y="32" width="200" height="96" rx="10"/>
+  <text class="title" x="810" y="64" text-anchor="middle">The running parts</text>
+  <text class="sub" x="810" y="86" text-anchor="middle">status, jobs, history,</text>
+  <text class="sub" x="810" y="106" text-anchor="middle">discovery, logins</text>
+
+  <!-- bottom row: data_format.py, data/, the APs -->
+  <rect class="box" x="420" y="182" width="230" height="70" rx="10"/>
+  <text class="mono" x="535" y="208" text-anchor="middle">network/data_format.py</text>
+  <text class="sub" x="535" y="230" text-anchor="middle">every read and write, versions</text>
+
+  <rect class="box data" x="230" y="182" width="120" height="70" rx="10"/>
+  <text class="mono" x="290" y="210" text-anchor="middle" style="font-weight:600">data/</text>
+  <text class="sub" x="290" y="232" text-anchor="middle">the user's files</text>
+
+  <rect class="box aps" x="730" y="182" width="160" height="70" rx="10"/>
+  <text class="title" x="810" y="212" text-anchor="middle">The APs</text>
+  <text class="sub" x="810" y="234" text-anchor="middle">OpenWrt</text>
+
+  <!-- arrows -->
+  <line class="line" x1="132" y1="80" x2="196" y2="80" marker-end="url(#arrow)"/>
+  <rect class="tag" x="138" y="56" width="52" height="20" rx="10"/>
+  <text class="tagtext" x="164" y="70" text-anchor="middle">HTTP</text>
+
+  <line class="line" x1="362" y1="80" x2="426" y2="80" marker-end="url(#arrow)"/>
+  <rect class="tag" x="368" y="56" width="52" height="20" rx="10"/>
+  <text class="tagtext" x="394" y="70" text-anchor="middle">calls</text>
+
+  <line class="line" x1="642" y1="80" x2="706" y2="80" marker-end="url(#arrow)"/>
+  <rect class="tag" x="648" y="56" width="52" height="20" rx="10"/>
+  <text class="tagtext" x="674" y="70" text-anchor="middle">uses</text>
+
+  <line class="line" x1="810" y1="130" x2="810" y2="178" marker-end="url(#arrow)"/>
+  <rect class="tag" x="822" y="144" width="44" height="20" rx="10"/>
+  <text class="tagtext" x="844" y="158" text-anchor="middle">SSH</text>
+
+  <line class="line" x1="535" y1="130" x2="535" y2="178" marker-end="url(#arrow)"/>
+  <line class="line" x1="418" y1="217" x2="354" y2="217" marker-end="url(#arrow)" marker-start="url(#arrow)"/>
+</svg>

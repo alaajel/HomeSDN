@@ -45,6 +45,7 @@ body { margin: 0; background: var(--bg); color: var(--text);
 .docs-page h3 { font-size: 15px; margin: 22px 0 8px; }
 .docs-page h1, .docs-page h2, .docs-page h3 { scroll-margin-top: 12px; }
 .docs-page a { color: var(--accent); }
+.docs-page img.figure { display: block; max-width: 100%; height: auto; margin: 14px 0; }
 .docs-page code { font: 12px var(--mono); background: var(--bg); border: 1px solid var(--border); border-radius: 4px; padding: 0 4px; }
 .docs-page .code { background: var(--bg); border: 1px solid var(--border); border-radius: 6px; padding: 10px 12px;
   font: 12px/1.5 var(--mono); overflow-x: auto; white-space: pre; }
