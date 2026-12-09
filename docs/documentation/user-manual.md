@@ -10,7 +10,8 @@ you can do on it.
 | [Overview](#overview) | Overview > Overview | `overview` | the APs and their clients, live |
 | [History](#history) | Overview > History | `history` | client moves between APs and bands |
 | [Wi-Fi networks](#wi-fi-networks) | Network > Wi-Fi networks | `wifi` | the wifi networks and their options |
-| [VLANs](#vlans) | Network > VLANs | `vlans` | the VLANs and firewall zones |
+| [VLANs](#vlans) | Network > VLANs | `vlans` | the VLANs |
+| [Firewall](#firewall) | Network > Firewall | `vlans` | the firewall zones, and the control plane's zone |
 | [Devices](#devices) | Network > Devices | `access-points` or `reboot` | the APs: addresses, type, status; new APs to adopt |
 | [Channels](#channels) | Network > Channels | `channels` | country, channels, widths, transmit power |
 | [Roaming](#roaming) | Network > Roaming | `roaming` | usteer's roaming and band steering settings |
@@ -261,7 +262,8 @@ from the APs when the page opens; an AP that's offline isn't checked.
 
 *Network > VLANs. Needs `vlans`.*
 
-The VLANs every AP has, and the firewall zones.
+The VLANs every AP has. Their firewall zones are on the [Firewall](#firewall)
+page.
 
 ### What you see
 
@@ -275,43 +277,73 @@ The VLANs every AP has, and the firewall zones.
 | Description | shown in the Wi-Fi page's VLAN lists |
 | Mode | the APs' mode on it, by default (each AP can pick its own on the Devices page): **static** (an address of its own), **dhcp** (an address from the router), or **none** (only bridged) |
 | Network, Gateway | the network with its prefix (`192.168.0.0/24`) and the router's address. Required on static, optional on dhcp. Under it: the APs' addresses on it |
-| Firewall | the firewall zone its interface is in on the APs |
+| Firewall | the firewall zone its interface is in on the APs ([Firewall](#firewall) page) |
 | LAN untagged | the LAN ports carry it without a tag (one VLAN at most) |
 | WAN tagged | the uplink carries it with a tag. Off: untagged (one VLAN at most) |
 | Used by | the wifi networks, usteer, and the APs with an address on it |
-
-**Firewall zones** (the panel under the table): the APs get exactly these zones,
-which replace OpenWrt's own `lan` and `wan`.
-
-| Column | |
-|---|---|
-| Zone | its name |
-| Input | traffic to the AP itself (SSH, ping, usteer): ACCEPT, REJECT or DROP |
-| Output | traffic from the AP |
-| Forward | traffic routed between zones (wifi clients are bridged, not routed) |
-| Used by | the VLANs in it |
 
 ### What you can do
 
 - **Add VLAN**: type an id (1-4094) and press the button, or Enter. A new VLAN
   is tagged everywhere and only bridged.
-- **Add zone**: type a name (a letter, then letters, digits or `_`, up to 11)
-  and press the button, or Enter. A new zone rejects input and forwarding.
 - **Change the control plane** with the dropdown. It asks first: every AP needs
   an address on the new one, and new firmware is built for it.
-- ✕ deletes a VLAN or zone that nothing uses.
+- ✕ deletes a VLAN that nothing uses.
 
 ### Good to know
 
-- The control plane can't be deleted, can't be *none*, and needs a zone. If its
-  zone rejects or drops input, HomeSDN can't reach the APs by SSH: the apply
-  is rolled back on every AP and nothing is saved to `network.json`.
+- The control plane can't be deleted, can't be *none*, and needs a firewall
+  zone (picked on the [Firewall](#firewall) page or in its Firewall column).
 - Switching a VLAN to *none* removes its network, gateway, zone, and the APs'
   addresses on it (it asks first).
 - Switching a VLAN from static to dhcp removes the addresses of the APs that
   follow the VLAN's mode (not on the control plane, and not of APs set to
   static themselves). It asks first.
 - Changing VLANs restarts the network on the APs when applied.
+
+---
+
+## Firewall
+
+*Network > Firewall. Needs `vlans`.*
+
+The APs' firewall zones: they get exactly these, which replace OpenWrt's own
+`lan` and `wan` (with the forwardings and rules that use them). A VLAN goes in
+a zone with its Firewall column on the [VLANs](#vlans) page.
+
+### What you see
+
+**Control plane zone** (the dropdown at the top): the zone of the control-plane
+VLAN, the one HomeSDN manages the APs on. A zone that would cut HomeSDN off
+says so in the list, e.g. *lan (input REJECT)*.
+
+**The table**, one row per zone:
+
+| Column | |
+|---|---|
+| Zone | its name. *control* marks the control plane's zone |
+| Input | traffic to the AP itself (SSH, ping, usteer): ACCEPT, REJECT or DROP |
+| Output | traffic from the AP (discovery, DHCP) |
+| Forward | traffic routed between zones (wifi clients are bridged, not routed) |
+| Used by | the VLANs in it |
+
+### What you can do
+
+- **Change the control plane zone** with the dropdown. It asks first.
+- **Add zone**: type a name (a letter, then letters, digits or `_`, up to 11)
+  and press the button, or Enter. A new zone rejects input and forwarding.
+- Change a zone's policies in its row.
+- ✕ deletes a zone that no VLAN uses.
+
+### Good to know
+
+- The control plane's zone must accept **input** (HomeSDN's SSH) and
+  **output** (discovery). Otherwise the page warns: applying it fails, every AP
+  goes back to its previous settings and nothing is saved to `network.json`
+  (see [Rollback](how-it-works.md#rollback)), and no firmware image is built
+  with it.
+- Changing the control plane's zone or its policies changes new firmware images
+  too: rebuild before flashing.
 
 ---
 

@@ -172,7 +172,7 @@ its place in the file: `config_type_object`, `config_type_list`,
 "wifi-networks[0].devices[1]"}` (`SHAPE` in `server/network_config.py`).
 `"********"` passwords are kept as they are; `host` is ignored (it follows
 `addresses`); a `data_version` is refused. The permissions needed come from
-what differs: VLANs and zones `vlans`, wifi networks `wifi`, APs
+what differs: VLANs and zones (VLANs and Firewall pages) `vlans`, wifi networks `wifi`, APs
 `access-points`, radios and country `channels`, usteer `roaming`, cron jobs
 `admin`.
 

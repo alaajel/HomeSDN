@@ -316,7 +316,7 @@ function toast(msg, bad = false) {
 
 // which permission(s) a tab needs (any one of them)
 const TAB_PERMS = {
-  overview: ["overview"], history: ["history"], wifi: ["wifi"], vlans: ["vlans"], devices: ["access-points", "reboot"],
+  overview: ["overview"], history: ["history"], wifi: ["wifi"], vlans: ["vlans"], firewall: ["vlans"], devices: ["access-points", "reboot"],
   channels: ["channels"], usteer: ["roaming"], apply: ["apply"], users: ["admin"],
   pending: ["apply", "wifi", "vlans", "access-points", "channels", "roaming"],
   firmware: ["firmware"], settings: ["admin"],
@@ -1377,11 +1377,27 @@ function zoneSelect(id, v, ctl, dis) {
     }).join("")}</select>`;
 }
 
+// the control plane's zone can't reach the APs: an apply is rolled back, no image is built (first_boot.reachable)
+function zoneBlocks(z) {
+  const p = zones()[z];
+  return p ? ["input", "output"].filter((k) => p[k] !== "ACCEPT").map((k) => `${k} ${p[k]}`) : [];
+}
+
 function renderZones() {
   const edit = can("vlans");
   const dis = edit ? "" : " disabled";
   $("#zone-add").hidden = $("#zone-new").hidden = !edit;
   const ctlZone = (draft.vlans[controlVlan()] || {}).firewall;
+  $("#fw-control").disabled = !edit;
+  $("#fw-control").innerHTML = (ctlZone ? "" : '<option value="" selected>none</option>') + Object.keys(zones()).map((z) => {
+    const b = zoneBlocks(z);
+    return `<option value="${esc(z)}"${z === ctlZone ? " selected" : ""}>${esc(z)}${b.length ? ` (${esc(b.join(", "))})` : ""}</option>`;
+  }).join("");
+  const blocked = ctlZone ? zoneBlocks(ctlZone) : [];
+  $("#fw-problems").hidden = !blocked.length;
+  $("#fw-problems").textContent = blocked.length
+    ? `⚠ The control plane's zone ${ctlZone} has ${blocked.join(" and ")}: the server can't reach the APs through it ` +
+      `(VLAN ${controlVlan()}). Applying it is rolled back on every AP, and no firmware image is built with it.` : "";
   $("#zone-table tbody").innerHTML = Object.entries(zones()).map(([z, p]) => {
     const used = zoneUsers(z);
     const pol = (k) => `<select data-z="${esc(z)}" data-p="${k}"${dis}>${
@@ -1405,6 +1421,17 @@ $("#zone-table tbody").addEventListener("click", (ev) => {
   if (!b || zoneUsers(b.dataset.zdel).length) return;
   if (!confirm(`Delete firewall zone ${b.dataset.zdel}? Apply removes it from the APs.`)) return;
   delete zones()[b.dataset.zdel];
+  renderVlans(); updateDirty();
+});
+// the control plane's zone: the control-plane VLAN's "firewall"
+$("#fw-control").addEventListener("change", (ev) => {
+  const z = ev.target.value, v = draft.vlans[controlVlan()];
+  if (!v || !z || z === v.firewall) return;
+  const b = zoneBlocks(z);
+  if (!confirm(`Put the control plane (VLAN ${controlVlan()}) in zone ${z}?` +
+    (b.length ? `\n\n${z} has ${b.join(" and ")}: the server can't reach the APs through it, so applying this is rolled back.` : "") +
+    "\n\nNew firmware images are then built with this zone: rebuild before flashing.")) return renderZones();
+  v.firewall = z;
   renderVlans(); updateDirty();
 });
 $("#zone-add").onclick = () => {

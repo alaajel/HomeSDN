@@ -40,7 +40,7 @@ LOGIN_CODES = {"locked": 429, "wrong": 401, "closed": 403}
 STATIC_DIR = Path(__file__).resolve().parent / "static"
 
 # the page's tabs: each has its own address (/overview, /history, ...)
-TABS = {"overview", "history", "wifi", "vlans", "devices", "channels", "usteer", "pending", "apply",
+TABS = {"overview", "history", "wifi", "vlans", "firewall", "devices", "channels", "usteer", "pending", "apply",
         "firmware", "users", "settings", "profile", "help"}
 # reachable without logging in (the login and setup pages)
 PUBLIC_GET = {"/login", "/setup", "/license", "/api/project", "/static/login.js", "/static/setup.js", "/static/style.css",

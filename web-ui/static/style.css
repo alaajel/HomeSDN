@@ -456,10 +456,6 @@ code { font: 11px var(--mono); background: var(--bg); border: 1px solid var(--bo
 .quick-apply .count { font-size: 11px; color: inherit; opacity: .85; margin-left: 4px; }
 .quick-apply .count:empty { display: none; }
 /* VLANs tab: the firewall zones under the VLAN table */
-.zones-panel { margin-top: 16px; }
-.zones-panel .toolbar { margin-bottom: 10px; }
-.zones-panel .toolbar h2 { margin: 0; }
-.zones-panel .table-wrap { border-radius: 8px; }
 .theme-toggle { font-size: 16px; line-height: 1; padding: 4px 8px; }
 button.theme-toggle:hover { color: var(--text); }
 /* navbar: flashed APs the server sets up by itself (next to Apply changes) */

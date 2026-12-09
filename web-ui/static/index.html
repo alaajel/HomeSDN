@@ -33,6 +33,7 @@
     <button data-tab="history" data-group="overview">History</button>
     <button data-tab="wifi" data-group="network">Wi-Fi networks</button>
     <button data-tab="vlans" data-group="network">VLANs</button>
+    <button data-tab="firewall" data-group="network">Firewall</button>
     <button data-tab="devices" data-group="network">Devices</button>
     <button data-tab="channels" data-group="network">Channels</button>
     <button data-tab="usteer" data-group="network">Roaming</button>
@@ -159,7 +160,7 @@
         <b>none</b>, every AP only bridges it. A dhcp VLAN may have a network and gateway too, for APs set to static on it.
         <b>Control plane</b> (the dropdown): the VLAN where the APs' addresses (Devices tab) are and the server manages them;
         it must be static or dhcp, in a firewall zone that allows SSH, and can't be removed.
-        <b>Firewall</b>: the zone (see Firewall zones below) the VLAN's interface is put in on the APs. Changing the control plane, its tagging or its zone also changes the
+        <b>Firewall</b>: the zone (the Firewall tab) the VLAN's interface is put in on the APs. Changing the control plane, its tagging or its zone also changes the
         first-boot setup of new firmware images (Firmware tab): rebuild before flashing.
         Changing VLANs restarts the network on the APs when applied.</p>
       <div class="right">
@@ -176,27 +177,34 @@
         <th>Used by</th><th></th></tr></thead>
       <tbody><tr class="loading-row"><td colspan="20">loading…</td></tr></tbody>
     </table></div>
-    <div class="panel zones-panel">
-      <div class="toolbar">
-        <h2>Firewall zones</h2>
-        <p class="muted small">The APs' firewall zones are exactly these (Apply removes any others, like OpenWrt's own lan / wan,
-          with their forwardings and rules). A VLAN's interface goes in the zone picked in its Firewall column.
-          <b>Input</b>: traffic to the AP itself (SSH, ping, usteer); the control plane's zone must accept it.
-          <b>Forward</b>: traffic routed between zones (wifi clients are bridged, not routed).</p>
-        <div class="right">
-          <input type="text" id="zone-new" aria-label="new zone name" placeholder="zone name" maxlength="11" style="width:130px">
-          <button id="zone-add">Add zone</button>
-        </div>
-      </div>
-      <div class="table-wrap"><table id="zone-table" class="edit stack">
-        <thead><tr><th>Zone</th><th title="traffic to the AP itself">Input</th><th title="traffic from the AP">Output</th>
-          <th title="traffic routed between zones">Forward</th><th>Used by</th><th></th></tr></thead>
-        <tbody><tr class="loading-row"><td colspan="20">loading…</td></tr></tbody>
-      </table></div>
-    </div>
   </section>
 
   <!-- Devices -->
+  <!-- Firewall: the APs' firewall zones (network.json "firewall-zones"); a VLAN picks its zone on the VLANs tab -->
+  <section id="tab-firewall" class="tab">
+    <div class="toolbar">
+      <p class="muted">The APs' firewall zones are exactly these (Apply removes any others, like OpenWrt's own lan / wan,
+        with their forwardings and rules). A VLAN's interface goes in the zone picked in its Firewall column (VLANs tab).
+        <b>Input</b>: traffic to the AP itself (SSH, ping, usteer). <b>Output</b>: traffic from the AP (discovery, DHCP).
+        <b>Forward</b>: traffic routed between zones (wifi clients are bridged, not routed).
+        <b>Control plane zone</b> (the dropdown): the zone of the control-plane VLAN, the one the server manages the APs on.
+        It must accept input and output: otherwise the server can't reach the APs, an apply is rolled back on every AP,
+        and no firmware image is built. Changing it also changes the first-boot setup of new firmware images: rebuild before flashing.</p>
+      <div class="right">
+        <label title="the zone of the control-plane VLAN (VLANs tab): the server reaches the APs through it">Control plane zone
+          <select id="fw-control"></select></label>
+        <input type="text" id="zone-new" aria-label="new zone name" placeholder="zone name" maxlength="11" style="width:130px">
+        <button id="zone-add">Add zone</button>
+      </div>
+    </div>
+    <p id="fw-problems" class="clash" hidden></p>
+    <div class="table-wrap"><table id="zone-table" class="edit stack">
+      <thead><tr><th>Zone</th><th title="traffic to the AP itself">Input</th><th title="traffic from the AP">Output</th>
+        <th title="traffic routed between zones">Forward</th><th>Used by</th><th></th></tr></thead>
+      <tbody><tr class="loading-row"><td colspan="20">loading…</td></tr></tbody>
+    </table></div>
+  </section>
+
   <section id="tab-devices" class="tab">
     <div id="disc-panel" hidden>
       <div class="toolbar dev-section-head">
