@@ -332,6 +332,7 @@ class Handler(BaseHTTPRequestHandler):
             "/api/history": lambda: api.history(user, q("hours"), q("mac"), q("since"), q("by")),
             "/api/steps": lambda: api.steps(user),
             "/api/usteer/defaults": lambda: api.usteer_defaults(user),
+            "/api/firewall/defaults": lambda: api.firewall_defaults(user),
             "/api/about": lambda: api.about(user),
             "/api/discovery": lambda: api.discovered(user),
             "/api/sessions": lambda: api.sessions(user, self._token()),

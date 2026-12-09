@@ -1390,7 +1390,7 @@ function zoneBlocks(z) {
 function renderZones() {
   const edit = can("vlans");
   const dis = edit ? "" : " disabled";
-  $("#zone-add").hidden = $("#zone-new").hidden = !edit;
+  $("#zone-add").hidden = $("#zone-new").hidden = $("#fw-reset").hidden = !edit;
   const ctlZone = (draft.vlans[controlVlan()] || {}).firewall;
   $("#fw-control").disabled = !edit;
   $("#fw-control").innerHTML = (ctlZone ? "" : '<option value="" selected>none</option>') + Object.keys(zones()).map((z) => {
@@ -1474,6 +1474,33 @@ $("#fw-control").addEventListener("change", (ev) => {
   v.firewall = z;
   renderVlans(); updateDirty();
 });
+// back to the firewall of a new install (server/network/defaults.py); VLANs in a zone that goes: see below
+$("#fw-reset").onclick = async () => {
+  let d;
+  try { d = await api("GET", "/api/firewall/defaults"); } catch (e) { return toast(e.message, true); }
+  const names = Object.keys(d["firewall-zones"]);
+  const ctl = controlVlan();
+  // the control plane: lan (else the first zone that lets the server in); the others keep a zone that stays
+  const ctlZone = names.includes("lan") ? "lan"
+    : names.find((z) => d["firewall-zones"][z].input === "ACCEPT" && d["firewall-zones"][z].output === "ACCEPT") || names[0] || "";
+  const moves = [];
+  for (const id of vlanIds()) {
+    const v = draft.vlans[id], was = v.firewall || "";
+    const to = id === ctl ? ctlZone : names.includes(was) ? was : "";
+    if (to !== was) moves.push([id, was, to]);
+  }
+  const fw = d["firewall-forwardings"].map((f) => `${f.src} → ${f.dest}`).join(", ") || "none";
+  if (!confirm("Reset the firewall to the defaults?\n\n" +
+    `Zones: ${names.map((z) => `${z} (input ${d["firewall-zones"][z].input}, forward ${d["firewall-zones"][z].forward})`).join(", ")}\n` +
+    `Forwardings: ${fw}\n` +
+    (moves.length ? `\nVLANs:\n${moves.map(([id, a, b]) => `VLAN ${id}: ${a || "none"} → ${b || "none"}`).join("\n")}\n` : "") +
+    "\nAny other zones and forwardings are removed. Save, then Apply, to put it on the APs.")) return;
+  draft["firewall-zones"] = d["firewall-zones"];
+  draft["firewall-forwardings"] = d["firewall-forwardings"];
+  for (const [id, , to] of moves) draft.vlans[id].firewall = to;
+  renderVlans(); updateDirty();
+  toast("Firewall reset to the defaults: Save to keep it.");
+};
 $("#zone-add").onclick = () => {
   const z = $("#zone-new").value.trim();
   if (!/^[A-Za-z][A-Za-z0-9_]{0,10}$/.test(z)) return toast("Zone name: a letter, then letters, digits or _ (up to 11)", true);

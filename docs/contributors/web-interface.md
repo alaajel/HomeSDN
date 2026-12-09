@@ -235,6 +235,7 @@ status as `result_params.status`); a tracker that's down has `error` and
 | Request | Needs | Body | Answer |
 |---|---|---|---|
 | `GET /api/usteer/defaults` | `roaming` | | usteer's default settings |
+| `GET /api/firewall/defaults` | `vlans` | | `{"firewall-zones", "firewall-forwardings"}` of a new install (OpenWrt's `lan`, `wan`, `lan → wan`) |
 | `POST /api/usteer/tune` | `roaming` | `{"samples": 5}` (1-30) | `{"current", "suggested", "report"}`: suggested usteer settings; `report.notes` (in words) and `report.note_codes` |
 | `POST /api/channels/plan` | `channels` | `{"samples": 10, "channels_2g": "1,6,11", "channels_5g": "all", "channels_6g": "all", "keep_width": false, "own_only": false, "ignore_radar": false}` | `{"bands": {band: {"rows", "conflicts", "width", "score", ...}}, "suggested": network.json with the plan, "changes": [what it fills in, in words], "change_codes": [...], "aps", "missing"}` |
 

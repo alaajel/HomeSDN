@@ -639,6 +639,13 @@ class Server:
             raise Problem("ap_model_unreadable", f"can't read the AP's model: {e}", detail=e,
                           reason=offline_reason(e)[2]) from None
 
+    def firewall_defaults(self, user):
+        """The firewall of a new install (network/defaults.py: OpenWrt's own
+        lan and wan zones, lan -> wan): {"firewall-zones", "firewall-forwardings"}."""
+        self.need(user, "vlans")
+        from defaults import DEFAULT_NETWORK
+        return copy.deepcopy({k: DEFAULT_NETWORK[k] for k in ("firewall-zones", "firewall-forwardings")})
+
     def usteer_defaults(self, user):
         """usteer's default settings (in the code: network/usteer.py), on the control plane."""
         self.need(user, "roaming")

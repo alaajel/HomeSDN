@@ -355,6 +355,11 @@ Hides a found AP until the server restarts; `reset`: shows them all again.
 (about a second per sample) and save nothing; they **raise** `ValueError` when
 no AP can be reached.
 
+#### `firewall_defaults(user)`
+
+The firewall of a new install (`network/defaults.py`): `{"firewall-zones",
+"firewall-forwardings"}`. **Needs** `vlans`. **HTTP** `GET /api/firewall/defaults`.
+
 #### `usteer_defaults(user)`
 
 usteer's default settings, talking on the control plane. **Needs** `roaming`.

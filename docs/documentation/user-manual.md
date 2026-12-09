@@ -339,6 +339,10 @@ route): they're kept for a router HomeSDN may manage later.
 - **Add zone**: type a name (a letter, then letters, digits or `_`, up to 11)
   and press the button, or Enter. A new zone rejects input and forwarding.
 - Change a zone's policies in its row.
+- **Reset to defaults**: back to OpenWrt's own firewall (`lan` open, `wan`
+  closed, `lan → wan`). It asks first and says what changes: other zones and
+  forwardings go, the control plane's VLAN goes in `lan`, and a VLAN whose zone
+  goes gets none. Save, then Apply.
 - **Add forwarding**: pick the zone it comes from and the zone it goes to, and
   press the button. ✕ removes one.
 - ✕ deletes a zone that no VLAN and no forwarding uses.
