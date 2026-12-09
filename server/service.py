@@ -50,6 +50,7 @@ from uci_util import run
 import usteer
 from usteer_tune import tune
 from vlans import fill_hosts
+from problem import Busy, Problem
 
 COUNTRY_LINE = re.compile(r'^\s*\*?\s*([A-Z]{2}) "(.*)"\s*$', re.M)
 COUNTRY_SCRIPT = ("iwinfo $(ubus call network.wireless status | jsonfilter -e '@[*].interfaces[0].ifname' "
@@ -58,23 +59,34 @@ VERSION_RE = re.compile(r"[0-9]+(\.[0-9]+)*(-rc[0-9]+)?|SNAPSHOT")
 
 
 class Forbidden(Exception):
-    def __init__(self, perms, message=None):
+    """Not allowed. code: "forbidden" (a permission is missing: params "perms"),
+    or another (e.g. "login_needed")."""
+
+    def __init__(self, perms, message=None, code="forbidden", **params):
         self.perms = sorted(perms) if not isinstance(perms, str) else [perms]
         many = len(self.perms) > 1
         super().__init__(message or f"you need the {', '.join(self.perms)} permission{'s' if many else ''} for this")
+        self.code = code
+        self.params = {"perms": ", ".join(self.perms), **params} if code == "forbidden" else params
 
 
 class NotFound(Exception):
-    pass
+    def __init__(self, message, code="not_found", **params):
+        super().__init__(message)
+        self.code, self.params = code, params
 
 
 class Unavailable(Exception):
-    pass
+    def __init__(self, message, code="unavailable", **params):
+        super().__init__(message)
+        self.code, self.params = code, params
 
 
 class LoginFailed(Exception):
-    def __init__(self, reason, message):
+    def __init__(self, reason, message, **params):
         self.reason = reason       # "locked", "wrong" or "closed"
+        self.code = {"locked": "login_locked", "wrong": "login_wrong", "closed": "setup_closed"}.get(reason, reason)
+        self.params = params
         super().__init__(message)
 
 
@@ -114,7 +126,7 @@ class Server:
     def _ap(self, name, what="AP"):
         ap = next((a for a in read_config()["access-points"] if a["name"] == name), None)
         if not ap:
-            raise ValueError(f"unknown {what} {name!r}" + (" (save it first)" if what == "device" else ""))
+            raise Problem("ap_unknown", f"unknown {what} {name!r}" + (" (save it first)" if what == "device" else ""), what=what, name=name)
         return ap
 
     # ---------- logins ----------
@@ -154,7 +166,7 @@ class Server:
         browser or app logging in (shown in the sessions list)."""
         wait = self.auth.locked_for(address)
         if wait:
-            raise LoginFailed("locked", f"too many wrong passwords, try again in {wait} s")
+            raise LoginFailed("locked", f"too many wrong passwords, try again in {wait} s", seconds=wait)
         token = self.auth.login(address, username, password, agent)
         if not token:
             time.sleep(1)  # slow down guessing
@@ -188,9 +200,9 @@ class Server:
 
     def change_password(self, user, token, current, new):
         if not user:
-            raise ValueError("there is no login (no users yet)")
+            raise Problem("login_off", "there is no login (no users yet)")
         if not auth_module.check_password(str(current or ""), load_users().get(user, {}).get("hash", "")):
-            raise ValueError("the current password is wrong")
+            raise Problem("password_current_wrong", "the current password is wrong")
         auth_module.set_password(user, new)
         self.auth.refresh(token)          # stay logged in there
 
@@ -200,7 +212,7 @@ class Server:
         """The user's own sessions; "current": the one asking. With login off
         (no users) there are none."""
         if user is None:
-            raise Forbidden("login", "log in first")
+            raise Forbidden("login", "log in first", code="login_needed")
         here = auth_module.token_session_id(token)
         return {"sessions": [{**s, "current": s["id"] == here} for s in self.auth.session_list(user or None)]
                 if user else []}
@@ -215,10 +227,10 @@ class Server:
         """Log out one session: your own, or (admins) anyone's. Ending the
         one asking is logging out."""
         if not user:
-            raise Forbidden("login", "log in first")
+            raise Forbidden("login", "log in first", code="login_needed")
         owner = self.auth.session_user(str(session_id or ""))
         if owner is None:
-            raise NotFound("no such session (it may have ended already)")
+            raise NotFound("no such session (it may have ended already)", code="session_unknown")
         if owner != user:
             self.need(user, "admin")
         self.auth.end_session(str(session_id))
@@ -228,7 +240,7 @@ class Server:
     def end_other_sessions(self, user, token):
         """Log out everywhere else: every session of yours but this one."""
         if not user:
-            raise Forbidden("login", "log in first")
+            raise Forbidden("login", "log in first", code="login_needed")
         n = self.auth.end_user_sessions(user, keep_token=token)
         if n:
             print(f"{_who(user)} ended their {n} other session(s)", flush=True)
@@ -239,7 +251,7 @@ class Server:
     def about(self, user):
         """Name, version, git commit, Python, copyright, license (any logged-in user)."""
         if user is None:
-            raise Forbidden("login", "log in first")
+            raise Forbidden("login", "log in first", code="login_needed")
         return version.about()
 
     def project(self):
@@ -261,7 +273,7 @@ class Server:
         root = paths.DOCS_DIR.resolve()
         path = (root / (rel or "index.html")).resolve()
         if root not in path.parents or path.suffix not in self.DOC_TYPES or not path.is_file():
-            raise NotFound("no such page")
+            raise NotFound("no such page", code="doc_unknown")
         ctype = self.DOC_TYPES[path.suffix]
         return path.read_bytes(), ctype if ctype == "image/png" else ctype + "; charset=utf-8"
 
@@ -289,7 +301,7 @@ class Server:
     def remove_user(self, user, name):
         self.need(user, "admin")
         if list(load_users()) == [name]:
-            raise ValueError("that's the only user: without users the login is off and anyone "
+            raise Problem("last_user", "that's the only user: without users the login is off and anyone "
                              "could set the server up again. Add another admin first")
         auth_module.remove_user(name)
 
@@ -298,7 +310,7 @@ class Server:
     def config(self, user):
         # every tab uses it, but a user without any permission sees nothing
         if not any(self.can(user, n) for n in auth_module.PERMISSIONS):
-            raise Forbidden("any", "you have no permissions yet")
+            raise Forbidden("any", "you have no permissions yet", code="no_permissions")
         cfg = read_config()
         return cfg if self.can(user, "wifi") else redact(cfg)
 
@@ -306,7 +318,7 @@ class Server:
         """Save a new network.json: hidden passwords put back, AP types
         checked, then only what this user may change."""
         if not isinstance(new, dict):
-            raise ValueError("the config must be a JSON object")
+            raise Problem("config_not_object", "the config must be a JSON object")
         fill_hosts(new)
         old = read_config()
         if self.discovery:
@@ -317,14 +329,14 @@ class Server:
             check_ap_types(new, old)
             need = required_permissions(old, new)
         except (TypeError, KeyError, AttributeError) as e:
-            raise ValueError(str(e)) from None
+            raise Problem("config_invalid", str(e), detail=str(e)) from None
         missing = {n for n in need if not self.can(user, n)}
         if missing:
             raise Forbidden(missing)
         try:
             write_config(new)
         except (TypeError, KeyError, AttributeError) as e:
-            raise ValueError(str(e)) from None
+            raise Problem("config_invalid", str(e), detail=str(e)) from None
         changes.follow_names(old, new)     # renamed / removed APs: what was applied (and "flashed") follows
         self.monitor.poke()
 
@@ -470,14 +482,14 @@ class Server:
             except Exception:
                 pass
         if not sessions:
-            raise ValueError("no AP reachable")
+            raise Problem("no_ap_reachable", "no AP reachable")
         return sessions
 
     def reboot(self, user, name):
         self.need(user, "reboot")
         device = self._ap(name, "device")
         if self.jobs.current and self.jobs.current.status == "running":
-            raise ValueError("an Apply job is running, wait for it to finish")
+            raise Problem("apply_running", "an Apply job is running, wait for it to finish")
         ssh = self.monitor.manager.get_session(device["host"])
         # in the background: the connection drops
         run(ssh, "(sleep 1; reboot) >/dev/null 2>&1 &")
@@ -501,11 +513,11 @@ class Server:
         ap = next((a for a in read_config()["access-points"] if a["name"] == name), None)
         host = ap["host"] if ap else host
         if not host:
-            raise ValueError("unknown AP (save it first, or give its IP)")
+            raise Problem("ap_unknown_detect", "unknown AP (save it first, or give its IP)")
         try:
             return firmware_api.detect(self.monitor.manager.get_session(host))
         except Exception as e:
-            raise ValueError(f"can't read the AP's model: {e}") from None
+            raise Problem("ap_model_unreadable", f"can't read the AP's model: {e}", detail=e) from None
 
     def usteer_defaults(self, user):
         """usteer's default settings (in the code: network/usteer.py), on the control plane."""
@@ -543,7 +555,7 @@ class Server:
 
     def _discovery(self):
         if not self.discovery:
-            raise Unavailable("discovery isn't running")
+            raise Unavailable("discovery isn't running", code="discovery_off")
         return self.discovery
 
     def discovered(self, user):
@@ -563,9 +575,9 @@ class Server:
         try:
             ap = self._discovery().adopt(str(address or ""), name, _who(user))
         except KeyError:
-            raise NotFound(f"no AP found at {address} (search again)") from None
+            raise NotFound(f"no AP found at {address} (search again)", code="found_ap_gone", address=address) from None
         except (OSError, EOFError, paramiko.SSHException) as e:
-            raise ValueError(f"can't reach {address} to check it again: {e or type(e).__name__}") from None
+            raise Problem("found_ap_unreachable", f"can't reach {address} to check it again: {e or type(e).__name__}", address=address, detail=e or type(e).__name__) from None
         return ap
 
     def ignore_discovered(self, user, address=None, reset=False):
@@ -575,7 +587,7 @@ class Server:
         try:
             self._discovery().ignore(str(address or ""))
         except KeyError:
-            raise NotFound(f"no AP found at {address}") from None
+            raise NotFound(f"no AP found at {address}", code="found_ap_unknown", address=address) from None
 
     # ---------- applying ----------
 
@@ -599,7 +611,7 @@ class Server:
         if changed:
             todo = changes.detect(read_config(), list(STEPS), self.monitor.get())
             if not todo:
-                raise ValueError("nothing changed since the last apply")
+                raise Problem("nothing_changed", "nothing changed since the last apply")
             return self.jobs.start([], [], skip, groups=changes.plan(todo, list(STEPS))).to_dict()
         devices = devices or []
         select_devices(read_config(), devices)  # unknown names -> error
@@ -609,7 +621,7 @@ class Server:
         self.need(user, "apply", "firmware")
         job = self.jobs.get(int(job_id or 0))
         if not job:
-            raise NotFound("no such job")
+            raise NotFound("no such job", code="job_unknown")
         return job.to_dict(int(offset or 0))
 
     # ---------- firmware ----------
@@ -626,7 +638,7 @@ class Server:
         self.need(user, "firmware")
         path = firmware_api.images.image_file(profile, build_id, file_name)
         if not path:
-            raise NotFound("no such image (it may have been deleted)")
+            raise NotFound("no such image (it may have been deleted)", code="image_unknown")
         return path
 
     def firmware_profiles(self, user, version=""):
@@ -635,17 +647,17 @@ class Server:
             version = version or firmware_api.openwrt_api.versions()[0]
             return {"version": version, "profiles": firmware_api.profiles(version)}
         except firmware_api.openwrt_api.OpenWrtError as e:
-            raise Unavailable(str(e)) from None
+            raise Unavailable(str(e), code="openwrt_unreachable", detail=str(e)) from None
 
     def _version(self, version):
         if not version:
             try:
                 version = firmware_api.openwrt_api.versions()[0]
             except firmware_api.openwrt_api.OpenWrtError as e:
-                raise Unavailable(str(e)) from None
+                raise Unavailable(str(e), code="openwrt_unreachable", detail=str(e)) from None
         version = str(version)
         if not VERSION_RE.fullmatch(version):
-            raise ValueError(f"not an OpenWrt version: {version!r}")
+            raise Problem("version_invalid", f"not an OpenWrt version: {version!r}", version=version)
         return version
 
     def build(self, user, profiles, version=None, groups=()):
@@ -654,7 +666,7 @@ class Server:
         version = self._version(version)
         profiles = [t for t in dict.fromkeys(profiles or []) if t]
         if not profiles:
-            raise ValueError("no device type to build")
+            raise Problem("build_no_type", "no device type to build")
         return self.jobs.start_task(f"build {', '.join(profiles)}", profiles,
                                     firmware_api.build_task(version, profiles, groups)).to_dict()
 
@@ -673,7 +685,7 @@ class Server:
         groups = [str(g) for g in groups or []]
         version = self._version(version)
         if confirm != "flash all":
-            raise ValueError('type "flash all" to confirm')
+            raise Problem("flash_all_confirm", 'type "flash all" to confirm')
         aps = read_config()["access-points"]
         print(f"flashing ALL APs for {_who(user)}", flush=True)
         return self.jobs.start_task("flash all APs", [a["name"] for a in aps],
@@ -764,7 +776,7 @@ class Server:
     def _restart(self, who):
         job = self.jobs.current
         if job and job.status == "running":
-            raise RuntimeError("a job is running (apply, build or flash): restart when it's done")
+            raise Busy("restart_during_job", "a job is running (apply, build or flash): restart when it's done")
         print(f"restarting the server for {who}...", flush=True)
         threading.Timer(0.5, _reexec).start()
         return {"restarting": True}

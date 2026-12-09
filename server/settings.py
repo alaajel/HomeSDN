@@ -42,6 +42,7 @@ import re
 import paths
 import server_id as server_id_mod     # network/server_id.py: this server's id, kept in this file
 from data_format import SETTINGS, refuse_key
+from problem import Problem
 
 SETTINGS_PATH = paths.DATA_DIR / "settings.json"
 
@@ -81,25 +82,25 @@ def _merge(defaults, given, where="", strict=False):
     for key, value in (given or {}).items():
         if key not in defaults:
             if strict:
-                raise ValueError(f"unknown option {where}{key}")
+                raise Problem("setting_unknown", f"unknown option {where}{key}", where=where, option=key)
             print(f"settings.json: unknown option {where}{key} (ignored)")
             continue
         want = defaults[key]
         if isinstance(want, dict):
             if not isinstance(value, dict):
-                raise ValueError(f"settings.json: {where}{key} must be an object")
+                raise Problem("setting_object", f"settings.json: {where}{key} must be an object", where=where, option=key)
             out[key] = _merge(want, value, f"{where}{key}.", strict)
         elif isinstance(want, bool):
             if not isinstance(value, bool):
-                raise ValueError(f"settings.json: {where}{key} must be true or false")
+                raise Problem("setting_bool", f"settings.json: {where}{key} must be true or false", where=where, option=key)
             out[key] = value
         elif isinstance(want, (int, float)):
             if isinstance(value, bool) or not isinstance(value, (int, float)) or value < 0:
-                raise ValueError(f"settings.json: {where}{key} must be a number >= 0")
+                raise Problem("setting_number", f"settings.json: {where}{key} must be a number >= 0", where=where, option=key)
             out[key] = value
         elif isinstance(want, list):
             if not isinstance(value, list) or not all(isinstance(v, str) for v in value):
-                raise ValueError(f"settings.json: {where}{key} must be a list of strings")
+                raise Problem("setting_strings", f"settings.json: {where}{key} must be a list of strings", where=where, option=key)
             out[key] = value
         else:
             out[key] = value
@@ -159,7 +160,7 @@ def validate(given, check_listen=None):
     """Check new settings; returns the full settings. check_listen(listen):
     the way in that listens checks its "listen" section (raises ValueError)."""
     if not isinstance(given, dict):
-        raise ValueError("settings must be an object")
+        raise Problem("settings_not_object", "settings must be an object")
     refuse_key(given, "settings.json")        # the file's format version: never sent to be saved
     # the server's id isn't a setting: whatever is sent for it, it stays as it is (save())
     given = {k: v for k, v in given.items() if k != server_id_mod.KEY}
@@ -169,27 +170,27 @@ def validate(given, check_listen=None):
         for k in path.split("."):
             value = value[k]
         if not lo <= value <= hi:
-            raise ValueError(f"{path} must be between {lo} and {hi} (it is {value})")
+            raise Problem("setting_range", f"{path} must be between {lo} and {hi} (it is {value})", option=path, lo=lo, hi=hi, value=value)
     if 0 < new["sessions"]["idle_hours"] < 0.1:
-        raise ValueError("sessions.idle_hours must be 0 (never) or at least 0.1 (6 minutes)")
+        raise Problem("idle_hours_invalid", "sessions.idle_hours must be 0 (never) or at least 0.1 (6 minutes)")
     if 0 < new["sessions"]["max_days"] < 0.1:
-        raise ValueError("sessions.max_days must be 0 (no limit) or at least 0.1 (2.4 hours)")
+        raise Problem("max_days_invalid", "sessions.max_days must be 0 (no limit) or at least 0.1 (2.4 hours)")
     for k in ("login.max_fails", "login.lock_seconds", "login.min_password", "history.keep_days",
               "firmware.setup_tries"):
         a, b = k.split(".")
         if new[a][b] != int(new[a][b]):
-            raise ValueError(f"{k} must be a whole number")
+            raise Problem("setting_whole", f"{k} must be a whole number", option=k)
     proxies = []
     for value in new["login"]["trusted_proxies"]:
         try:
             proxies.append(str(ipaddress.ip_address(value.strip())))
         except ValueError:
-            raise ValueError(f"login.trusted_proxies: {value!r} is not an IP address (e.g. 127.0.0.1)") from None
+            raise Problem("trusted_proxy_invalid", f"login.trusted_proxies: {value!r} is not an IP address (e.g. 127.0.0.1)", value=value) from None
     new["login"]["trusted_proxies"] = proxies
     for key in ("downloads_url", "build_url"):
         url = new["firmware"][key]
         if not isinstance(url, str) or not URL_RE.fullmatch(url.strip()):
-            raise ValueError(f"firmware.{key} must be an http(s) address, e.g. {DEFAULTS['firmware'][key]}")
+            raise Problem("setting_url", f"firmware.{key} must be an http(s) address, e.g. {DEFAULTS['firmware'][key]}", option=key, example=DEFAULTS['firmware'][key])
         new["firmware"][key] = url.strip().rstrip("/")
     if check_listen:
         check_listen(new["listen"])

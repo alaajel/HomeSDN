@@ -44,6 +44,7 @@ import ssh_identity
 from network_config import read_config, write_config
 from uci_util import run
 from vlans import ap_mode, control_vlan
+from problem import Problem
 
 MDNS_GROUP = "224.0.0.251"
 MDNS_PORT = 5353
@@ -507,7 +508,7 @@ class Discovery(threading.Thread):
             e = self.pending.get(addr)
             foreign = addr in self.foreign
         if foreign:
-            raise ValueError(f"the AP at {addr} was built by another HomeSDN: only APs flashed with firmware built here can be adopted")
+            raise Problem("adopt_other_server", f"the AP at {addr} was built by another HomeSDN: only APs flashed with firmware built here can be adopted", address=addr)
         if not e or e.get("known"):
             raise KeyError(addr)
         # checked again now: the AP there must still be the one that was found
@@ -516,11 +517,11 @@ class Discovery(threading.Thread):
             with self._lock:
                 self.pending.pop(addr, None)
                 self.checked.pop(addr, None)
-            raise ValueError(f"the AP at {addr} isn't the one found there (another SSH host key): search again")
+            raise Problem("adopt_other_key", f"the AP at {addr} isn't the one found there (another SSH host key): search again", address=addr)
         network = read_config()
         control = control_vlan(network)
         if any(d["host"] == addr for d in network["access-points"]):
-            raise ValueError(f"an AP with the address {addr} is managed already")
+            raise Problem("adopt_already_managed", f"an AP with the address {addr} is managed already", address=addr)
         name = (name or e["name"]).strip()
         ap = {"name": name, "addresses": {control: addr}, "type": info["type"]}
         if info["mac"]:

@@ -24,6 +24,7 @@ from data_format import NETWORK
 from device_info import get_device_info
 from ssh_manager import SSHSessionManager
 from vlans import fill_hosts, validate_vlans
+from problem import Problem
 
 # all data (network.json, history, users) lives in <repo>/data
 DATA_DIR = Path(__file__).resolve().parents[2] / "data"     # server/network/ -> the repo
@@ -55,8 +56,8 @@ def select_devices(network, names=None):
     known = {d["name"]: d for d in devices}
     unknown = [n for n in names if n not in known]
     if unknown:
-        raise ValueError(f"unknown device(s): {', '.join(unknown)} "
-                         f"(have: {', '.join(known)})")
+        raise Problem("aps_unknown", f"unknown device(s): {', '.join(unknown)} "
+                         f"(have: {', '.join(known)})", names=', '.join(unknown), have=', '.join(known))
     return [known[n] for n in names]
 
 

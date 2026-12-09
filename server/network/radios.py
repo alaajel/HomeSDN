@@ -23,6 +23,7 @@ import re
 
 from device_info import get_device_info
 from uci_util import q, run, run_script, snapshot, commit_if_changed
+from problem import Problem
 
 BAND_RADIOS = {"2_4G": "RADIO_2_4G", "5G": "RADIO_5G", "6G": "RADIO_6G"}
 WIDTHS = ("20", "40", "80", "160", "320")
@@ -46,27 +47,27 @@ PHY_LINE = re.compile(r"\* ([\d.]+) MHz \[(\d+)\] \(([\d.]+) dBm\)")
 def validate_country(network):
     country = network.get("wireless-country")
     if country is not None and not re.fullmatch(r"[A-Z]{2}", str(country)):
-        raise ValueError("wireless-country must be a 2 letter country code, like AE")
+        raise Problem("country_invalid", "wireless-country must be a 2 letter country code, like AE")
 
 
 def validate_radios(device):
     """Raise ValueError when the device's "radios" section is wrong."""
     radios = device.get("radios", {})
     if not isinstance(radios, dict):
-        raise ValueError(f"{device['name']}: radios must be an object")
+        raise Problem("radios_not_object", f"{device['name']}: radios must be an object", ap=device['name'])
     for band, cfg in radios.items():
         if band not in BAND_RADIOS:
-            raise ValueError(f"{device['name']}: unknown radio band {band} (2_4G, 5G or 6G)")
+            raise Problem("radio_band_unknown", f"{device['name']}: unknown radio band {band} (2_4G, 5G or 6G)", ap=device['name'], band=band)
         if not isinstance(cfg, dict):
-            raise ValueError(f"{device['name']}: radios.{band} must be an object")
+            raise Problem("radio_not_object", f"{device['name']}: radios.{band} must be an object", ap=device['name'], band=band)
         ch = str(cfg.get("channel", "auto"))
         if ch != "auto" and not ch.isdigit():
-            raise ValueError(f"{device['name']}: {band} channel must be a number or auto")
+            raise Problem("radio_channel_invalid", f"{device['name']}: {band} channel must be a number or auto", ap=device['name'], band=band)
         tx = str(cfg.get("txpower", ""))
         if tx and not tx.isdigit():
-            raise ValueError(f"{device['name']}: {band} txpower must be a number (dBm)")
+            raise Problem("radio_txpower_invalid", f"{device['name']}: {band} txpower must be a number (dBm)", ap=device['name'], band=band)
         if "width" in cfg and str(cfg["width"]) not in WIDTHS:
-            raise ValueError(f"{device['name']}: {band} width must be one of {', '.join(WIDTHS)}")
+            raise Problem("radio_width_invalid", f"{device['name']}: {band} width must be one of {', '.join(WIDTHS)}", ap=device['name'], band=band, widths=', '.join(WIDTHS))
 
 
 def radio_caps(ssh, radio):

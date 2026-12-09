@@ -68,6 +68,7 @@ from device_info import get_device_info
 from radios import channel_max_power, pick_htmode, radio_caps
 from uci_util import run
 from usteer_tune import sample
+from problem import Problem
 
 BANDS = {"2_4G": "RADIO_2_4G", "5G": "RADIO_5G", "6G": "RADIO_6G"}
 USTEER_BAND = {"2_4G": "2.4", "5G": "5", "6G": "6"}
@@ -190,7 +191,7 @@ def parse_channels(band, spec):
         return spec or "all"
     chs = {int(c) for c in spec.split(",") if c.strip().isdigit()}
     if not chs:
-        raise ValueError(f"{band} channels: {CHANNEL_CHOICES[band]}")
+        raise Problem("channels_invalid", f"{band} channels: {CHANNEL_CHOICES[band]}", band=band, choices=CHANNEL_CHOICES[band])
     return chs
 
 

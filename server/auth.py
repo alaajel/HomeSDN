@@ -46,6 +46,7 @@ import time
 
 import paths
 import settings
+from problem import Problem
 from data_format import SESSIONS, USERS, DataVersionError
 
 USERS_PATH = paths.DATA_DIR / "users.json"
@@ -131,8 +132,8 @@ def parse_permissions(value):
     perms = sorted({str(p).strip() for p in items if str(p).strip()})
     unknown = [p for p in perms if p not in PERMISSIONS]
     if unknown:
-        raise ValueError(f"unknown permission(s): {', '.join(unknown)} "
-                         f"(choose from: {', '.join(PERMISSIONS)})")
+        raise Problem("permission_unknown", f"unknown permission(s): {', '.join(unknown)} "
+                         f"(choose from: {', '.join(PERMISSIONS)})", names=', '.join(unknown), choices=', '.join(PERMISSIONS))
     return ["admin"] if "admin" in perms else perms
 
 
@@ -144,7 +145,7 @@ def min_password():
 
 def _check_password_ok(password):
     if not isinstance(password, str) or len(password) < min_password():
-        raise ValueError(f"the password needs at least {min_password()} characters")
+        raise Problem("password_too_short", f"the password needs at least {min_password()} characters", min=min_password())
 
 
 def _admins(users):
@@ -161,13 +162,13 @@ def add_user(name, password, permissions=()):
     with _users_lock:
         users = load_users()
         if not isinstance(name, str) or not NAME_RE.fullmatch(name):
-            raise ValueError("user names: letters, digits, . _ - (up to 32)")
+            raise Problem("user_name_invalid", "user names: letters, digits, . _ - (up to 32)")
         if name in users:
-            raise ValueError(f"user {name} already exists")
+            raise Problem("user_exists", f"user {name} already exists", name=name)
         _check_password_ok(password)
         perms = parse_permissions(permissions)
         if not users and "admin" not in perms:
-            raise ValueError("the first user has to be an admin (or nobody could manage users)")
+            raise Problem("first_user_admin", "the first user has to be an admin (or nobody could manage users)")
         users[name] = {"hash": hash_password(password), "permissions": perms, "created": int(time.time())}
         save_users(users)
 
@@ -184,7 +185,7 @@ def set_password(name, password):
     with _users_lock:
         users = load_users()
         if name not in users:
-            raise ValueError(f"no user {name}")
+            raise Problem("user_unknown", f"no user {name}", name=name)
         _check_password_ok(password)
         users[name]["hash"] = hash_password(password)   # its open sessions end
         save_users(users)
@@ -194,10 +195,10 @@ def set_permissions(name, permissions):
     with _users_lock:
         users = load_users()
         if name not in users:
-            raise ValueError(f"no user {name}")
+            raise Problem("user_unknown", f"no user {name}", name=name)
         perms = parse_permissions(permissions)
         if "admin" not in perms and _admins(users) == [name]:
-            raise ValueError(f"{name} is the last admin: make someone else admin first")
+            raise Problem("last_admin", f"{name} is the last admin: make someone else admin first", name=name)
         users[name]["permissions"] = perms
         save_users(users)
 
@@ -206,9 +207,9 @@ def remove_user(name):
     with _users_lock:
         users = load_users()
         if name not in users:
-            raise ValueError(f"no user {name}")
+            raise Problem("user_unknown", f"no user {name}", name=name)
         if _admins(users) == [name] and len(users) > 1:
-            raise ValueError(f"{name} is the last admin: make someone else admin first")
+            raise Problem("last_admin", f"{name} is the last admin: make someone else admin first", name=name)
         del users[name]
         save_users(users)
         return bool(users)

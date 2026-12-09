@@ -38,8 +38,13 @@ Server(auth, monitor, jobs, tracker, auto_setup=None, beacon=None, discovery=Non
 JSON. A few return a file path or a tuple for the way in to send.
 
 **Errors**: a method raises one of these; the web interface turns each into an
-HTTP status. Messages are shown to users as they are: they say what's wrong
-and what to do.
+HTTP status. Messages are in English and say what's wrong and what to do. Each
+error also has a `.code` and `.params` (`server/network/problem.py`), so a page
+can say it in the user's language: raise `Problem("wifi_password_length",
+"wifi home: the password needs ...", wifi="home")` rather than a bare
+`ValueError` (`Problem` is one). `Problem.several(problems, heading)` is one
+error for a list of them (`.items`); `Busy(code, message)` is the
+`RuntimeError` for a running job.
 
 | Raises | When | HTTP |
 |---|---|---|
@@ -47,8 +52,8 @@ and what to do.
 | `NotFound` | no such job, session, image, page, or found AP | 404 |
 | `Unavailable` | something outside didn't answer: OpenWrt's servers, or discovery isn't running | 502 |
 | `LoginFailed` | a login or setup refused; `.reason`: `locked` (too many wrong passwords), `wrong`, `closed` (no setup now) | 429, 401, 403 |
-| `ValueError` | a bad request: a value that isn't allowed, an unknown AP or user, nothing to do | 400 |
-| `RuntimeError` | another job is running | 400 |
+| `Problem` (a `ValueError`) | a bad request: a value that isn't allowed, an unknown AP or user, nothing to do | 400 |
+| `Busy` (a `RuntimeError`) | another job is running | 400 |
 
 **Permissions** are checked inside each method, never only in the way in:
 `self.need(user, "a", "b")` raises `Forbidden` unless the user has one of

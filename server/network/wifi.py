@@ -21,6 +21,7 @@ import re
 
 from device_info import get_device_info
 from uci_util import q, run, run_script, snapshot, commit_if_changed
+from problem import Problem
 
 BAND_RADIOS = {"2_4G": "RADIO_2_4G", "5G": "RADIO_5G", "6G": "RADIO_6G"}
 BAND_SUFFIX = {"2_4G": "_2ghz", "5G": "_5ghz", "6G": "_6ghz"}
@@ -33,7 +34,7 @@ def wifi_sections(w):
     error (rather than none: apply would delete it from the APs)."""
     bands = w.get("bands")
     if not isinstance(bands, list) or not bands:
-        raise ValueError(f"wifi {w.get('name')}: \"bands\" must be a list of 2_4G, 5G and / or 6G")
+        raise Problem("wifi_bands_invalid", f"wifi {w.get('name')}: \"bands\" must be a list of 2_4G, 5G and / or 6G", wifi=w.get('name'))
     return [(w["name"] if i == 0 else w["name"] + BAND_SUFFIX.get(b, "_" + str(b)), b)
             for i, b in enumerate(bands)]
 
@@ -56,16 +57,16 @@ def validate_macaddr(device, network):
     """Raise ValueError when the device's "macaddr" section is wrong."""
     fixed = device.get("macaddr", {})
     if not isinstance(fixed, dict):
-        raise ValueError(f"{device['name']}: macaddr must be an object (wifi name -> MAC)")
+        raise Problem("macaddr_not_object", f"{device['name']}: macaddr must be an object (wifi name -> MAC)", ap=device['name'])
     names = {name for w in network.get("wifi-networks", []) for name, _ in wifi_sections(w)}
     for wifi, mac in fixed.items():
         if wifi not in names:
-            raise ValueError(f"{device['name']}: macaddr for unknown wifi network {wifi} (a network, or one band of it: name_5ghz, ...)")
+            raise Problem("macaddr_wifi_unknown", f"{device['name']}: macaddr for unknown wifi network {wifi} (a network, or one band of it: name_5ghz, ...)", ap=device['name'], wifi=wifi)
         mac = str(mac).lower()
         if not MAC_RE.fullmatch(mac):
-            raise ValueError(f"{device['name']}: macaddr {mac} is not a MAC address (aa:bb:cc:dd:ee:ff)")
+            raise Problem("macaddr_invalid", f"{device['name']}: macaddr {mac} is not a MAC address (aa:bb:cc:dd:ee:ff)", ap=device['name'], mac=mac)
         if int(mac[:2], 16) & 1:
-            raise ValueError(f"{device['name']}: macaddr {mac} is a multicast address, the first byte must be even")
+            raise Problem("macaddr_multicast", f"{device['name']}: macaddr {mac} is a multicast address, the first byte must be even", ap=device['name'], mac=mac)
 
 
 def networks_for_device(device, network):

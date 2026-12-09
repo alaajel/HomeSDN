@@ -25,6 +25,7 @@ from pathlib import Path, PurePosixPath
 import paths  # noqa: F401  (network/ on sys.path)
 import data_format
 import upgrade_data
+from problem import Problem
 
 PENDING = paths.DATA_DIR / ".import"          # an import waiting for the next start
 SKIP_DIRS = {".import", "upgrade-backups"}     # not exported: a waiting import, files from before a conversion
@@ -64,24 +65,24 @@ def stage_import(fileobj):
         tar = tarfile.open(fileobj=fileobj, mode="r:*")
         members = tar.getmembers()
     except (tarfile.TarError, OSError, EOFError) as e:
-        raise ValueError(f"not a .tar.gz export: {e}") from None
+        raise Problem("export_not_targz", f"not a .tar.gz export: {e}", detail=e) from None
     files = []
     for m in members[:MAX_FILES + 1]:
         name = PurePosixPath(m.name)
         if name.is_absolute() or ".." in name.parts or not name.parts or name.parts[0] != "data":
-            raise ValueError(f"not a HomeSDN export: {m.name!r} isn't inside data/")
+            raise Problem("export_outside_data", f"not a HomeSDN export: {m.name!r} isn't inside data/", file=m.name)
         rel = PurePosixPath(*name.parts[1:])
         if m.isdir() or not rel.parts:
             continue
         if not m.isfile():
-            raise ValueError(f"{m.name}: only plain files can be imported")
+            raise Problem("export_not_plain_file", f"{m.name}: only plain files can be imported", file=m.name)
         if _skip(Path(rel)):
             continue
         files.append((m, rel))
     if len(members) > MAX_FILES:
-        raise ValueError("too many files for an export")
+        raise Problem("export_too_many_files", "too many files for an export")
     if not any(str(rel) == "network.json" for _, rel in files):
-        raise ValueError("not a HomeSDN export: it has no data/network.json")
+        raise Problem("export_no_network", "not a HomeSDN export: it has no data/network.json")
     shutil.rmtree(PENDING, ignore_errors=True)
     for m, rel in files:
         dest = PENDING / rel
@@ -96,8 +97,8 @@ def stage_import(fileobj):
         upgrade_data.plan(PENDING)
     except data_format.DataVersionError as e:
         shutil.rmtree(PENDING, ignore_errors=True)
-        raise ValueError(f"this export can't be imported here, nothing was changed: "
-                         f"{str(e).replace(str(PENDING) + '/', '')}") from None
+        raise Problem("export_newer", f"this export can't be imported here, nothing was changed: "
+                         f"{str(e).replace(str(PENDING) + '/', '')}", detail=str(e).replace(str(PENDING) + '/', '')) from None
     return sorted(str(rel) for _, rel in files)
 
 

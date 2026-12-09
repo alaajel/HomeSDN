@@ -28,6 +28,7 @@ from pathlib import Path
 from urllib.parse import parse_qs, unquote, urlparse
 
 import settings
+from problem import Problem
 from service import Forbidden, LoginFailed, NotFound, Server, Unavailable
 
 COOKIE = "owrt_session"
@@ -91,7 +92,7 @@ class Handler(BaseHTTPRequestHandler):
     def _static(self, rel):
         path = (STATIC_DIR / rel).resolve()
         if STATIC_DIR not in path.parents or not path.is_file():
-            return self._send(404, {"error": "not found"})
+            return self._send(404, {"error": "not found", "code": "not_found", "params": {}})
         ctype = mimetypes.guess_type(path.name)[0] or "application/octet-stream"
         self._send(200, path.read_bytes(), ctype)
 
@@ -105,20 +106,21 @@ class Handler(BaseHTTPRequestHandler):
         except (BrokenPipeError, ConnectionResetError):
             pass                              # the browser went away
         except Forbidden as e:
-            self._try_send(403, {"error": str(e)})
+            self._try_send(403, _error(e))
         except NotFound as e:
-            self._try_send(404, {"error": str(e)})
+            self._try_send(404, _error(e))
         except Unavailable as e:
-            self._try_send(502, {"error": str(e)})
+            self._try_send(502, _error(e))
         except LoginFailed as e:
-            self._try_send(LOGIN_CODES.get(e.reason, 403), {"error": str(e)})
+            self._try_send(LOGIN_CODES.get(e.reason, 403), _error(e))
         except (ValueError, RuntimeError) as e:
-            self._try_send(400, {"error": str(e)})
+            self._try_send(400, _error(e))
         except (KeyError, TypeError) as e:
-            self._try_send(400, {"error": f"bad request: {e}"})
+            self._try_send(400, _error(e, "bad_request", f"bad request: {e}", detail=str(e)))
         except Exception as e:
             traceback.print_exc()
-            self._try_send(500, {"error": f"server error: {type(e).__name__}: {e}"})
+            self._try_send(500, _error(e, "server_error", f"server error: {type(e).__name__}: {e}",
+                                       detail=f"{type(e).__name__}: {e}"))
 
     def _try_send(self, code, body):
         try:
@@ -132,11 +134,11 @@ class Handler(BaseHTTPRequestHandler):
         """The JSON the browser sent (ValueError when it isn't JSON)."""
         length = int(self.headers.get("Content-Length") or 0)
         if not 0 <= length <= self.MAX_BODY:
-            raise ValueError("the request is too big")
+            raise Problem("request_too_big", "the request is too big")
         try:
             return json.loads(self.rfile.read(length) or b"null")
         except ValueError:
-            raise ValueError("the request isn't valid JSON") from None
+            raise Problem("request_not_json", "the request isn't valid JSON") from None
 
     MAX_UPLOAD = 2 * 1024 * 1024 * 1024  # an import (a data/ export, built firmware included)
 
@@ -145,14 +147,14 @@ class Handler(BaseHTTPRequestHandler):
         pieces (it can be big); the caller closes it, which deletes it."""
         length = int(self.headers.get("Content-Length") or 0)
         if not 0 < length <= self.MAX_UPLOAD:
-            raise ValueError("no file, or it's too big")
+            raise Problem("upload_missing", "no file, or it's too big")
         tmp = tempfile.TemporaryFile()
         left = length
         while left:
             chunk = self.rfile.read(min(left, 1 << 20))
             if not chunk:
                 tmp.close()
-                raise ValueError("the upload stopped before the end")
+                raise Problem("upload_cut", "the upload stopped before the end")
             tmp.write(chunk)
             left -= len(chunk)
         tmp.seek(0)
@@ -164,7 +166,7 @@ class Handler(BaseHTTPRequestHandler):
         if body is None:
             return {}
         if not isinstance(body, dict):
-            raise ValueError("expected a JSON object")
+            raise Problem("request_not_object", "expected a JSON object")
         return body
 
     def _query(self):
@@ -211,7 +213,8 @@ class Handler(BaseHTTPRequestHandler):
         """Answer a request that needs a login."""
         setup = self.api.needs_setup()
         if path.startswith("/api/"):
-            return self._send(401, {"error": "setup required" if setup else "login required", "setup": setup})
+            return self._send(401, {"error": "setup required" if setup else "login required", "setup": setup,
+                                    "code": "setup_required" if setup else "login_required", "params": {}})
         back = f"?next=/{path[1:]}" if path[1:] in TABS else ""   # return to that tab after logging in
         self._redirect("/setup" if setup else "/login" + back)
 
@@ -239,7 +242,7 @@ class Handler(BaseHTTPRequestHandler):
         """A change: only from this page, and (but login / setup / logout) logged in."""
         p = urlparse(self.path).path
         if not self._same_origin():
-            return self._send(403, {"error": "request from another site"})
+            return self._send(403, {"error": "request from another site", "code": "other_site", "params": {}})
         if p not in ("/api/login", "/api/setup", "/api/setup/import", "/api/logout") and self._user() is None:
             return self._deny(p)
         fn(p, self._user())
@@ -305,7 +308,7 @@ class Handler(BaseHTTPRequestHandler):
         }
         if p in reads:
             return self._send(200, reads[p]())
-        self._send(404, {"error": "not found"})
+        self._send(404, {"error": "not found", "code": "not_found", "params": {}})
 
     def _post(self, p, user):
         api = self.api
@@ -374,7 +377,7 @@ class Handler(BaseHTTPRequestHandler):
         if p == "/api/jobs":
             return self._send(200, api.apply(user, body.get("changed"), body.get("steps"), body.get("devices"),
                                              body.get("skip_unreachable")))
-        self._send(404, {"error": "not found"})
+        self._send(404, {"error": "not found", "code": "not_found", "params": {}})
 
     def _put(self, p, user):
         api = self.api
@@ -389,7 +392,7 @@ class Handler(BaseHTTPRequestHandler):
         if p.startswith("/api/users/"):
             api.update_user(user, unquote(p[len("/api/users/"):]), body.get("permissions"), body.get("password"))
             return self._ok()
-        self._send(404, {"error": "not found"})
+        self._send(404, {"error": "not found", "code": "not_found", "params": {}})
 
     def _delete(self, p, user):
         api = self.api
@@ -406,7 +409,7 @@ class Handler(BaseHTTPRequestHandler):
         if p.startswith("/api/users/"):
             api.remove_user(user, unquote(p[len("/api/users/"):]))
             return self._ok()
-        self._send(404, {"error": "not found"})
+        self._send(404, {"error": "not found", "code": "not_found", "params": {}})
 
 
 class ThreadingHTTPServer6(ThreadingHTTPServer):
@@ -418,17 +421,31 @@ class ThreadingHTTPServer6(ThreadingHTTPServer):
         super().server_bind()
 
 
+def _error(e, code=None, message=None, **params):
+    """An error's answer: {"error": the English message, "code", "params"}.
+    The code (server/network/problem.py) lets the page say it in the user's
+    language; an error without one only has its message."""
+    out = {"error": message or str(e)}
+    code = code or getattr(e, "code", None)
+    if code:
+        out["code"] = code
+        out["params"] = {**getattr(e, "params", {}), **params}
+    if getattr(e, "items", None):          # several problems at once: each with its own code
+        out["items"] = [{"error": str(i), "code": i.code, "params": i.params} for i in e.items]
+    return out
+
+
 def _check_listen(listen):
     """The settings' "listen" section, before it's saved: valid addresses,
     and at least one (or nobody could reach the page)."""
     addrs = [(v, False) for v in listen.get("ipv4") or []] + [(v, True) for v in listen.get("ipv6") or []]
     if not addrs:
-        raise ValueError("listen: at least one address is needed (or nobody can reach the GUI)")
+        raise Problem("listen_empty", "listen: at least one address is needed (or nobody can reach the GUI)")
     for value, v6 in addrs:
         try:
             parse_listen(value, v6, 8080)
         except argparse.ArgumentTypeError as e:
-            raise ValueError(f"listen: {e}") from None
+            raise Problem("listen_invalid", f"listen: {e}", detail=str(e)) from None
 
 
 def parse_listen(value, v6, default_port):

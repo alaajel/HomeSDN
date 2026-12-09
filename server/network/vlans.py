@@ -9,6 +9,7 @@ import ipaddress
 import re
 
 from uci_util import commit_if_changed, q, run, run_script, parse_uci_show, snapshot
+from problem import Problem
 
 VALID_PROTOS = {"static", "none", "dhcp"}
 
@@ -97,80 +98,80 @@ def validate_vlans(network):
     vlans = network.get("vlans", {})
 
     if not isinstance(vlans, dict):
-        raise ValueError("Invalid config: 'vlans' must be a dictionary")
+        raise Problem("vlans_not_object", "Invalid config: 'vlans' must be a dictionary")
 
     errors = []
     # the control-plane VLAN is the APs' own network (their address, the server reaches them on it)
     control = control_vlan(network)
     zones = network.get("firewall-zones", {})
     if not isinstance(zones, dict):
-        errors.append("firewall-zones must be an object (zone name -> policies)")
+        errors.append(Problem("zones_not_object", "firewall-zones must be an object (zone name -> policies)"))
         zones = {}
     for zone, conf in zones.items():
         if not ZONE_NAME.fullmatch(str(zone)):
-            errors.append(f"firewall zone {zone!r}: a letter, then letters, digits or _ (up to 11)")
+            errors.append(Problem("zone_name_invalid", f"firewall zone {zone!r}: a letter, then letters, digits or _ (up to 11)", zone=zone))
         if not isinstance(conf, dict) or any(conf.get(p) not in POLICIES for p in ("input", "output", "forward")):
-            errors.append(f"firewall zone {zone}: input, output and forward must each be {', '.join(POLICIES)}")
+            errors.append(Problem("zone_policy_invalid", f"firewall zone {zone}: input, output and forward must each be {', '.join(POLICIES)}", zone=zone, policies=', '.join(POLICIES)))
     if not re.fullmatch(r"[0-9]{1,4}", control):
-        errors.append(f"control-vlan {control!r} must be a VLAN id")
+        errors.append(Problem("control_vlan_invalid", f"control-vlan {control!r} must be a VLAN id", vlan=control))
     elif control not in {str(v) for v in vlans}:
-        errors.append(f"VLAN {control} cannot be removed: it is the control plane (control-vlan)")
+        errors.append(Problem("control_vlan_removed", f"VLAN {control} cannot be removed: it is the control plane (control-vlan)", vlan=control))
     lan_untagged_true_count = 0
     wan_is_tagged_false_count = 0
 
     for vlan_id, settings in vlans.items():
         if not re.fullmatch(r"[0-9]{1,4}", str(vlan_id)) or not 1 <= int(vlan_id) <= 4094:
-            errors.append(f"VLAN {vlan_id}: the id must be a number from 1 to 4094")
+            errors.append(Problem("vlan_id_invalid", f"VLAN {vlan_id}: the id must be a number from 1 to 4094", vlan=vlan_id))
             continue
         if not isinstance(settings, dict):
-            errors.append(f"VLAN {vlan_id}: must be an object")
+            errors.append(Problem("vlan_not_object", f"VLAN {vlan_id}: must be an object", vlan=vlan_id))
             continue
         if "subnet" in settings:
-            errors.append(f"VLAN {vlan_id}: \"subnet\" is gone: put the prefix length in \"network\" (192.168.0.0/24)")
+            errors.append(Problem("vlan_subnet_gone", f"VLAN {vlan_id}: \"subnet\" is gone: put the prefix length in \"network\" (192.168.0.0/24)", vlan=vlan_id))
         for flag in ("lan-untagged", "wan-is-tagged"):
             if not isinstance(settings.get(flag), bool):
-                errors.append(f"VLAN {vlan_id}: {flag} must be true or false")
+                errors.append(Problem("vlan_flag_invalid", f"VLAN {vlan_id}: {flag} must be true or false", vlan=vlan_id, flag=flag))
         zone = str(settings.get("firewall") or "")
         zones = network.get("firewall-zones") or {}
         if zone and zone not in zones:
-            errors.append(f"VLAN {vlan_id}: firewall zone {zone!r} isn't in firewall-zones")
+            errors.append(Problem("vlan_zone_unknown", f"VLAN {vlan_id}: firewall zone {zone!r} isn't in firewall-zones", vlan=vlan_id, zone=zone))
         if str(vlan_id) == control:
             if not zone:
-                errors.append(f"VLAN {vlan_id} is the control plane: it needs a firewall zone that accepts input (SSH)")
+                errors.append(Problem("control_vlan_no_zone", f"VLAN {vlan_id} is the control plane: it needs a firewall zone that accepts input (SSH)", vlan=vlan_id))
             elif zone in zones and isinstance(zones[zone], dict) and zones[zone].get("input") != "ACCEPT":
-                errors.append(f"VLAN {vlan_id} is the control plane: its zone {zone} must accept input, "
-                              f"or the server is locked out (SSH)")
+                errors.append(Problem("control_vlan_zone_input", f"VLAN {vlan_id} is the control plane: its zone {zone} must accept input, "
+                              f"or the server is locked out (SSH)", vlan=vlan_id, zone=zone))
         if "\n" in str(settings.get("description", "")):
-            errors.append(f"VLAN {vlan_id}: the description must be one line")
+            errors.append(Problem("vlan_description_lines", f"VLAN {vlan_id}: the description must be one line", vlan=vlan_id))
         if has_prefix(settings):
             try:
                 ipaddress.IPv4Address(str(settings.get("gateway", "")))
             except ValueError:
-                errors.append(f"VLAN {vlan_id}: proto {settings.get('proto')} with a network needs a valid gateway (IPv4), "
-                              f"not {settings.get('gateway')!r}")
+                errors.append(Problem("vlan_gateway_invalid", f"VLAN {vlan_id}: proto {settings.get('proto')} with a network needs a valid gateway (IPv4), "
+                              f"not {settings.get('gateway')!r}", vlan=vlan_id, proto=settings.get('proto'), gateway=settings.get('gateway')))
         if settings.get("lan-untagged") is True:
             lan_untagged_true_count += 1
         if settings.get("wan-is-tagged") is False:
             wan_is_tagged_false_count += 1
         proto = settings.get("proto")
         if proto not in VALID_PROTOS:
-            errors.append(f"VLAN {vlan_id}: proto '{proto}' is not one of {sorted(VALID_PROTOS)}")
+            errors.append(Problem("vlan_proto_invalid", f"VLAN {vlan_id}: proto '{proto}' is not one of {sorted(VALID_PROTOS)}", vlan=vlan_id, proto=proto, protos=sorted(VALID_PROTOS)))
         if str(vlan_id) == control and proto == "none":
-            errors.append(f"VLAN {vlan_id} is the control plane: it needs an address (static or dhcp), not none")
+            errors.append(Problem("control_vlan_none", f"VLAN {vlan_id} is the control plane: it needs an address (static or dhcp), not none", vlan=vlan_id))
 
     if lan_untagged_true_count > 1:
         errors.append(
-            f"'lan-untagged' is True in {lan_untagged_true_count} VLANs (max allowed is 1)"
+            Problem("lan_untagged_many", f"'lan-untagged' is True in {lan_untagged_true_count} VLANs (max allowed is 1)", count=lan_untagged_true_count)
         )
     if wan_is_tagged_false_count > 1:
         errors.append(
-            f"'wan-is-tagged' is False in {wan_is_tagged_false_count} VLANs (max allowed is 1)"
+            Problem("wan_untagged_many", f"'wan-is-tagged' is False in {wan_is_tagged_false_count} VLANs (max allowed is 1)", count=wan_is_tagged_false_count)
         )
 
     if not errors:
         errors += prefix_problems(network)
     if errors:
-        raise ValueError("Invalid VLAN configuration:\n- " + "\n- ".join(errors))
+        raise Problem.several(errors, "Invalid VLAN configuration:")
 
 
 def prefix_problems(network):
@@ -186,81 +187,81 @@ def prefix_problems(network):
         if not has_prefix(v):
             continue
         if not v.get("network") or "/" not in str(v["network"]):
-            out.append(f"VLAN {vid}: {v.get('proto')} needs its network with the prefix length, e.g. 192.168.0.0/24")
+            out.append(Problem("vlan_network_needed", f"VLAN {vid}: {v.get('proto')} needs its network with the prefix length, e.g. 192.168.0.0/24", vlan=vid, proto=v.get('proto')))
             continue
         try:
             net = ipaddress.IPv4Network(str(v["network"]))
         except ValueError as e:
-            out.append(f"VLAN {vid}: {v['network']} is not a network ({e})")
+            out.append(Problem("vlan_network_invalid", f"VLAN {vid}: {v['network']} is not a network ({e})", vlan=vid, network=v['network'], detail=e))
             continue
         nets[vid] = net
         gw = ipaddress.IPv4Address(v["gateway"])
         if gw not in net or gw in (net.network_address, net.broadcast_address):
-            out.append(f"VLAN {vid}: gateway {gw} is not a host address in {net}")
+            out.append(Problem("vlan_gateway_outside", f"VLAN {vid}: gateway {gw} is not a host address in {net}", vlan=vid, gateway=gw, network=net))
     control = control_vlan(network)
     for d in network.get("access-points", []):
         own = d.get("addresses")
         name = d.get("name")
         if "addresses" not in d and d.get("host"):
-            out.append(f"AP {name}: \"host\" is gone: use \"addresses\": {{\"{control}\": \"{d['host']}\"}}")
+            out.append(Problem("ap_host_gone", f"AP {name}: \"host\" is gone: use \"addresses\": {{\"{control}\": \"{d['host']}\"}}", ap=name, vlan=control, host=d['host']))
             continue
         if not isinstance(own, dict):
-            out.append(f"AP {name}: addresses must be an object (VLAN id -> address)")
+            out.append(Problem("ap_addresses_not_object", f"AP {name}: addresses must be an object (VLAN id -> address)", ap=name))
             continue
         if not own.get(control):
-            out.append(f"AP {name}: needs an address on VLAN {control} (the control plane: the server manages it there)")
+            out.append(Problem("ap_control_address_missing", f"AP {name}: needs an address on VLAN {control} (the control plane: the server manages it there)", ap=name, vlan=control))
         modes = d.get("proto", {})
         if not isinstance(modes, dict):
-            out.append(f"AP {name}: proto must be an object (VLAN id -> static or dhcp)")
+            out.append(Problem("ap_proto_not_object", f"AP {name}: proto must be an object (VLAN id -> static or dhcp)", ap=name))
             continue
         for vid, mode in modes.items():
             if vid not in vlans:
-                out.append(f"AP {name}: mode for VLAN {vid}, which doesn't exist")
+                out.append(Problem("ap_mode_vlan_unknown", f"AP {name}: mode for VLAN {vid}, which doesn't exist", ap=name, vlan=vid))
             elif mode not in AP_PROTOS:
-                out.append(f"AP {name}: VLAN {vid} mode {mode!r} must be one of {', '.join(AP_PROTOS)}")
+                out.append(Problem("ap_mode_invalid", f"AP {name}: VLAN {vid} mode {mode!r} must be one of {', '.join(AP_PROTOS)}", ap=name, vlan=vid, mode=mode, modes=', '.join(AP_PROTOS)))
             elif vlans[vid].get("proto") not in AP_PROTOS:
-                out.append(f"AP {name}: VLAN {vid} is {vlans[vid].get('proto')} (only bridged): no {mode} on it")
+                out.append(Problem("ap_mode_vlan_bridged", f"AP {name}: VLAN {vid} is {vlans[vid].get('proto')} (only bridged): no {mode} on it", ap=name, vlan=vid, proto=vlans[vid].get('proto'), mode=mode))
         for vid, addr in own.items():
             if vid not in vlans:
-                out.append(f"AP {name}: address for VLAN {vid}, which doesn't exist")
+                out.append(Problem("ap_address_vlan_unknown", f"AP {name}: address for VLAN {vid}, which doesn't exist", ap=name, vlan=vid))
                 continue
             if vlans[vid].get("proto") not in AP_PROTOS:
-                out.append(f"AP {name}: VLAN {vid} is {vlans[vid].get('proto')}: the APs have no address on it "
-                           f"(remove it or make the VLAN static or dhcp)")
+                out.append(Problem("ap_address_vlan_bridged", f"AP {name}: VLAN {vid} is {vlans[vid].get('proto')}: the APs have no address on it "
+                           f"(remove it or make the VLAN static or dhcp)", ap=name, vlan=vid, proto=vlans[vid].get('proto')))
                 continue
             if ap_mode(network, d, vid) == "dhcp":
                 if vid != control:
-                    out.append(f"AP {name}: VLAN {vid} is dhcp on this AP: it gets its address from the router "
-                               f"(remove the address or pick static)")
+                    out.append(Problem("ap_address_dhcp", f"AP {name}: VLAN {vid} is dhcp on this AP: it gets its address from the router "
+                               f"(remove the address or pick static)", ap=name, vlan=vid))
                     continue
                 # the address the AP gets by DHCP (reserve it in the router): only its form is checked
                 try:
                     ipaddress.IPv4Address(str(addr))
                 except ValueError:
-                    out.append(f"AP {name}: {addr!r} is not an IPv4 address (VLAN {vid})")
+                    out.append(Problem("ap_address_invalid", f"AP {name}: {addr!r} is not an IPv4 address (VLAN {vid})", ap=name, address=addr, vlan=vid))
                 continue
             net = nets.get(vid)
             if not net:
                 if not has_prefix(vlans[vid]):
-                    out.append(f"AP {name}: a static address on VLAN {vid} needs the VLAN's network and gateway "
-                               f"(set them on the VLANs page)")
+                    out.append(Problem("ap_static_needs_network", f"AP {name}: a static address on VLAN {vid} needs the VLAN's network and gateway "
+                               f"(set them on the VLANs page)", ap=name, vlan=vid))
                 continue                         # else: the VLAN's own problem is reported above
             try:
                 ip = ipaddress.IPv4Address(str(addr))
             except ValueError:
-                out.append(f"AP {name}: {addr!r} is not an IPv4 address (VLAN {vid})")
+                out.append(Problem("ap_address_invalid", f"AP {name}: {addr!r} is not an IPv4 address (VLAN {vid})", ap=name, address=addr, vlan=vid))
                 continue
             if ip not in net or ip in (net.network_address, net.broadcast_address):
-                out.append(f"AP {name}: {ip} is not a host address in VLAN {vid} ({net})")
+                out.append(Problem("ap_address_outside", f"AP {name}: {ip} is not a host address in VLAN {vid} ({net})", ap=name, address=ip, vlan=vid, network=net))
             elif ip == ipaddress.IPv4Address(vlans[vid]["gateway"]):
-                out.append(f"AP {name}: {ip} is VLAN {vid}'s gateway")
+                out.append(Problem("ap_address_gateway", f"AP {name}: {ip} is VLAN {vid}'s gateway", ap=name, address=ip, vlan=vid))
     # two APs can't have the same address on a VLAN (static or reserved by DHCP)
     for vid in vlans:
         seen = {}
         for d in network.get("access-points", []):
             a = ap_address(network, d, vid) if isinstance(d.get("addresses"), dict) else None
             if a and a in seen:
-                out.append(f"VLAN {vid}: {seen[a]} and {d.get('name')} both have {a}")
+                out.append(Problem("ap_address_twice", f"VLAN {vid}: {seen[a]} and {d.get('name')} both have {a}", vlan=vid, ap=seen[a], other=d.get('name'), address=a))
             seen[a] = d.get("name")
     return out
 

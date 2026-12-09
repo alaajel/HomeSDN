@@ -16,6 +16,7 @@ from radios import validate_country, validate_radios
 from runner import ensure_config, select_devices
 from vlans import fill_hosts, validate_vlans
 from wifi import band_entries, validate_macaddr, wifi_sections
+from problem import Problem
 
 # securities with a WPA passphrase: 8 to 63 characters, or 64 hex digits (the key itself)
 PSK_SECURITY = ("psk", "psk2", "psk-mixed", "sae-mixed")
@@ -41,8 +42,8 @@ def same_ssid_same_band(wifis):
             if da and db and not da & db:
                 continue          # never on the same AP
             band = BAND_NAMES.get(a.get("band"), a.get("band"))
-            out.append(f"wifi {a['name']} and {b['name']} are both SSID '{a['ssid']}' on {band} "
-                       f"on the same AP: take that band off one of them")
+            out.append(Problem("wifi_same_ssid_band", f"wifi {a['name']} and {b['name']} are both SSID '{a['ssid']}' on {band} "
+                       f"on the same AP: take that band off one of them", wifi=a['name'], other=b['name'], ssid=a['ssid'], band=band))
     return out
 
 
@@ -61,110 +62,110 @@ def read_config():
 
 def validate_config(network):
     if not isinstance(network, dict):
-        raise ValueError("config must be a JSON object")
+        raise Problem("config_not_object", "config must be a JSON object")
     refuse_key(network, "network.json")       # the file's format version: never sent to be saved
     fill_hosts(network)          # "host" always follows "addresses" (it isn't saved)
     missing = [k for k in REQUIRED_KEYS if k not in network]
     if missing:
-        raise ValueError(f"missing keys: {', '.join(missing)}")
+        raise Problem("config_missing_keys", f"missing keys: {', '.join(missing)}", keys=', '.join(missing))
     names = [d.get("name") for d in network["access-points"]]
     if any(not n for n in names) or any(not d.get("host") for d in network["access-points"]):
-        raise ValueError("every AP needs a name and an address on the control-plane VLAN")
+        raise Problem("ap_needs_name_address", "every AP needs a name and an address on the control-plane VLAN")
     for d in network["access-points"]:
         # the name becomes the AP's hostname, and shows up in logs and commands
         if not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9_-]{0,62}", str(d["name"])):
-            raise ValueError(f"AP name {d['name']!r}: letters, digits, - and _ only (up to 63, no spaces)")
+            raise Problem("ap_name_invalid", f"AP name {d['name']!r}: letters, digits, - and _ only (up to 63, no spaces)", ap=d['name'])
         if not re.fullmatch(r"[A-Za-z0-9.:-]{1,253}", str(d["host"])):
-            raise ValueError(f"{d['name']}: host {d['host']!r} is not an IP address or host name")
+            raise Problem("ap_host_invalid", f"{d['name']}: host {d['host']!r} is not an IP address or host name", ap=d['name'], host=d['host'])
     hosts = [str(d["host"]) for d in network["access-points"]]
     same_host = {h for h in hosts if hosts.count(h) > 1}
     if same_host:
-        raise ValueError(f"more than one AP has the host {', '.join(sorted(same_host))}")
+        raise Problem("ap_host_twice", f"more than one AP has the host {', '.join(sorted(same_host))}", hosts=', '.join(sorted(same_host)))
     dupes = {n for n in names if names.count(n) > 1}
     if dupes:
-        raise ValueError(f"duplicate device names: {', '.join(sorted(dupes))}")
+        raise Problem("ap_name_twice", f"duplicate device names: {', '.join(sorted(dupes))}", names=', '.join(sorted(dupes)))
     validate_country(network)
     for d in network["access-points"]:
         if not re.fullmatch(r"[A-Za-z0-9_.,-]*", str(d.get("type", ""))):
-            raise ValueError(f"{d['name']}: type must be an OpenWrt profile id, like tplink_archer-c6-v2")
+            raise Problem("ap_type_invalid", f"{d['name']}: type must be an OpenWrt profile id, like tplink_archer-c6-v2", ap=d['name'])
         validate_radios(d)
         validate_macaddr(d, network)
         # its own MAC (set when it's adopted): tells it apart after a flash
         if "mac" in d and not re.fullmatch(r"[0-9a-f]{2}(:[0-9a-f]{2}){5}", str(d["mac"])):
-            raise ValueError(f"{d['name']}: mac {d['mac']!r} is not a MAC address (aa:bb:cc:dd:ee:ff, lower case)")
+            raise Problem("ap_mac_invalid", f"{d['name']}: mac {d['mac']!r} is not a MAC address (aa:bb:cc:dd:ee:ff, lower case)", ap=d['name'], mac=d['mac'])
     if not isinstance(network.get("wifi-defaults", {}), dict):
-        raise ValueError("wifi-defaults must be an object")
+        raise Problem("wifi_defaults_not_object", "wifi-defaults must be an object")
     # it also goes into the firmware's first-boot script (the APs' time zone): a POSIX TZ string
     zone = str(network.get("wifi-defaults", {}).get("time-zone") or "")
     if zone and not re.fullmatch(r"[A-Za-z0-9<>+\-:,./_]{1,64}", zone):
-        raise ValueError(f"wifi-defaults time-zone {zone!r} is not a POSIX TZ string, e.g. <+04>-4 or UTC0")
+        raise Problem("time_zone_invalid", f"wifi-defaults time-zone {zone!r} is not a POSIX TZ string, e.g. <+04>-4 or UTC0", zone=zone)
     validate_vlans(network)
     vlan_ids = {str(v) for v in network["vlans"]}
     for w in network["wifi-networks"]:
         if not isinstance(w, dict):
-            raise ValueError("every wifi network must be an object")
+            raise Problem("wifi_not_object", "every wifi network must be an object")
     wifi_names = [w.get("name") for w in network["wifi-networks"]]
     for w in network["wifi-networks"]:
         if not w.get("name") or not w.get("ssid"):
-            raise ValueError("every wifi network needs a name and an ssid")
+            raise Problem("wifi_needs_name_ssid", "every wifi network needs a name and an ssid")
         if not re.fullmatch(r"[A-Za-z0-9_]+", w["name"]):
-            raise ValueError(f"wifi name '{w['name']}' may only contain letters, digits and _")
+            raise Problem("wifi_name_invalid", f"wifi name '{w['name']}' may only contain letters, digits and _", wifi=w['name'])
         if str(w.get("vlan")) not in vlan_ids:
-            raise ValueError(f"wifi {w['name']}: VLAN {w.get('vlan')} does not exist")
+            raise Problem("wifi_vlan_unknown", f"wifi {w['name']}: VLAN {w.get('vlan')} does not exist", wifi=w['name'], vlan=w.get('vlan'))
         if str(w.get("isolate", "0")) not in ("0", "1"):
-            raise ValueError(f"wifi {w['name']}: isolate must be 0 or 1")
+            raise Problem("wifi_isolate_invalid", f"wifi {w['name']}: isolate must be 0 or 1", wifi=w['name'])
         if not isinstance(w.get("usteer", False), bool):
-            raise ValueError(f"wifi {w['name']}: usteer must be true or false")
+            raise Problem("wifi_usteer_invalid", f"wifi {w['name']}: usteer must be true or false", wifi=w['name'])
         bands = w.get("bands")
         if not isinstance(bands, list) or not bands or any(b not in ("2_4G", "5G", "6G") for b in bands):
-            raise ValueError(f"wifi {w['name']}: bands must be a list of 2_4G, 5G and / or 6G")
+            raise Problem("wifi_bands_invalid", f"wifi {w['name']}: bands must be a list of 2_4G, 5G and / or 6G", wifi=w['name'])
         if len(set(bands)) != len(bands):
-            raise ValueError(f"wifi {w['name']}: a band is listed twice")
+            raise Problem("wifi_band_twice", f"wifi {w['name']}: a band is listed twice", wifi=w['name'])
         # "psk2+tkip+ccmp": the security, then OpenWrt's cipher suffix (if any)
         security, _, cipher = str(w.get("encryption") or "").partition("+")
         if "6G" in bands and security not in ("sae", "owe"):
-            raise ValueError(f"wifi {w['name']}: 6 GHz only allows WPA3 (sae) or OWE")
+            raise Problem("wifi_6ghz_security", f"wifi {w['name']}: 6 GHz only allows WPA3 (sae) or OWE", wifi=w['name'])
         if "tkip" in cipher.split("+") and security in ("sae", "sae-mixed", "owe"):
-            raise ValueError(f"wifi {w['name']}: TKIP can't be used with WPA3 or OWE")
+            raise Problem("wifi_tkip_wpa3", f"wifi {w['name']}: TKIP can't be used with WPA3 or OWE", wifi=w['name'])
         # what hostapd accepts: otherwise the AP doesn't start that network at all
         if len(str(w["ssid"]).encode()) > 32:
-            raise ValueError(f"wifi {w['name']}: the SSID is longer than 32 bytes (a letter like é takes two)")
+            raise Problem("wifi_ssid_too_long", f"wifi {w['name']}: the SSID is longer than 32 bytes (a letter like é takes two)", wifi=w['name'])
         key = str(w.get("key") or "")
         if security in PSK_SECURITY and not (8 <= len(key) <= 63 or re.fullmatch(r"[0-9a-fA-F]{64}", key)):
-            raise ValueError(f"wifi {w['name']}: the password needs 8 to 63 characters (or 64 hex digits)")
+            raise Problem("wifi_password_length", f"wifi {w['name']}: the password needs 8 to 63 characters (or 64 hex digits)", wifi=w['name'])
         if security == "sae" and not key:
-            raise ValueError(f"wifi {w['name']}: the password is empty")
+            raise Problem("wifi_password_empty", f"wifi {w['name']}: the password is empty", wifi=w['name'])
         unknown = [d for d in w.get("devices", []) if d not in names]
         if unknown:
-            raise ValueError(f"wifi {w['name']}: unknown devices {', '.join(unknown)}")
+            raise Problem("wifi_aps_unknown", f"wifi {w['name']}: unknown devices {', '.join(unknown)}", wifi=w['name'], names=', '.join(unknown))
     dupes = {n for n in wifi_names if wifi_names.count(n) > 1}
     if dupes:
-        raise ValueError(f"duplicate wifi names: {', '.join(sorted(dupes))}")
+        raise Problem("wifi_name_twice", f"duplicate wifi names: {', '.join(sorted(dupes))}", names=', '.join(sorted(dupes)))
     # each band is a section on the APs: home's 5 GHz band is "home_5ghz", which can't also be a network's name
     owner = {}
     for w in network["wifi-networks"]:
         for name, band in wifi_sections(w):
             if name in owner:
-                raise ValueError(f"wifi {w['name']}: its {BAND_NAMES.get(band, band)} band is saved on the APs as {name}, "
-                                 f"which {owner[name]} also uses: rename one of them")
+                raise Problem("wifi_section_taken", f"wifi {w['name']}: its {BAND_NAMES.get(band, band)} band is saved on the APs as {name}, "
+                                 f"which {owner[name]} also uses: rename one of them", wifi=w['name'], band=BAND_NAMES.get(band, band), section=name, owner=owner[name])
             owner[name] = w["name"] if name == w["name"] else f"{w['name']}'s {BAND_NAMES.get(band, band)} band"
     for w in network["wifi-networks"]:
         # cron lines run as root on the APs: one line each (a newline would add another job)
         cron = w.get("crontab", [])
         if not isinstance(cron, list) or any(not isinstance(c, str) or "\n" in c or "\r" in c for c in cron):
-            raise ValueError(f"wifi {w['name']}: crontab must be a list of single lines")
+            raise Problem("wifi_crontab_invalid", f"wifi {w['name']}: crontab must be a list of single lines", wifi=w['name'])
     validate_usteer(network.get("usteer"))
     steer_net = (network.get("usteer") or {}).get("network")
     if steer_net:
         vid = str(steer_net)[4:] if str(steer_net).startswith("vlan") else None
         vlan = network["vlans"].get(vid) if vid else None
         if not vlan:
-            raise ValueError(f"usteer network {steer_net!r} is not a VLAN (vlan<id>)")
+            raise Problem("usteer_network_invalid", f"usteer network {steer_net!r} is not a VLAN (vlan<id>)", network=steer_net)
         if vlan.get("proto") == "none":
-            raise ValueError(f"usteer talks on VLAN {vid}, which has no address (mode none): pick another VLAN or give it static / dhcp")
+            raise Problem("usteer_vlan_no_address", f"usteer talks on VLAN {vid}, which has no address (mode none): pick another VLAN or give it static / dhcp", vlan=vid)
     clash = same_ssid_same_band(network["wifi-networks"])
     if clash:
-        raise ValueError("; ".join(clash))
+        raise Problem.several(clash)
     select_devices(network)
 
 
@@ -172,13 +173,13 @@ def validate_usteer(steer):
     """usteer's options: the names go into uci commands on the APs as they are
     (only the values are quoted), so they're plain option names."""
     if not isinstance(steer, dict):
-        raise ValueError("usteer must be an object (option -> value)")
+        raise Problem("usteer_not_object", "usteer must be an object (option -> value)")
     for key, value in steer.items():
         if not USTEER_OPTION.fullmatch(str(key)):
-            raise ValueError(f"usteer option {key!r}: lower case letters, digits and _ only")
+            raise Problem("usteer_option_invalid", f"usteer option {key!r}: lower case letters, digits and _ only", option=key)
         for v in value if isinstance(value, list) else [value]:
             if v is not None and (not isinstance(v, (str, int, float, bool)) or "\n" in str(v)):
-                raise ValueError(f"usteer option {key}: values must be text, numbers or true / false (one line)")
+                raise Problem("usteer_value_invalid", f"usteer option {key}: values must be text, numbers or true / false (one line)", option=key)
 
 
 def write_config(network):
@@ -213,7 +214,7 @@ def unredact(new, old):
     for w in new.get("wifi-networks", []) if isinstance(new, dict) else []:
         if w.get("key") == REDACTED:
             if w.get("name") not in old_keys:
-                raise ValueError(f"wifi {w.get('name')}: set a password")
+                raise Problem("wifi_password_needed", f"wifi {w.get('name')}: set a password", wifi=w.get('name'))
             w["key"] = old_keys[w["name"]]
 
 
@@ -275,7 +276,7 @@ def check_ap_types(new, old):
         return
     bad = [f"{a['name']}: {a['type']}" for a in changed if a["type"] not in known]
     if bad:
-        raise ValueError(f"not an OpenWrt {stable} device: {', '.join(bad)} (use Detect, or pick one from the list)")
+        raise Problem("ap_type_unknown", f"not an OpenWrt {stable} device: {', '.join(bad)} (use Detect, or pick one from the list)", version=stable, types=', '.join(bad))
 
 
 def match_by(move, by):

@@ -40,12 +40,19 @@ curl -s -b cookies -H "Content-Type: application/json" -X POST $B/api/jobs -d '{
 
 ### Errors
 
-An error is `{"error": "<message>"}`, with a message written for a person:
+An error is `{"error": "<message>", "code": "<code>", "params": {...}}`. The
+message is in English, written for a person. The code and its params let a page
+say it in the user's own language: `{"error": "wifi home: the password needs 8
+to 63 characters (or 64 hex digits)", "code": "wifi_password_length", "params":
+{"wifi": "home"}}`. The codes are in `server/network/problem.py` (and below,
+where each error is raised); an error without a code (rare: an unexpected one)
+only has its message. Several problems found at once (saving `network.json`)
+also have `"items"`, a list of `{"error", "code", "params"}`, one per problem.
 
 | Status | When |
 |---|---|
 | 400 | a bad request (a value that isn't allowed, a missing field, another job running); the message says why |
-| 401 | not logged in (`{"error": "login required", "setup": false}`), a wrong password, or no users yet (`{"error": "setup required", "setup": true}`: create the first admin) |
+| 401 | not logged in (code `login_required`, `"setup": false`), a wrong password (`login_wrong`), or no users yet (code `setup_required`, `"setup": true`: create the first admin) |
 | 403 | no permission for this, a request from another site, or setup is closed |
 | 404 | no such address, AP, job, user, session or file |
 | 429 | too many wrong passwords from this address: wait (the message says how long) |

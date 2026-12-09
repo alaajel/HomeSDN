@@ -16,6 +16,7 @@ import progress
 import changes
 import wifi_partial
 from runner import load_network, run_steps
+from problem import Busy, Problem
 
 # step name -> function, in the same order apply.py runs them
 STEPS = {fn.__module__: fn for fn in apply_script.STEPS}
@@ -143,10 +144,10 @@ class JobRunner:
             devices = [d for g in groups for d in g["devices"]]
         unknown = [s for s in steps if s not in STEPS]
         if unknown or not steps:
-            raise ValueError(f"unknown or no steps: {unknown or steps}")
+            raise Problem("steps_unknown", f"unknown or no steps: {unknown or steps}", steps=unknown or steps)
         with self._lock:
             if self.current and self.current.status == "running":
-                raise RuntimeError("another job is still running")
+                raise Busy("job_running", "another job is still running")
             job = Job(next(self._ids), steps, devices, skip_unreachable, groups)
             self.jobs[job.id] = job
             self.current = job
@@ -158,7 +159,7 @@ class JobRunner:
         with its output in the job's log. fn returns True when it worked."""
         with self._lock:
             if self.current and self.current.status == "running":
-                raise RuntimeError("another job is still running")
+                raise Busy("job_running", "another job is still running")
             job = Job(next(self._ids), [title], list(devices), False)
             job.task = fn
             self.jobs[job.id] = job
