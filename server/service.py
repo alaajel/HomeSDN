@@ -60,14 +60,14 @@ VERSION_RE = re.compile(r"[0-9]+(\.[0-9]+)*(-rc[0-9]+)?|SNAPSHOT")
 
 class Forbidden(Exception):
     """Not allowed. code: "forbidden" (a permission is missing: params "perms"),
-    or another (e.g. "login_needed")."""
+    "forbidden_one_of" (any one of them would do), or another (e.g. "login_needed")."""
 
     def __init__(self, perms, message=None, code="forbidden", **params):
         self.perms = sorted(perms) if not isinstance(perms, str) else [perms]
         many = len(self.perms) > 1
         super().__init__(message or f"you need the {', '.join(self.perms)} permission{'s' if many else ''} for this")
         self.code = code
-        self.params = {"perms": ", ".join(self.perms), **params} if code == "forbidden" else params
+        self.params = {"perms": ", ".join(self.perms), **params} if code in ("forbidden", "forbidden_one_of") else params
 
 
 class NotFound(Exception):
@@ -121,7 +121,8 @@ class Server:
     def need(self, user, *perms):
         """Raise Forbidden unless the user has one of the permissions."""
         if not any(self.can(user, p) for p in perms):
-            raise Forbidden(perms, f"you need the {' or '.join(perms)} permission for this")
+            raise Forbidden(perms, f"you need the {' or '.join(perms)} permission for this",
+                            code="forbidden" if len(perms) == 1 else "forbidden_one_of")
 
     def _ap(self, name, what="AP"):
         ap = next((a for a in read_config()["access-points"] if a["name"] == name), None)

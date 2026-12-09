@@ -44,7 +44,7 @@ import ssh_identity
 from network_config import read_config, write_config
 from uci_util import run
 from vlans import ap_mode, control_vlan
-from problem import Problem
+from problem import Busy, Problem
 
 MDNS_GROUP = "224.0.0.251"
 MDNS_PORT = 5353
@@ -163,7 +163,7 @@ def probe(host, timeout=5):
     key only. Raises when it can't (not one of ours, or not reachable)."""
     key = ssh_identity.private_key()
     if key is None:
-        raise RuntimeError("the server has no SSH key")
+        raise Problem("server_key_missing", "the server has no SSH key")
     client = paramiko.SSHClient()
     policy = _KeepKey()
     client.set_missing_host_key_policy(policy)
@@ -327,7 +327,7 @@ class Discovery(threading.Thread):
     def scan(self):
         """Search now (the page's "Search" button)."""
         if self.sock is None:
-            raise RuntimeError("discovery hasn't started")
+            raise Busy("discovery_starting", "discovery hasn't started")
         self._join()
         self._query()
         with self._lock:

@@ -25,6 +25,8 @@ import sqlite3
 import tempfile
 from pathlib import Path
 
+from problem import Problem
+
 KEY = "data_version"
 DATA_DIR = Path(__file__).resolve().parents[2] / "data"     # server/network/ -> the repo
 _RAISE = object()
@@ -85,16 +87,17 @@ class JsonFile:
                 raise
             return json.loads(json.dumps(missing))           # a fresh copy
         except ValueError as e:
-            raise ValueError(f"{path} is not valid JSON: {e}") from None
+            raise Problem("data_not_json", f"{path} is not valid JSON: {e}", file=Path(path).name, detail=e) from None
         if not isinstance(raw, dict):
-            raise ValueError(f"{path} must be a JSON object")
+            raise Problem("data_not_object", f"{path} must be a JSON object", file=Path(path).name)
         found = raw.get(KEY)
         if found != self.version or isinstance(found, bool):
             raise DataVersionError(describe(path, found if isinstance(found, int) else None, self.version))
         if self.wrap:
             body = raw.get(self.wrap)
             if not isinstance(body, dict):
-                raise ValueError(f"{path}: \"{self.wrap}\" must be an object")
+                raise Problem("data_part_not_object", f"{path}: \"{self.wrap}\" must be an object",
+                              file=Path(path).name, key=self.wrap)
             return body
         return {k: v for k, v in raw.items() if k != KEY}
 
@@ -200,11 +203,11 @@ def check(data_dir=None):
 def refuse_key(body, name):
     """Contents sent to be saved (the web UI, an API call) must not carry a
     data version: it's the file's, set when it's written, never changed by
-    hand. Raises ValueError."""
+    hand. Raises Problem (a ValueError)."""
     if isinstance(body, dict) and KEY in body:
-        raise ValueError(f'"{KEY}" is the version of {name}\'s format, not a setting: leave it out '
+        raise Problem("data_version_given", f'"{KEY}" is the version of {name}\'s format, not a setting: leave it out '
                          f"(HomeSDN writes it; a new format comes only with a new HomeSDN and "
-                         f"server/upgrade_data.py)")
+                         f"server/upgrade_data.py)", key=KEY, file=name)
 
 
 def problems(data_dir=None):
