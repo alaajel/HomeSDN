@@ -23,9 +23,11 @@ DEFAULT_NETWORK = {
         }
     },
     "firewall-zones": {
-        "lan": {"input": "ACCEPT", "output": "ACCEPT", "forward": "ACCEPT"}
+        # OpenWrt's own (/etc/config/firewall): lan open, wan closed, lan may go out to wan
+        "lan": {"input": "ACCEPT", "output": "ACCEPT", "forward": "ACCEPT"},
+        "wan": {"input": "REJECT", "output": "ACCEPT", "forward": "REJECT"}
     },
-    "firewall-forwardings": [],
+    "firewall-forwardings": [{"src": "lan", "dest": "wan"}],
     "wifi-networks": [],
     "usteer": usteer.defaults(),
     "wifi-defaults": {

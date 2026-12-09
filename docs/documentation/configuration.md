@@ -23,7 +23,8 @@ file when it starts; an older HomeSDN doesn't start with a newer file
 ### The whole file
 
 What HomeSDN writes on its first start (no APs or wifi networks yet; VLAN 1, the
-control plane, by DHCP); you add the rest in the web UI:
+control plane, by DHCP; OpenWrt's own firewall zones `lan` and `wan` with its
+`lan` → `wan` forwarding); you add the rest in the web UI:
 
 ```json
 {
@@ -44,9 +45,19 @@ control plane, by DHCP); you add the rest in the web UI:
             "input": "ACCEPT",
             "output": "ACCEPT",
             "forward": "ACCEPT"
+        },
+        "wan": {
+            "input": "REJECT",
+            "output": "ACCEPT",
+            "forward": "REJECT"
         }
     },
-    "firewall-forwardings": [],
+    "firewall-forwardings": [
+        {
+            "src": "lan",
+            "dest": "wan"
+        }
+    ],
     "wifi-networks": [],
     "usteer": {
         "network": "vlan1",
