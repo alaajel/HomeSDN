@@ -138,8 +138,8 @@ def _db_as_is(db):
 
 
 CONVERTERS = {
-    df.NETWORK: {0: _as_is, 1: _network_1},
-    df.PENDING: {1: _pending_1},          # (made with data versions: never without one)
+    df.NETWORK: {0: _as_is, 1: _network_1, 2: _as_is},   # 2 -> 3: a wifi network may have "owe-transition" (none yet)
+    df.PENDING: {1: _pending_1, 2: _as_is},              # (made with data versions: never without one)
     df.SETTINGS: {0: _as_is},
     df.USERS: {0: _as_is, 1: _users_1},  # 0: it already was {"users": {...}}
     df.SESSIONS: {0: _wrap("sessions"), 1: _sessions_1},

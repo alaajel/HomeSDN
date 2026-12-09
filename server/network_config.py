@@ -74,7 +74,7 @@ SHAPE = {
     "firewall-zones": {"*": {"*": str}},
     "firewall-forwardings": [{"src": str, "dest": str}],
     "wifi-networks": [{"name": NAME, "ssid": str, "vlan": str, "encryption": str, "key": str,
-                       "bands": [str], "devices": [str], "crontab": [str]}],
+                       "bands": [str], "devices": [str], "crontab": [str], "owe-transition": bool}],
     "usteer": {"*": SCALAR},
     "wifi-defaults": {"*": SCALAR},
 }
@@ -177,6 +177,8 @@ def validate_config(network):
             raise Problem("wifi_6ghz_security", f"wifi {w['name']}: 6 GHz only allows WPA3 (sae) or OWE", wifi=w['name'])
         if "tkip" in cipher.split("+") and security in ("sae", "sae-mixed", "owe"):
             raise Problem("wifi_tkip_wpa3", f"wifi {w['name']}: TKIP can't be used with WPA3 or OWE", wifi=w['name'])
+        if w.get("owe-transition") is True and security != "owe":
+            raise Problem("wifi_owe_transition_needs_owe", f"wifi {w['name']}: transition mode is for OWE networks", wifi=w['name'])
         # what hostapd accepts: otherwise the AP doesn't start that network at all
         if len(str(w["ssid"]).encode()) > 32:
             raise Problem("wifi_ssid_too_long", f"wifi {w['name']}: the SSID is longer than 32 bytes (a letter like é takes two)", wifi=w['name'])

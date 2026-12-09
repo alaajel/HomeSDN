@@ -47,6 +47,8 @@ def band_entries(networks):
         for i, (name, band) in enumerate(wifi_sections(w)):
             e = {k: v for k, v in w.items() if k != "bands"}
             e.update(name=name, band=band)
+            if band == "6G":
+                e.pop("owe-transition", None)       # 6 GHz allows no open network: plain OWE there
             if i:
                 e.pop("crontab", None)
             out.append(e)
@@ -140,6 +142,10 @@ def create_wifi(device, info, wifi_config, ssh):
         opt("disabled", wifi_config.get("disabled")),
         # AP isolation: clients of this network can't talk to each other through the AP
         opt("isolate", wifi_config.get("isolate")),
+        # OWE transition mode: OpenWrt (25.12 on) adds the open network for devices without OWE
+        # itself (the SSID, open) and makes this one hidden ("<SSID>OWE"), linked to each other
+        opt("owe_transition", "1" if wifi_config.get("owe-transition") is True
+            and str(wifi_config.get("encryption") or "").partition("+")[0] == "owe" else None),
     ]
     mac = (device.get("macaddr") or {}).get(name)
     change.append(f"uci set wireless.{name}.macaddr={q(str(mac).lower())}" if mac

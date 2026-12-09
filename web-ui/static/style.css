@@ -731,3 +731,4 @@ body:has(#tab-overview.active) main { max-width: none; }
 /* the icon and its name on one line, centred on each other */
 .gen-val { display: inline-flex; align-items: center; gap: 6px; }
 .clients td.c-gen .wifi-gen { margin-left: 0; }
+.owe-tr { font-size: 12px; white-space: nowrap; }

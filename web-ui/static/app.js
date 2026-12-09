@@ -1084,7 +1084,9 @@ function renderWifi() {
       <td><div class="sec">
         <select data-i="${i}" data-sec title="security">${options(withCurrent(SECURITY, sec), sec)}</select>
         <select data-i="${i}" data-cipher title="${NO_CIPHER.has(sec) ? "no cipher to pick for this security" : "cipher"}"
-          ${NO_CIPHER.has(sec) ? "disabled" : ""}>${options(withCurrent(ciphers, cipher), cipher)}</select></div></td>
+          ${NO_CIPHER.has(sec) ? "disabled" : ""}>${options(withCurrent(ciphers, cipher), cipher)}</select>
+        ${sec === "owe" ? `<label class="check owe-tr" title="also an open network with the same SSID, for devices without OWE: devices that can do OWE connect encrypted (OpenWrt 25.12 or newer on the AP; not on 6 GHz, which allows no open network)">
+          <input type="checkbox" data-i="${i}" data-owe-tr${w["owe-transition"] === true ? " checked" : ""}> Transition mode</label>` : ""}</div></td>
       <td><div class="pw"><input type="password" data-i="${i}" data-k="key" value="${esc(w.key)}" autocomplete="off">
         <button class="icon" data-show="${i}" title="show / hide">👁</button></div></td>
       <td><input type="checkbox" data-i="${i}" data-k="enabled" ${w.disabled === "1" ? "" : "checked"}></td>
@@ -1164,6 +1166,9 @@ function onWifiEdit(ev) {
     const err = setWifiBand(w, el.dataset.band, el.checked);
     if (err) { el.checked = !el.checked; toast(err, true); return; }
     renderWifi();
+  } else if (el.dataset.oweTr !== undefined) {
+    // (not saved when off: a network without it has no "owe-transition")
+    if (el.checked) w["owe-transition"] = true; else delete w["owe-transition"];
   } else if (el.dataset.k === "enabled") w.disabled = el.checked ? "0" : "1";
   else if (el.dataset.k === "isolate") w.isolate = el.checked ? "1" : "0";
   else if (el.dataset.k === "name") {
@@ -1184,6 +1189,7 @@ function onWifiEdit(ev) {
       return;
     }
     w.encryption = cipher ? `${sec}+${cipher}` : sec;
+    if (sec !== "owe") delete w["owe-transition"];   // only for OWE
     renderWifi();     // the cipher list depends on the security
   } else if (el.dataset.k) w[el.dataset.k] = el.value;
   else if (el.dataset.o) w[el.dataset.o] = optionValue(el);

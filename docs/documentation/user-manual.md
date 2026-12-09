@@ -220,6 +220,13 @@ them.
 | OWE | encrypted, without a password |
 | No Encryption | open |
 
+With **OWE**, **Transition mode** (under the security) also puts up an open
+network with the same SSID, for devices that can't do OWE: devices that can
+connect to the encrypted one (a hidden network the AP names after the SSID,
+e.g. *CafeOWE*), the others to the open one. The APs need OpenWrt 25.12 or
+newer (older ones run plain OWE). Not on 6 GHz, which allows no open network:
+the network is plain OWE there.
+
 The **cipher** is *auto* (OpenWrt picks CCMP, which is AES) or a forced one:
 CCMP, CCMP-256, GCMP, GCMP-256, TKIP, or TKIP and CCMP. *auto* is right for
 almost everyone. TKIP can't be used with WPA3 or OWE, and makes the network slow.

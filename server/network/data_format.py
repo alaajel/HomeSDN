@@ -175,8 +175,8 @@ class SqliteFile:
 
 
 # the files in data/ and the version of each that this HomeSDN reads
-NETWORK = JsonFile("network.json", 2, mode=0o600)                    # the network (web UI, Apply) (2: firewall-forwardings)
-PENDING = JsonFile("network.pending.json", 2, mode=0o600)            # saved edits not applied yet (pending.py) (2: as network.json 2)
+NETWORK = JsonFile("network.json", 3, mode=0o600)                    # the network (web UI, Apply) (2: firewall-forwardings, 3: owe-transition)
+PENDING = JsonFile("network.pending.json", 3, mode=0o600)            # saved edits not applied yet (pending.py) (2, 3: as network.json)
 SETTINGS = JsonFile("settings.json", 1)                              # the server's settings
 USERS = JsonFile("users.json", 2, wrap="users", mode=0o600)           # logins, permissions (2: preferences)
 SESSIONS = JsonFile("sessions.json", 2, wrap="sessions", mode=0o600, indent=1)   # who is logged in (2: address, app, last use)

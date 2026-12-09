@@ -28,7 +28,7 @@ control plane, by DHCP; OpenWrt's own firewall zones `lan` and `wan` with its
 
 ```json
 {
-    "data_version": 2,
+    "data_version": 3,
     "access-points": [],
     "control-vlan": "1",
     "vlans": {
@@ -318,6 +318,7 @@ A list, one object per wifi network, with the bands it's on.
 | `key` | for PSK / SAE | the password |
 | `disabled` | no | `"1"`: configured but off; `"0"`: on |
 | `isolate` | no | `"1"`: clients can't reach each other through the AP |
+| `owe-transition` | no | `true` (with `encryption` `owe` only): OWE transition mode, the APs also put up an open network with the same SSID for devices without OWE (OpenWrt's `owe_transition`, 25.12 on). Not on 6 GHz |
 | `usteer` | no | `true`: usteer steers it (between bands and APs) |
 | `devices` | no | the AP names that get it; `[]` = every AP |
 | `crontab` | no | cron lines (see the example above, or [How-to](how-to.md#turn-a-wifi-network-off-at-night)) installed on every AP that has this network; they run as root, so only an `admin` can change them |
