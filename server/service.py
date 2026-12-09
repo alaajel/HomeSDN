@@ -52,6 +52,7 @@ from runner import select_devices
 from uci_util import run
 import usteer
 from usteer_tune import tune
+import openwrt_support
 from vlans import fill_hosts
 from wifi import wifi_sections
 from problem import Busy, Problem
@@ -792,6 +793,7 @@ class Server:
     def firmware(self, user, groups=()):
         self.need(user, "firmware")
         out = firmware_api.info(read_config()["access-points"], [g for g in groups if g])
+        out["support"] = openwrt_support.info()          # the oldest OpenWrt HomeSDN works with
         job = self.jobs.current          # a running build/flash, so a reloaded page follows it again
         out["current_job"] = job.id if job and job.status == "running" and getattr(job, "task", None) else None
         return out
@@ -821,6 +823,10 @@ class Server:
         version = str(version)
         if not VERSION_RE.fullmatch(version):
             raise Problem("version_invalid", f"not an OpenWrt version: {version!r}", version=version)
+        if openwrt_support.supported(version) is False:
+            raise Problem("openwrt_too_old", f"OpenWrt {version} is older than HomeSDN works with: "
+                          f"{openwrt_support.MIN_VERSION} or newer ({openwrt_support.MIN_WHY})",
+                          version=version, min=openwrt_support.MIN_VERSION)
         return version
 
     def build(self, user, profiles, version=None, groups=()):

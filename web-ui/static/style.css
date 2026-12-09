@@ -315,6 +315,7 @@ body.no-ap-edit #dev-table [data-del], body.no-ap-edit #dev-table [data-detect] 
 
 /* firmware tab and AP type */
 .fw-options { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 12px 24px; margin-bottom: 16px; }
+.fw-version-note { flex-basis: 100%; margin: 0; }
 .type-cell { display: flex; align-items: center; gap: 6px; }
 table.edit td.dev-type .type-cell input[type=text] { width: 210px; min-width: 0; flex: none; font-family: var(--mono); font-size: 12px; }
 table.edit td.dev-type .type-cell input.bad { outline: 2px solid var(--bad); outline-offset: -1px; }

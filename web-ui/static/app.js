@@ -3101,15 +3101,47 @@ async function loadFirmware() {
 }
 
 function fwVersion() { return $("#fw-version").value || (fw && fw.stable) || ""; }
+
+// the OpenWrt versions HomeSDN works with (server/network/openwrt_support.py: fw.support)
+function owVersion(text) {
+  const t = String(text || "");
+  if (/snapshot/i.test(t)) return [Infinity, 0, 0];            // newer than every release
+  const m = t.match(/(\d+)\.(\d+)(?:\.(\d+))?/);
+  return m ? [+m[1], +m[2], +(m[3] || 0)] : null;
+}
+function owAtLeast(version, min) {
+  const v = owVersion(version), w = owVersion(min);
+  if (!v || !w) return null;                                   // not known
+  for (let i = 0; i < 3; i++) if (v[i] !== w[i]) return v[i] > w[i];
+  return true;
+}
+const owSupport = () => (fw && fw.support) || { min_version: "" };
+// what's wrong with running / building this version: [text] (empty: nothing)
+function owProblems(version) {
+  const s = owSupport();
+  return s.min_version && owAtLeast(version, s.min_version) === false
+    ? [`older than HomeSDN works with (${s.min_version} or newer: ${s.min_why})`] : [];
+}
 function fwGroups() { return [...document.querySelectorAll("#fw-groups input:checked:not(:disabled)")].map((i) => i.value); }
 
 function renderFirmware() {
   if (!fw) return;
   // version list (keep the choice); without the OpenWrt servers, the versions of built images
   const versions = fw.versions.length ? fw.versions : [...new Set(fw.images.map((i) => i.version))];
-  const keep = $("#fw-version").value || fw.stable || versions[0] || "";
-  $("#fw-version").innerHTML = versions.map((v) =>
-    `<option value="${esc(v)}" ${v === keep ? "selected" : ""}>${esc(v)}${v === fw.stable ? " (stable)" : ""}</option>`).join("");
+  const min = owSupport().min_version;
+  const usable = (v) => !min || owAtLeast(v, min) !== false;
+  let keep = $("#fw-version").value || fw.stable || versions[0] || "";
+  if (!usable(keep)) keep = fw.stable || versions.find(usable) || keep;
+  // versions older than HomeSDN works with: shown, not pickable
+  $("#fw-version").innerHTML = versions.map((v) => {
+    const old = !usable(v);
+    return `<option value="${esc(v)}" ${v === keep ? "selected" : ""}${old ? ` disabled title="older than ${esc(min)}: HomeSDN needs ${esc(min)} or newer"` : ""}>${
+      esc(v)}${v === fw.stable ? " (stable)" : ""}${old ? ` (too old: needs ${esc(min)}+)` : ""}</option>`;
+  }).join("");
+  // (only when no version HomeSDN works with is offered: the old ones can't be picked)
+  const probs = owProblems(fwVersion());
+  $("#fw-version-note").hidden = !probs.length;
+  $("#fw-version-note").textContent = probs.length ? `⚠ OpenWrt ${fwVersion()}: ${probs.join("; ")}.` : "";
   {
     const ticked = new Set(fwGroups());
     $("#fw-groups").innerHTML = Object.entries(fw.groups).map(([g, info]) =>
@@ -3162,7 +3194,10 @@ function renderFwTable() {
     }
     return `<tr><td><b>${esc(a.name)}</b><br><span class="muted small">${esc(a.host)}</span></td>
       <td>${type}</td>
-      <td class="small">${st && st.online ? esc(st.release || "?")
+      <td class="small">${st && st.online ? esc(st.release || "?") + (() => {
+          const p = owProblems(st.release);     // older than HomeSDN, or than a feature in use, needs
+          return p.length ? `<br><span class="bad-text" title="${esc(p.join("\n"))}">⚠ ${esc(p[0])}</span>` : "";
+        })()
         : st && st.reflashing ? '<span class="warn-text">reflashing…</span>'
         : st ? '<span class="muted">offline</span>' : '<span class="muted">checking…</span>'}</td>
       <td class="small">${flashedTxt}</td>

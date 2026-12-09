@@ -122,6 +122,21 @@ What needs applying (the *Apply changes* button).
 | `mark_adopted(name)` | an adopted AP: everything is to be set up |
 | `wifi_steps(device, network)` | the AP's wifi entries, `wifi:<section>` per band of each network |
 
+## network/openwrt_support.py
+
+The OpenWrt versions HomeSDN works with: `MIN_VERSION` (`"25.12"`: OWE
+transition mode's `owe_transition` option is the newest thing it uses) and
+`MIN_WHY`. A feature that needs a newer OpenWrt raises it.
+
+| Function | Does |
+|---|---|
+| `parse(version)` | `(major, minor, patch)` from `"25.12.6"` or an AP's `"OpenWrt 25.12.6 r..."`; `"snapshot"`; `None` |
+| `at_least(version, minimum)`, `supported(version)` | `True` / `False`, `None` when not known |
+| `info()` | for the Firmware page (`firmware()`'s `"support"`): `{"min_version", "min_why"}` |
+
+`service._version()` refuses a build or flash below `MIN_VERSION`
+(`openwrt_too_old`).
+
 ## pending.py
 
 Saved edits that aren't in `network.json` yet: `data/network.pending.json`

@@ -3,6 +3,24 @@
 HomeSDN builds OpenWrt images for your APs, flashes them, and sets the APs up
 again afterwards, by itself.
 
+## OpenWrt versions
+
+HomeSDN works with **OpenWrt 25.12 or newer**, on the APs and for the images it
+builds. The images are built with everything HomeSDN can use, so the minimum is
+what the newest of those needs:
+
+| What HomeSDN uses | OpenWrt |
+|---|---|
+| OWE transition mode (OpenWrt's `owe_transition` option) | **25.12** |
+| the images' `wpad-mbedtls` packages | 23.05 (22.03 named them `wpad-*-wolfssl`) |
+| the fw4 (nftables) firewall | 22.03 |
+| DSA bridge VLANs, the radios' `band` option | 21.02 |
+
+On the Firmware page, older versions are listed but can't be picked (building or
+flashing one is refused, `openwrt_too_old`), and an AP running an older OpenWrt
+is flagged in *Running now*: flash it. SNAPSHOT counts as newer than every
+release.
+
 ## Before the first build
 
 The images only allow SSH key logins. The **server's own key** (made on its

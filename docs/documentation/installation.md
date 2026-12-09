@@ -18,6 +18,9 @@ networks aren't supported: see [the documentation's start](README.md).
 - For firmware builds: internet access to `downloads.openwrt.org` and
   `sysupgrade.openwrt.org` (or the servers you set in the settings)
 
+**The APs**: OpenWrt **25.12 or newer** (see [Firmware: OpenWrt
+versions](firmware.md#openwrt-versions)).
+
 **The access points**:
 
 - Running **OpenWrt** (a recent release; HomeSDN builds and flashes current
