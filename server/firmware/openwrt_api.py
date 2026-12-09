@@ -152,13 +152,17 @@ def build(version, profile_id, packages, defaults, log=print, poll=5):
             "client": USER_AGENT}
     _, asu = servers()
     log(f"sending build request to {asu}: {profile['title']} ({profile_id}), OpenWrt {version}")
-    progress.report(f"{profile_id}: sending the build request")
+    progress.report(f"{profile_id}: sending the build request", code="progress_build_request", profile=profile_id)
     code, resp = _call("POST", f"{asu}/api/v1/build", body)
     last, last_log, start = None, 0, time.time()
     while code == 202:                          # queued / building (usually 1-5 minutes)
         status = resp.get("detail", "building")
         if status == "started":
             status = "building"
+        # for the page: building, in the queue, or the build server's own word for it
+        coded = ({"code": "progress_build_queued", "position": resp["queue_position"]} if resp.get("queue_position")
+                 else {"code": "progress_building"} if status == "building"
+                 else {"code": "progress_build_server", "status": status})
         if resp.get("queue_position"):
             status += f" (queue position {resp['queue_position']})"
         took = _took(time.time() - start)
@@ -166,7 +170,7 @@ def build(version, profile_id, packages, defaults, log=print, poll=5):
         if status != last or time.time() - last_log >= 30:
             log(f"  {status} ({took})" if status == last else f"  {status}")
             last, last_log = status, time.time()
-        progress.report(f"{profile_id}: build server: {status} ({took})")
+        progress.report(f"{profile_id}: build server: {status} ({took})", profile=profile_id, took=took, **coded)
         req_hash = resp.get("request_hash")
         if not req_hash:
             raise OpenWrtError("the build server gave no request hash")
@@ -221,7 +225,8 @@ def download(resp, out_dir, log=print):
                     h.update(chunk)
                     got += len(chunk)
                     progress.report(f"downloading {n + 1}/{len(todo)}: {name}",
-                                    (n + (got / size if size else 0)) / len(todo))
+                                    (n + (got / size if size else 0)) / len(todo),
+                                    code="progress_downloading", n=n + 1, total=len(todo), file=name)
         except (urllib.error.URLError, OSError) as e:
             raise OpenWrtError(f"download failed: {name}: {e}") from None
         if img.get("sha256") and h.hexdigest() != img["sha256"]:

@@ -44,7 +44,7 @@ import ssh_identity
 from network_config import read_config, write_config
 from uci_util import run
 from vlans import ap_mode, control_vlan
-from problem import Busy, Problem
+from problem import Busy, Problem, coded
 
 MDNS_GROUP = "224.0.0.251"
 MDNS_PORT = 5353
@@ -216,8 +216,10 @@ class Discovery(threading.Thread):
     def enabled():
         return settings.get("discovery", "enabled")
 
-    def _event(self, text):
-        self.events.appendleft({"time": time.time(), "text": text})
+    def _event(self, text, code=None, **params):
+        """Something discovery did, for the page: its text, and a code and
+        values to say it in the user's language."""
+        self.events.appendleft({"time": time.time(), "text": text, **coded(code, **params)})
         print(f"discovery: {text}", flush=True)
 
     # ----- the socket -----
@@ -350,7 +352,8 @@ class Discovery(threading.Thread):
                 self.checked.pop(addr, None)
                 self.servers.pop(addr, None)
                 if self.pending.pop(addr, None):
-                    self._event(f"{addr} doesn't answer any more (switched off or unplugged): off the list")
+                    self._event(f"{addr} doesn't answer any more (switched off or unplugged): off the list",
+                                "found_gone", address=addr)
             for addr in [a for a, t in self.foreign.items()
                          if now - t > SEEN_FOR or (len(asked) == MISSED_MAX and t < asked[0])]:
                 del self.foreign[addr]
@@ -374,7 +377,8 @@ class Discovery(threading.Thread):
             with self._lock:
                 had = self.pending.pop(addr, None)
             if had is not None:
-                self._event(f"{addr} can't be reached any more (switched off or unplugged): off the list")
+                self._event(f"{addr} can't be reached any more (switched off or unplugged): off the list",
+                            "found_unreachable", address=addr)
             else:
                 print(f"discovery: {addr} announces itself, but can't be checked ({e or type(e).__name__}): "
                       "not an AP built here, or not reachable", flush=True)
@@ -399,7 +403,8 @@ class Discovery(threading.Thread):
             entry["found"] = self.pending.get(addr, {}).get("found") or time.time()
             self.pending[addr] = entry
         if new:
-            self._event(f"found {info['model'] or 'an AP'} at {addr} ({info['mac'] or 'no MAC'}): waiting to be adopted")
+            self._event(f"found {info['model'] or 'an AP'} at {addr} ({info['mac'] or 'no MAC'}): waiting to be adopted",
+                        "found_new", model=info["model"] or "", address=addr, mac=info["mac"] or "")
 
     @staticmethod
     def _suggest_name(info, addr, network):
@@ -422,7 +427,8 @@ class Discovery(threading.Thread):
                                       "known": name, "name": name,
                                       "found": self.pending.get(addr, {}).get("found") or time.time()}
             if new:
-                self._event(f"{name} answers at {addr}, but its address is static ({old}): not changed")
+                self._event(f"{name} answers at {addr}, but its address is static ({old}): not changed",
+                            "found_static", name=name, address=addr, old=old)
             return
         self._set_address(name, old, addr, key, how)
 
@@ -435,7 +441,8 @@ class Discovery(threading.Thread):
             return                                   # changed meanwhile: next time
         other = next((d["name"] for d in network["access-points"] if d["host"] == addr), None)
         if other:
-            self._event(f"{name} answers at {addr}, which is {other}'s address: not changed")
+            self._event(f"{name} answers at {addr}, which is {other}'s address: not changed",
+                        "found_taken", name=name, address=addr, other=other)
             return
         applied = changes.load_applied().get(name, {})
         clean = "_flashed" not in applied and name not in changes.detect(network, ["vlans"])
@@ -457,7 +464,9 @@ class Discovery(threading.Thread):
         self.monitor.manager.close_session(old)
         self.monitor._failed.pop(old, None)
         self.monitor.poke()
-        self._event(f"{name} moved from {old} to {addr} ({how}): its address is updated")
+        self._event(f"{name} moved from {old} to {addr} ({how}): its address is updated",
+                    "found_moved_key" if how == "same SSH host key" else "found_moved_mac",
+                    name=name, old=old, address=addr)
 
     # ----- for the server (service.py) -----
 
@@ -492,7 +501,7 @@ class Discovery(threading.Thread):
                 self.ignored.add(e["key"])
         if not e:
             raise KeyError(addr)
-        self._event(f"{addr} ignored (until the server restarts)")
+        self._event(f"{addr} ignored (until the server restarts)", "found_ignored", address=addr)
 
     def unignore_all(self):
         with self._lock:
@@ -537,5 +546,6 @@ class Discovery(threading.Thread):
             self.pending.pop(addr, None)
         self.monitor.poke()
         self._event(f"{name} ({info['model'] or addr}) adopted at {addr} by {who}: it is set up by itself "
-                    f"when automatic setup is on; reserve {addr} for it in the router")
+                    f"when automatic setup is on; reserve {addr} for it in the router",
+                    "found_adopted", name=name, model=info["model"] or addr, address=addr, who=who)
         return {k: v for k, v in ap.items()}

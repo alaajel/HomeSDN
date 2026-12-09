@@ -24,6 +24,7 @@ import changes
 import paths
 import settings
 from jobs import STEPS
+from problem import coded
 from runner import load_network
 
 CHECK_EVERY = 10          # seconds
@@ -107,8 +108,8 @@ class AutoSetup(threading.Thread):
                 self.tries[n] = (t - 1, 0, w)
 
     def state(self):
-        """[{"name", "flashed", "state", "detail", "job"}] for every AP waiting
-        to be set up after a flash."""
+        """[{"name", "flashed", "state", "detail", "detail_code", "detail_params",
+        "job"}] for every AP waiting to be set up after a flash."""
         flashed = self._flashed()
         status = {s["name"]: s for s in self.monitor.get().get("devices", [])}
         current = self.jobs.current
@@ -123,21 +124,28 @@ class AutoSetup(threading.Thread):
                 tries, last = 0, 0
             job = self.job_of.get(name) if tries else None
             if not self.enabled():
-                state, detail = "off", "automatic setup is off (Settings): use Apply changes"
+                state, detail, why = "off", "automatic setup is off (Settings): use Apply changes", coded("auto_off")
             elif busy and job and current.id == job:
-                state, detail = "applying", f"setting it up now (try {tries} of {MAX_TRIES})"
+                state, detail, why = "applying", f"setting it up now (try {tries} of {MAX_TRIES})", \
+                    coded("auto_applying", tries=tries, max=MAX_TRIES)
             elif not s.get("online"):
-                state, detail = "waiting", ("rebooting with the new firmware" if s.get("reflashing")
-                                            else "waiting for it to come back")
+                state, detail, why = ("waiting", "rebooting with the new firmware", coded("auto_rebooting")) \
+                    if s.get("reflashing") else ("waiting", "waiting for it to come back", coded("auto_waiting"))
             elif (s.get("uptime") or 0) < SETTLE:
-                state, detail = "settling", f"back, first-boot setup finishing (about {int(SETTLE - s['uptime'])} s)"
+                left = int(SETTLE - s["uptime"])
+                state, detail, why = "settling", f"back, first-boot setup finishing (about {left} s)", \
+                    coded("auto_settling", seconds=left)
             elif tries >= MAX_TRIES:
-                state, detail = "gave up", f"{tries} tries failed: see the job log, then use Apply changes"
+                state, detail, why = "gave up", f"{tries} tries failed: see the job log, then use Apply changes", \
+                    coded("auto_gave_up", tries=tries)
             elif tries and now - last < RETRY_AFTER:
-                state, detail = "retry", f"the last try failed: trying again in {int(RETRY_AFTER - (now - last))} s"
+                left = int(RETRY_AFTER - (now - last))
+                state, detail, why = "retry", f"the last try failed: trying again in {left} s", \
+                    coded("auto_retry", seconds=left)
             elif busy:
-                state, detail = "queued", "after the job that's running now"
+                state, detail, why = "queued", "after the job that's running now", coded("auto_after_job")
             else:
-                state, detail = "queued", "starting in a few seconds"
-            out.append({"name": name, "flashed": when, "state": state, "detail": detail, "job": job})
+                state, detail, why = "queued", "starting in a few seconds", coded("auto_starting")
+            out.append({"name": name, "flashed": when, "state": state, "detail": detail,
+                        "detail_code": why["code"], "detail_params": why["params"], "job": job})
         return out

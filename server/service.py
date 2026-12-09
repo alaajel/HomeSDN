@@ -456,9 +456,10 @@ class Server:
             return dict(pool.map(one, devices))
 
     def _offline(self):
-        """{host: why} of the APs the status monitor found offline (not tried
-        again here: each would wait for its connection to time out)."""
-        return {s["host"]: s.get("error") or "offline" for s in self.monitor.get().get("devices", [])
+        """{host: its status entry (error, error_code, ...)} of the APs the
+        status monitor found offline (not tried again here: each would wait
+        for its connection to time out)."""
+        return {s["host"]: s for s in self.monitor.get().get("devices", [])
                 if not s.get("online")}
 
     def _radio_caps(self, refresh=False):
@@ -473,19 +474,24 @@ class Server:
             if cached and not refresh and now - cached[0] < settings.get("radio_info_cache_s") and cached[1] is not None:
                 return d["name"], {"caps": cached[1], "age": round(now - cached[0])}
             if d["host"] in offline:
-                why = f"offline: {offline[d['host']]}"
+                s = offline[d["host"]]
+                why = {"error": f"offline: {s.get('error') or 'offline'}", "error_code": s.get("error_code"),
+                       "error_params": s.get("error_params") or {}}
                 if cached and cached[1] is not None:         # last known
-                    return d["name"], {"caps": cached[1], "age": round(now - cached[0]), "error": why}
-                return d["name"], {"error": why}
+                    return d["name"], {"caps": cached[1], "age": round(now - cached[0]), **why}
+                return d["name"], why
             try:
                 caps = radio_capabilities(d, self.monitor.manager.get_session(d["host"]))
                 with self._caps_lock:
                     self._caps[d["host"]] = (time.time(), caps, None)
                 return d["name"], {"caps": caps, "age": 0}
             except Exception as e:
+                text, _, code = offline_reason(e)
+                why = {"error": str(e) or type(e).__name__, "error_code": code,
+                       "error_params": {"detail": text} if code == "offline_other" else {}}
                 if cached and cached[1] is not None:  # offline: last known
-                    return d["name"], {"caps": cached[1], "age": round(now - cached[0]), "error": str(e)}
-                return d["name"], {"error": str(e) or type(e).__name__}
+                    return d["name"], {"caps": cached[1], "age": round(now - cached[0]), **why}
+                return d["name"], why
 
         with ThreadPoolExecutor(max_workers=max(1, len(devices))) as pool:
             return dict(pool.map(one, devices))
@@ -633,8 +639,9 @@ class Server:
 
     def pending_changes(self, user):
         self.need(user, "apply")
-        todo = changes.detect(read_config(), list(STEPS), self.monitor.get())
-        return {"changes": todo, "plan": changes.plan(todo, list(STEPS)),
+        reasons = {}
+        todo = changes.detect(read_config(), list(STEPS), self.monitor.get(), codes=reasons)
+        return {"changes": todo, "reasons": reasons, "plan": changes.plan(todo, list(STEPS)),
                 "auto_setup": self.auto_setup.state() if self.auto_setup else []}
 
     def steps(self, user):
@@ -710,7 +717,8 @@ class Server:
         if not profiles:
             raise Problem("build_no_type", "no device type to build")
         return self.jobs.start_task(f"build {', '.join(profiles)}", profiles,
-                                    firmware_api.build_task(version, profiles, groups)).to_dict()
+                                    firmware_api.build_task(version, profiles, groups),
+                                    code="task_build", profiles=", ".join(profiles)).to_dict()
 
     def flash(self, user, name, version=None, groups=(), build=False):
         self.need(user, "firmware")
@@ -720,7 +728,8 @@ class Server:
         print(f"flashing {ap['name']} ({ap['host']}) for {_who(user)}", flush=True)
         return self.jobs.start_task(f"flash {ap['name']}", [ap["name"]],
                                     firmware_api.flash_task(self.monitor.manager, ap, version, groups,
-                                                            bool(build))).to_dict()
+                                                            bool(build)),
+                                    code="task_flash", ap=ap["name"]).to_dict()
 
     def flash_all(self, user, confirm, version=None, groups=()):
         self.need(user, "firmware")
@@ -731,7 +740,8 @@ class Server:
         aps = read_config()["access-points"]
         print(f"flashing ALL APs for {_who(user)}", flush=True)
         return self.jobs.start_task("flash all APs", [a["name"] for a in aps],
-                                    firmware_api.flash_all_task(self.monitor.manager, aps, version, groups)).to_dict()
+                                    firmware_api.flash_all_task(self.monitor.manager, aps, version, groups),
+                                    code="task_flash_all").to_dict()
 
     def save_packages(self, user, groups):
         self.need(user, "firmware")
@@ -779,7 +789,8 @@ class Server:
                     ok = False
             return ok
         print(f"installing the server SSH key on the APs for {_who(user)}", flush=True)
-        return self.jobs.start_task("install the server SSH key", [a["name"] for a in aps], install).to_dict()
+        return self.jobs.start_task("install the server SSH key", [a["name"] for a in aps], install,
+                                    code="task_install_key").to_dict()
 
     # ---------- backup and restore (data/ as a .tar.gz) ----------
 

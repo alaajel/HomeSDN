@@ -101,13 +101,14 @@ def flash(ssh, host, image, expect_profile=None, log=print, ap_name=None):
         raise FlashError(f"not enough free memory in /tmp ({int(free) // 1024} MiB) for the image")
 
     log(f"uploading {len(data) / 1048576:.1f} MiB...")
-    progress.report(f"{host}: uploading", 0.02)
+    progress.report(f"{host}: uploading", 0.02, code="progress_uploading", host=host)
     chan = ssh.get_transport().open_session()
     chan.exec_command(f"cat > {REMOTE}")
     for i in range(0, len(data), 1 << 16):
         chan.sendall(data[i:i + (1 << 16)])
-        progress.report(f"{host}: uploading {min(len(data), i + (1 << 16)) / 1048576:.1f} / "
-                        f"{len(data) / 1048576:.1f} MiB", 0.02 + 0.83 * min(1, (i + (1 << 16)) / len(data)))
+        done, total = f"{min(len(data), i + (1 << 16)) / 1048576:.1f}", f"{len(data) / 1048576:.1f}"
+        progress.report(f"{host}: uploading {done} / {total} MiB", 0.02 + 0.83 * min(1, (i + (1 << 16)) / len(data)),
+                        code="progress_uploading_mib", host=host, done=done, total=total)
     chan.shutdown_write()
     if chan.recv_exit_status():
         raise FlashError("upload failed")
@@ -116,7 +117,7 @@ def flash(ssh, host, image, expect_profile=None, log=print, ap_name=None):
         _run(ssh, f"rm -f {REMOTE}")
         raise FlashError("checksum mismatch after upload")
     log("upload ok, checksum matches")
-    progress.report(f"{host}: the AP checks the image", 0.9)
+    progress.report(f"{host}: the AP checks the image", 0.9, code="progress_ap_checks", host=host)
 
     code, out = _run(ssh, f"sysupgrade -T {REMOTE}")
     if code:
@@ -132,7 +133,7 @@ def flash(ssh, host, image, expect_profile=None, log=print, ap_name=None):
     log("flashing with settings wiped (sysupgrade -n); the AP reboots, wifi is off for a few minutes")
     # in the background: sysupgrade stops the SSH server, the connection drops
     _run(ssh, f"(sleep 2; sysupgrade -n {REMOTE}) >/dev/null 2>&1 </dev/null &", timeout=20)
-    progress.report(f"{host}: flashing started, the AP reboots", 1)
+    progress.report(f"{host}: flashing started, the AP reboots", 1, code="progress_flashing", host=host)
 
     log("done. Its new SSH host key will be accepted when it's back (data/ssh/known_hosts).")
     log("When it's back (it gets its address by DHCP again) the server applies the settings to it by itself "

@@ -27,6 +27,7 @@ import time
 import paths
 from data_format import HISTORY
 from runner import load_network
+from status import offline_reason
 from ssh_manager import SSHSessionManager
 from uci_util import run
 
@@ -48,6 +49,8 @@ done
 
 STATUS_TEXT = {"0": "accepted", "1": "rejected", "6": "rejected (no better AP)",
                "7": "rejected (no candidate)"}
+# the same as codes, for the page ("result_code"; another status: "rejected_other")
+STATUS_CODE = {"0": "accepted", "1": "rejected", "6": "rejected_no_better_ap", "7": "rejected_no_candidate"}
 
 
 def band_of(freq):
@@ -158,7 +161,8 @@ def compute_moves(events, ifaces, since):
             if status != "0" and ts >= since:
                 out.append({"ts": ts, "mac": mac, "type": "request", "from": place(host, iface),
                             "to": place(*req["target"]) if req["target"] else None,
-                            "trigger": "usteer", "result": STATUS_TEXT.get(status, f"rejected ({status})")})
+                            "trigger": "usteer", "result": STATUS_TEXT.get(status, f"rejected ({status})"),
+                            "result_code": STATUS_CODE.get(status, "rejected_other"), "result_params": {"status": status}})
                 req["used"] = True
         elif event == "AP-STA-CONNECTED":
             prev = cur.get(mac)
@@ -194,7 +198,8 @@ def compute_moves(events, ifaces, since):
                     and time.time() - r["ts"] > USTEER_WINDOW:
                 out.append({"ts": r["ts"], "mac": mac, "type": "request", "from": place(r["host"], r["iface"]),
                             "to": place(*r["target"]) if r["target"] else None,
-                            "trigger": "usteer", "result": "accepted but stayed"})
+                            "trigger": "usteer", "result": "accepted but stayed",
+                            "result_code": "accepted_stayed", "result_params": {}})
     for m in out:
         # stable id, so a page that updates bit by bit can tell what it has
         m["key"] = f"{m['type']}|{m['mac']}|{m['ts']:.0f}|{m['from']['host']}|{m['from']['iface']}"
@@ -247,7 +252,9 @@ class Tracker:
                 self._follow(host)
             except Exception as e:
                 self.manager.close_session(host)
-                self.state[host] = {"connected": False, "since": time.time(), "error": str(e) or type(e).__name__}
+                why, _, code = offline_reason(e)
+                self.state[host] = {"connected": False, "since": time.time(), "error": str(e) or type(e).__name__,
+                                    "error_code": code, "error_params": {"detail": why} if code == "offline_other" else {}}
             time.sleep(self.RETRY)
         self._threads.pop(host, None)
 

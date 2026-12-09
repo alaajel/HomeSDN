@@ -20,6 +20,7 @@ import time
 import fw_paths
 from data_format import BUILD, DataVersionError
 import first_boot
+from problem import coded
 import image_packages
 import openwrt_api
 import progress
@@ -181,36 +182,46 @@ def wanted(groups=()):
 def mismatch(img, want):
     """Why this image isn't what would be built now: a list of reasons
     (empty: it matches). Any difference at all counts."""
+    return [text for text, _ in mismatch_coded(img, want)]
+
+
+def mismatch_coded(img, want):
+    """[(reason in English, {"code", "params"})]."""
     if not img.get("sysupgrade"):
-        return ["no sysupgrade image"]
+        return [("no sysupgrade image", coded("image_no_sysupgrade"))]
     out = []
     have, need = set(img["packages"]), set(want["packages"])
     if have != need:
         if need - have:
-            out.append(f"image lacks packages: {' '.join(sorted(need - have))}")
+            pk = " ".join(sorted(need - have))
+            out.append((f"image lacks packages: {pk}", coded("image_lacks_packages", packages=pk)))
         if have - need:
-            out.append(f"image has packages no longer wanted: {' '.join(sorted(have - need))}")
+            pk = " ".join(sorted(have - need))
+            out.append((f"image has packages no longer wanted: {pk}", coded("image_extra_packages", packages=pk)))
     elif img["packages"] != want["packages"]:
-        out.append("package order differs")
+        out.append(("package order differs", coded("image_package_order")))
+    keys = False
     if img["ssh_keys"] != want["ssh_keys"]:
+        keys = True
         server = ssh_identity.fingerprint()
         if server and server not in img["ssh_keys"]:
-            out.append("the server's SSH key is missing")
+            out.append(("the server's SSH key is missing", coded("image_no_server_key")))
         else:
-            out.append("SSH keys differ")
-    if img.get("setup_id") != want["setup_id"] and not any("SSH" in r for r in out):
-        out.append("first-boot setup script differs" + _script_changes(img, want))
+            out.append(("SSH keys differ", coded("image_ssh_keys")))
+    if img.get("setup_id") != want["setup_id"] and not keys:
+        text, why = _script_changes(img, want)
+        out.append(("first-boot setup script differs" + text, why))
     return out
 
 
 def _script_changes(img, want, most=3):
     """What changed in the first-boot script, from the build's saved copy
     (ap-setup.sh): ": CONTROL_VLAN 1 -> 3, ..." for the setting lines, else
-    how many lines of setup code changed."""
+    how many lines of setup code changed. -> (that text, {"code", "params"})."""
     try:
         old = (build_dir(img["profile"], img["id"]) / "ap-setup.sh").read_text()
     except (OSError, KeyError):
-        return ""
+        return "", coded("image_script")
     new = want.get("defaults") or ""
     unmark = lambda text: MARKER.sub("(marker)", text)  # noqa: E731  (the ids differ per build)
     old, new = unmark(old), unmark(new)
@@ -222,9 +233,12 @@ def _script_changes(img, want, most=3):
                          if l.strip() and not l.lstrip().startswith("#") and not setting.match(l)]
     lines = sum(1 for l in difflib.unified_diff(code(old), code(new), lineterm="", n=0)
                 if l[:1] in "+-" and not l.startswith(("+++", "---")))
-    parts = ([", ".join(values[:most]) + (" ..." if len(values) > most else "")] if values else []) \
-        + ([f"{lines} lines of setup code"] if lines else [])
-    return f": {'; '.join(parts)}" if parts else " (comments only)"
+    settings = ", ".join(values[:most]) + (" ..." if len(values) > most else "") if values else ""
+    parts = ([settings] if values else []) + ([f"{lines} lines of setup code"] if lines else [])
+    why = (coded("image_script_settings_lines", settings=settings, lines=lines) if values and lines
+           else coded("image_script_settings", settings=settings) if values
+           else coded("image_script_lines", lines=lines) if lines else coded("image_script_comments"))
+    return (f": {'; '.join(parts)}" if parts else " (comments only)"), why
 
 
 def matches(img, want):
@@ -295,7 +309,7 @@ def build_image(version, profile_id, groups=(), dry_run=False, log=print):
     # the bar: the build server's part can't be measured (queue, build), the download can
     with progress.part(0, 0.15):
         resp = openwrt_api.build(version, profile_id, packages, defaults, log=log)
-        progress.report(f"{profile_id}: built", 1)
+        progress.report(f"{profile_id}: built", 1, code="progress_built", profile=profile_id)
     asu_id = str(resp.get("request_hash") or "")
     if not ID_RE.fullmatch(asu_id):
         raise openwrt_api.OpenWrtError(f"the build server gave an odd build id: {asu_id!r}")

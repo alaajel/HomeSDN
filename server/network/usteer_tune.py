@@ -33,6 +33,7 @@ import time
 from concurrent.futures import ThreadPoolExecutor
 
 from data_format import NETWORK
+from problem import coded
 from uci_util import run
 
 COLLECT = r"""
@@ -167,6 +168,7 @@ def analyse(rounds, current):
         "boundary": None,
         "band_diff": None,
         "notes": [],
+        "note_codes": [],           # the notes as {"code", "params"}, for the page
     }
 
     if len(boundary) >= MIN_CLIENTS:
@@ -185,6 +187,7 @@ def analyse(rounds, current):
         report["notes"].append(f"only {len(boundary)} connected client(s) were between two APs "
                                f"(need {MIN_CLIENTS}): roaming values kept. Run it again when more "
                                "devices are in use around the house, or with more --samples")
+        report["note_codes"].append(coded("tune_few_between", count=len(boundary), need=MIN_CLIENTS))
 
     if len(band_diff) >= MIN_CLIENTS:
         d = round(statistics.median(statistics.median(v) for v in band_diff.values()))
@@ -192,6 +195,7 @@ def analyse(rounds, current):
     else:
         d = DEFAULT_BAND_DIFF
         report["notes"].append(f"too few clients seen on both bands: assumed a {d} dB 2.4/5 GHz difference")
+        report["note_codes"].append(coded("tune_few_both_bands", diff=d))
     new["band_steering_min_snr"] = str(_clamp(GOOD_5G_SIGNAL + max(d, 0), -65, -50))
     why["band_steering_min_snr"] = (f"good 5 GHz signal {GOOD_5G_SIGNAL} + {d} dB band difference "
                                     f"= {GOOD_5G_SIGNAL + d}, kept between -65 and -50")

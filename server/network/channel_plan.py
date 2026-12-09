@@ -68,7 +68,7 @@ from device_info import get_device_info
 from radios import channel_max_power, pick_htmode, radio_caps
 from uci_util import run
 from usteer_tune import sample
-from problem import Problem
+from problem import Problem, coded
 
 BANDS = {"2_4G": "RADIO_2_4G", "5G": "RADIO_5G", "6G": "RADIO_6G"}
 USTEER_BAND = {"2_4G": "2.4", "5G": "5", "6G": "6"}
@@ -603,10 +603,14 @@ def write_plan(path, result, names, keep_width=False):
     NETWORK.write(raw, path)
 
 
-def apply_plan(raw, result, keep_width=False, log=print):
+def apply_plan(raw, result, keep_width=False, log=print, codes=None):
     """Put the plan into a network.json dict: set the planned channels (and
-    widths unless keep_width); fill in missing bands, widths and txpower."""
-    print = log  # noqa: A001
+    widths unless keep_width); fill in missing bands, widths and txpower.
+    log gets each change in words; codes (a list) gets it as {"code", "params"}."""
+    def print(text, code, **params):  # noqa: A001
+        log(text)
+        if codes is not None:
+            codes.append(coded(code, **params))
     for d in raw["access-points"]:
         for band, r in result.items():
             if d["host"] not in r["plan"]:
@@ -614,21 +618,23 @@ def apply_plan(raw, result, keep_width=False, log=print):
             a = r["aps"][d["host"]]
             cfg = d.setdefault("radios", {}).setdefault(band, {})
             if not cfg:
-                print(f"  {d['name']}: added {band}")
+                print(f"  {d['name']}: added {band}", "plan_band_added", ap=d["name"], band=band)
             cfg["channel"] = str(r["plan"][d["host"]])
             if "width" not in cfg or (not keep_width and cfg["width"] != str(a["width"])):
                 cfg["width"] = str(a["width"])
-                print(f"  {d['name']}: {band} width set to {a['width']}")
+                print(f"  {d['name']}: {band} width set to {a['width']}", "plan_width_set", ap=d["name"], band=band,
+                      width=a["width"])
             limit = channel_max_power(a, band, r["plan"][d["host"]], a["width"]) or a.get("max_txpower")
             if "txpower" not in cfg:
                 tx = DEFAULT_TXPOWER[band]
                 if limit:
                     tx = min(tx, limit)
                 cfg["txpower"] = str(tx)
-                print(f"  {d['name']}: {band} txpower set to {tx}")
+                print(f"  {d['name']}: {band} txpower set to {tx}", "plan_txpower_set", ap=d["name"], band=band, txpower=tx)
             elif limit and str(cfg["txpower"]).isdigit() and int(cfg["txpower"]) > limit:
                 print(f"  {d['name']}: {band} txpower {cfg['txpower']} -> {limit} "
-                      f"(the most allowed on channel {cfg['channel']})")
+                      f"(the most allowed on channel {cfg['channel']})", "plan_txpower_lowered", ap=d["name"],
+                      band=band, old=cfg["txpower"], new=limit, channel=cfg["channel"])
                 cfg["txpower"] = str(limit)
     return raw
 
@@ -671,9 +677,9 @@ def result_to_json(result, network, keep_width=False):
             "radar": r.get("radar", []),
             "radar_by": [names.get(h, h) for h in r.get("radar_by", [])],
         }
-    notes = []
-    suggested = apply_plan(copy.deepcopy(network), result, keep_width, log=notes.append)
-    return {"bands": bands, "suggested": suggested, "changes": [n.strip() for n in notes]}
+    notes, codes = [], []
+    suggested = apply_plan(copy.deepcopy(network), result, keep_width, log=notes.append, codes=codes)
+    return {"bands": bands, "suggested": suggested, "changes": [n.strip() for n in notes], "change_codes": codes}
 
 
 def main(argv=None):

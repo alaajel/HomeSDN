@@ -25,6 +25,7 @@ import time
 
 import paths
 from data_format import APPLIED, DataVersionError
+from problem import coded
 from usteer import usteer_ssids
 from vlans import control_vlan
 from wifi import band_entries, networks_for_device
@@ -147,9 +148,17 @@ def mark_adopted(name):
         APPLIED.write(applied, APPLIED_PATH)
 
 
-def detect(network, steps, status=None):
+# a code for each reason (and REASONS' steps: "changed_<step>"), for the page
+# to say it in the user's language
+REASON_CODES = {"removed from this AP": "change_removed", "adopted: needs setting up": "change_adopted",
+                "flashed (wiped): needs setting up again": "change_flashed", "not applied yet": "change_not_applied",
+                "wifi network changed": "change_wifi_network", "changed": "change_other"}
+
+
+def detect(network, steps, status=None, codes=None):
     """{AP name: {step: reason}} for everything that needs applying.
-    status: the status monitor's data (to spot APs that were reset)."""
+    status: the status monitor's data (to spot APs that were reset). codes: a
+    dict to fill in the same shape with each reason's {"code", "params"}."""
     applied = load_applied()
     hostnames = {s["host"]: s.get("hostname") for s in (status or {}).get("devices", []) if s.get("online")}
     out = {}
@@ -178,12 +187,20 @@ def detect(network, steps, status=None):
                 todo[step] = "flashed (wiped): needs setting up again"
             elif reset:
                 todo[step] = f"AP looks reset (its hostname is {actual})"
+                if codes is not None:
+                    codes.setdefault(d["name"], {})[step] = coded("change_reset", hostname=actual)
             elif step not in done:
                 todo[step] = "not applied yet"
             elif done[step]["fp"] != fingerprint(step, d, network):
                 todo[step] = "wifi network changed" if step.startswith("wifi:") else REASONS.get(step, "changed")
         if todo:
             out[d["name"]] = todo
+            if codes is not None:
+                mine = codes.setdefault(d["name"], {})
+                for step, why in todo.items():
+                    if step not in mine:
+                        mine[step] = coded(REASON_CODES.get(why) or "change_" + next(
+                            (k for k, v in REASONS.items() if v == why), "other"))
     return out
 
 

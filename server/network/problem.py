@@ -20,6 +20,13 @@ def _plain(params):
     return {k: v if isinstance(v, (str, int, float, bool)) or v is None else str(v) for k, v in params.items()}
 
 
+def coded(code, **params):
+    """A status or a reason inside an answer, for the page to say in the
+    user's language: {"code", "params"}, next to the English text (no code:
+    None, the page shows the text)."""
+    return {"code": code or None, "params": _plain(params)}
+
+
 class Problem(ValueError):
     def __init__(self, code, message, **params):
         super().__init__(message)

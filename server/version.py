@@ -81,6 +81,7 @@ def about():
             **build(), "python": platform.python_version(),
             "license": p["license"], "license_name": p["license_name"],
             "copyright": f"© {years} {p['copyright_holder']}", "authors": authors(),
+            "years": years, "copyright_holder": p["copyright_holder"],     # the parts, for the page's own wording
             "source_url": p["source_url"]}
 
 

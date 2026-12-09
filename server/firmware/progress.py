@@ -10,6 +10,9 @@ Without a sink (the command line tools) nothing happens.
     with progress.part(0, 0.5):   # the build: first half of the bar
         ...report("downloading", 0.3)   -> bar at 15 %
     report("waiting", None)       # no fraction: still busy, bar stays put
+
+A label can have a code and its values too (code="progress_uploading",
+host=...), so the page can say it in the user's language.
 """
 import contextlib
 import threading
@@ -21,13 +24,13 @@ _value = 0.0
 
 
 def set_sink(fn):
-    """fn(label, value 0..1, busy) gets every report; None turns it off."""
+    """fn(label, value 0..1, busy, code, params) gets every report; None turns it off."""
     global _sink, _ranges, _value
     with _lock:
         _sink, _ranges, _value = fn, [(0.0, 1.0)], 0.0
 
 
-def report(label, fraction=None):
+def report(label, fraction=None, code=None, **params):
     """fraction 0..1 of the current part, or None: busy, no way to tell how far."""
     global _value
     with _lock:
@@ -38,7 +41,7 @@ def report(label, fraction=None):
             _value = max(_value, lo)
         sink, value = _sink, _value
     if sink:
-        sink(label, value, fraction is None)
+        sink(label, value, fraction is None, code, params)
 
 
 @contextlib.contextmanager

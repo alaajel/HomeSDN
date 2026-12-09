@@ -16,7 +16,7 @@ import progress
 import changes
 import wifi_partial
 from runner import load_network, run_steps
-from problem import Busy, Problem
+from problem import Busy, Problem, coded
 
 # step name -> function, in the same order apply.py runs them
 STEPS = {fn.__module__: fn for fn in apply_script.STEPS}
@@ -98,7 +98,8 @@ class Job:
         self.finished = None
         self._chunks = []
         self._lock = threading.Lock()
-        self.progress = None        # {"label", "value" 0..1, "busy"} for firmware jobs
+        self.progress = None        # {"label", "code", "params", "value" 0..1, "busy", "failed"} for firmware jobs
+        self.task_name = None       # a task's {"code", "params"} (its title is in steps)
 
     # file-like, used as stdout while the scripts run
     def write(self, text):
@@ -120,7 +121,7 @@ class Job:
             "skip_unreachable": self.skip_unreachable,
             "status": self.status, "exit_code": self.exit_code,
             "started": self.started, "finished": self.finished,
-            "log": log[offset:], "offset": len(log), "progress": self.progress,
+            "log": log[offset:], "offset": len(log), "progress": self.progress, "task": self.task_name,
         }
 
 
@@ -154,14 +155,16 @@ class JobRunner:
         threading.Thread(target=self._run, args=(job,), daemon=True).start()
         return job
 
-    def start_task(self, title, devices, fn):
+    def start_task(self, title, devices, fn, code=None, **params):
         """Run fn() in the background like an apply job (one job at a time),
-        with its output in the job's log. fn returns True when it worked."""
+        with its output in the job's log. fn returns True when it worked.
+        code, params: the title for the page to say in the user's language."""
         with self._lock:
             if self.current and self.current.status == "running":
                 raise Busy("job_running", "another job is still running")
             job = Job(next(self._ids), [title], list(devices), False)
             job.task = fn
+            job.task_name = coded(code, **params) if code else None
             self.jobs[job.id] = job
             self.current = job
         threading.Thread(target=self._run, args=(job,), daemon=True).start()
@@ -170,9 +173,9 @@ class JobRunner:
     def _run(self, job):
         if getattr(job, "task", None):
             ok = False
-            job.progress = {"label": "starting", "value": 0.0, "busy": True}
-            progress.set_sink(lambda label, value, busy: setattr(
-                job, "progress", {"label": label, "value": round(value, 4), "busy": busy}))
+            job.progress = {"label": "starting", **coded("progress_starting"), "value": 0.0, "busy": True}
+            progress.set_sink(lambda label, value, busy, code, params: setattr(
+                job, "progress", {"label": label, **coded(code, **params), "value": round(value, 4), "busy": busy}))
             with OUTPUT.to(job):
                 try:
                     ok = job.task()
@@ -181,9 +184,9 @@ class JobRunner:
                 finally:
                     progress.set_sink(None)
             if ok:
-                job.progress = {"label": "done", "value": 1.0, "busy": False}
-            elif job.progress:
-                job.progress = {**job.progress, "label": f"failed: {job.progress['label']}", "busy": False}
+                job.progress = {"label": "done", **coded("progress_done"), "value": 1.0, "busy": False}
+            elif job.progress:       # where it stopped (its code stays), "failed": true
+                job.progress = {**job.progress, "label": f"failed: {job.progress['label']}", "busy": False, "failed": True}
             job.exit_code = 0 if ok else 1
             job.status = "ok" if ok else "failed"
             job.finished = time.time()

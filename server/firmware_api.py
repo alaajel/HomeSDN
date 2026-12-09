@@ -16,6 +16,12 @@ import ssh_identity
 import ssh_keys
 
 
+def _mismatch(img, want):
+    """Why an image is outdated: "mismatch" (in words) and "mismatch_codes"."""
+    reasons = images.mismatch_coded(img, want) if want else []
+    return {"mismatch": [t for t, _ in reasons], "mismatch_codes": [c for _, c in reasons]}
+
+
 def info(access_points, groups=()):
     """Versions, package groups, built images (and whether each matches what
     would be built now with these groups), and each AP's type."""
@@ -33,6 +39,7 @@ def info(access_points, groups=()):
         want = images.wanted(groups)
     except Exception as e:          # e.g. no SSH keys, unknown group
         want, out["want_error"] = None, str(e)
+        out["want_error_code"], out["want_error_params"] = getattr(e, "code", None), getattr(e, "params", {})
     imgs = images.list_images()
     out["images"] = [{"id": i["id"], "version": i["version"], "profile": i["profile"], "built": i["built"],
                       "groups": i["groups"], "file": os.path.basename(i["sysupgrade"]) if i["sysupgrade"] else None,
@@ -40,7 +47,7 @@ def info(access_points, groups=()):
                                  **i["types"].get(f, {})} for f in i["files"]],
                       "matches": bool(want) and images.matches(i, want),
                       "setup_id": i["setup_id"],
-                      "mismatch": images.mismatch(i, want) if want else []}
+                      **_mismatch(i, want)}
                      for i in imgs]
     current = images.current_builds(imgs)
     for img, i in zip(out["images"], imgs):
@@ -115,7 +122,7 @@ def flash_task(manager, ap, version, groups, build):
     """A job: (build and) flash one AP, wiping it."""
     def run():
         try:
-            progress.report(f"{ap['name']}: connecting")
+            progress.report(f"{ap['name']}: connecting", code="progress_connecting", ap=ap["name"])
             ssh = manager.get_session(ap["host"])
             profile, _ = flasher.board_profile(ssh)
             if ap.get("type") and ap["type"] != profile:
