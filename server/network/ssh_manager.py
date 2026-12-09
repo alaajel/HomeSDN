@@ -27,10 +27,13 @@ class SSHSessionManager:
     settings.json ssh.use_system_keys is true.
     """
 
-    def __init__(self, username="root", port=22, timeout=5):
+    def __init__(self, username="root", port=22, timeout=5, handshake_timeout=None):
         self.username = username
         self.port = port
         self.timeout = timeout
+        # the SSH banner and the login (None: paramiko's own, up to 15 s and 30 s):
+        # the status monitor gives up sooner on an AP that's busy restarting
+        self.handshake_timeout = handshake_timeout
         self._sessions = {}  # host -> paramiko.SSHClient
         # one lock per AP: threads that find a dropped connection at the same
         # time must not each open a new one (all but one would leak)
@@ -59,6 +62,8 @@ class SSHSessionManager:
                 pkey=key,                          # the server's own key first;
                 allow_agent=system,                # the SSH agent and ~/.ssh
                 look_for_keys=system,              # only when settings say so
+                **({"banner_timeout": self.handshake_timeout, "auth_timeout": self.handshake_timeout}
+                   if self.handshake_timeout else {}),
             )
         except paramiko.BadHostKeyException as e:
             client.close()

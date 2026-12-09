@@ -710,6 +710,7 @@ function buildTag(s) {
 function renderAp(d) {
   const head = `<div class="card-head"><span class="dot ${d.online ? "on" : ""}"></span>
     <h3>${esc(d.name)}</h3><span class="muted">${esc(d.host)}</span>
+    ${d.slow ? `<span class="slow-tag" title="it hasn't answered for ${d.slow} s (busy, e.g. restarting its wifi during an apply): this is its last reading">no answer for ${d.slow} s</span>` : ""}
     ${d.online ? `<span class="count">${clientCount(d.radios)} clients</span>` : ""}</div>`;
   if (!d.online) {
     if (d.reflashing) {

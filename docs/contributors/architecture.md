@@ -41,7 +41,7 @@ language.
 
 | Part | Module | Does |
 |---|---|---|
-| Status monitor | `server/status.py` (`StatusMonitor`) | reads every AP over SSH every second (`status_interval_s`); offline ones are retried every 15 s |
+| Status monitor | `server/status.py` (`StatusMonitor`) | reads every AP over SSH every second (`status_interval_s`), each on its own (one reading at a time per AP, shown as soon as it's there: a slow AP keeps its last reading, with `"slow": seconds`, and doesn't hold up the others); offline ones are retried every 15 s |
 | Job runner | `server/jobs.py` (`JobRunner`) | one job at a time (apply, build, flash); what a job prints is its log |
 | History tracker | `server/tracker.py` (`Tracker`) | follows each AP's log (`logread -f`), records moves in `history.db` |
 | Automatic setup | `server/auto_setup.py` (`AutoSetup`) | applies everything to a flashed or adopted AP once it's back |

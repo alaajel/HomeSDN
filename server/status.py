@@ -287,10 +287,16 @@ class StatusMonitor:
 
     def __init__(self, interval=1):
         self.interval = interval
-        self.manager = SSHSessionManager(timeout=4)
+        self.manager = SSHSessionManager(timeout=4, handshake_timeout=8)
         self._lock = threading.Lock()
         self._refresh_lock = threading.Lock()
         self._data = {"devices": [], "updated": None}
+        # each AP is read on its own: a slow one (busy restarting its wifi during
+        # an apply) keeps its last reading and doesn't hold up the others
+        self._entries = {}   # host -> the last reading
+        self._busy = {}      # host -> when its reading started (one at a time per AP)
+        self._devices = []   # network.json's APs, in order
+        self._started = time.time()
         self._wake = threading.Event()
         self._failed = {}  # host -> (time, offline entry)
         self._bytes = {}   # (host, iface, mac) -> (AP time, tx bytes, rx bytes): for "speed now"
@@ -366,14 +372,68 @@ class StatusMonitor:
         for key in [k for k in self._bytes if k[0] == host and k not in seen]:
             del self._bytes[key]
 
+    # an AP read for longer than this is shown with its last reading, marked "slow"
+    SLOW_AFTER = 3
+
     def refresh(self, force=False):
-        """force=True also retries offline APs right away."""
+        """Read every AP now and wait for all of them (the page's Refresh);
+        force=True also retries offline APs right away."""
         with self._refresh_lock:
             devices = load_network()["access-points"]
             with ThreadPoolExecutor(max_workers=max(1, min(16, len(devices)))) as pool:
                 result = list(pool.map(lambda d: self._one(d, force), devices))
             with self._lock:
-                self._data = {"devices": result, "updated": time.time()}
+                self._devices = devices
+                for e in result:
+                    self._entries[e["host"]] = {**e, "read": time.time()}
+            return self._publish()
+
+    def poll(self):
+        """Start reading each AP that isn't being read already, each in its
+        own thread; every reading is shown as soon as it's there."""
+        devices = load_network()["access-points"]
+        with self._lock:
+            self._devices = devices
+            todo = [d for d in devices if d["host"] not in self._busy]
+            for d in todo:
+                self._busy[d["host"]] = time.time()
+        for d in todo:
+            threading.Thread(target=self._poll_one, args=(d,), daemon=True).start()
+        self._publish()
+
+    def _poll_one(self, device):
+        try:
+            entry = self._one(device)
+        except Exception as e:                 # (_one catches what the AP does; this is a bug)
+            entry = {"name": device["name"], "host": device["host"], "online": False, "radios": [],
+                     "error": str(e), "error_code": "offline_other", "error_params": {"detail": str(e)}}
+        with self._lock:
+            self._entries[device["host"]] = {**entry, "read": time.time()}
+            self._busy.pop(device["host"], None)
+        self._publish()
+
+    def _publish(self):
+        """The readings in network.json's order. An AP being read for more than
+        SLOW_AFTER s keeps its last reading with "slow": seconds since it began.
+        Nothing new until every AP has a first reading (or 5 s went by: then an
+        AP without one shows as not read yet)."""
+        now = time.time()
+        with self._lock:
+            devices, entries, busy = list(self._devices), dict(self._entries), dict(self._busy)
+            if any(d["host"] not in entries for d in devices) and now - self._started < 5:
+                return self._data
+            out = []
+            for d in devices:
+                e = entries.get(d["host"])
+                if e is None:
+                    e = {"name": d["name"], "host": d["host"], "online": False, "radios": [], "model": "",
+                         "uptime": None, "error": "not read yet", "error_code": "status_not_read", "error_params": {}}
+                e = {**e, "name": d["name"]}       # renamed meanwhile
+                started = busy.get(d["host"])
+                if started and now - started > self.SLOW_AFTER:
+                    e["slow"] = int(now - started)
+                out.append(e)
+            self._data = {"devices": out, "updated": now}
             return self._data
 
     def get(self):
@@ -386,7 +446,7 @@ class StatusMonitor:
     def loop(self):
         while True:
             try:
-                self.refresh()
+                self.poll()
             except Exception as e:
                 print(f"status refresh failed: {e}")
             self._wake.wait(self.interval)

@@ -89,8 +89,10 @@ The live state of every AP and every connected client.
 
 - **The tiles**: APs online, clients, and clients per band.
 - **Cards** (the default view): one card per AP with its model, uptime and
-  build marker, and a tab per wifi network (SSID) plus **All**. Each tab lists
-  the clients:
+  build marker, and a tab per wifi network (SSID) plus **All**. An AP that's
+  slow to answer (busy, e.g. restarting its wifi during an apply) shows its
+  last reading with *no answer for N s*; the others keep updating. Each tab
+  lists the clients:
 
 | Column | |
 |---|---|

@@ -712,3 +712,4 @@ select.fwd-add { width: auto; padding: 2px 6px; font-size: 12px; }
 .panel.placeholder { max-width: 720px; }
 .panel.placeholder h2 .badge { margin-left: 6px; color: var(--warn); border: 1px solid var(--warn); }
 .sub-checks { margin: 0 0 4px 26px; }
+.slow-tag { font-size: 11px; color: var(--warn); border: 1px solid var(--warn); border-radius: 8px; padding: 0 6px; white-space: nowrap; }
