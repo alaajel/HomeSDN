@@ -602,7 +602,7 @@ function renderStatus(st) {
   $("#summary").innerHTML = [
     [`${online}/${devs.length}`, "APs online"],
     [total, "clients"],
-    ...Object.entries(perBand).filter(([b, n]) => n || b !== "6 GHz").map(([b, n]) => [n, b]),
+    ...Object.entries(perBand).map(([b, n]) => [n, b]),     // every band, 0 too
   ].map(([v, l]) => `<div class="tile"><b>${esc(v)}</b><span>${esc(l)}</span></div>`).join("");
   $("#updated").textContent = `updated ${new Date(st.updated * 1000).toLocaleTimeString()}`;
 
