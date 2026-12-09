@@ -53,6 +53,8 @@ EXPOSE 8080
 
 # inside the container it must listen on all addresses (the published port
 # decides who can reach it, see compose.yaml); this wins over settings.json
+# always 0.0.0.0:8080 inside the container: the command line wins over the listen
+# addresses in settings.json (the published port decides who can reach it)
 CMD ["./start", "--ip4", "0.0.0.0:8080"]
 # stop it like Ctrl+C (in a container it runs as PID 1, which ignores SIGTERM)
 STOPSIGNAL SIGINT

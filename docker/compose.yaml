@@ -15,6 +15,9 @@ services:
     image: homesdn:latest
     container_name: homesdn
     restart: unless-stopped
+    # inside the container HomeSDN always listens on 0.0.0.0:8080 (the image's
+    # command: --ip4 0.0.0.0:8080), so the listen addresses in Settings don't
+    # apply here; who can reach it is decided by the published port below
     ports:
       # only this machine can open the web UI (it shows wifi passwords); for the
       # whole network use "8080:8080", ideally behind an HTTPS reverse proxy

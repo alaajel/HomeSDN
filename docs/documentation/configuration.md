@@ -440,6 +440,10 @@ Saved from Settings it needs at least one address; empty by hand means
 machine only, because the web UI can show wifi passwords. Options of `./start`
 (`--ip4`, `--ip6`, `--host`, `--port`) win over these.
 
+**In the Docker image** these don't apply: it always listens on `0.0.0.0:8080`
+(its command is `./start --ip4 0.0.0.0:8080`); the published port decides who
+can reach it ([Installation > Docker](installation.md#docker)).
+
 ### The APs' status
 
 | Option | Default | Allowed | What |

@@ -323,8 +323,12 @@ docker compose down                 # stop it (your data stays in the volume)
 
 - **The port**: the web UI is published on `127.0.0.1:8080` only (this machine).
   For the whole network change it to `"8080:8080"` in `compose.yaml`, ideally
-  behind an HTTPS reverse proxy. Inside the container it always listens on
-  `0.0.0.0:8080`, so the *listen* addresses in Settings don't apply there.
+  behind an HTTPS reverse proxy.
+- **Inside the container it always listens on `0.0.0.0:8080`**: the image
+  starts it with `--ip4 0.0.0.0:8080`, and the command line wins over the
+  *listen* addresses in Settings > Server, so changing them there does nothing
+  in Docker. Who can reach it is decided by the published port (`ports:` above)
+  or, with host networking, by the `command:` (see below).
 - **Your data** is in the volume `homesdn-data` (mounted at `/app/data`): it
   survives new images. Back it up like the `data/` folder
   ([Maintenance](maintenance.md#backups)).
