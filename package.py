@@ -85,9 +85,10 @@ def main():
     with open(REPO / PROJECT, "rb") as f:
         meta = tomllib.load(f)
     name, version = str(meta.get("name") or "HomeSDN"), str(meta.get("version") or "0.0.0")
+    development = meta.get("development") is True     # a snapshot, not the release: its name says so
     info = build_info()
     files = project_files()
-    top = f"{name.lower()}-{version}"
+    top = f"{name.lower()}-{version}{'-dev' if development else ''}"
 
     with tempfile.TemporaryDirectory() as tmp:
         stage = Path(tmp) / top
@@ -111,7 +112,7 @@ def main():
             with tarfile.open(out, "w:gz") as tar:
                 tar.add(stage, arcname=top)
 
-    print(f"{name} {version}: {len(files)} files, commit {info['commit']}"
+    print(f"{name} {version}{' (development snapshot)' if development else ''}: {len(files)} files, commit {info['commit']}"
           f"{' on ' + info['branch'] if info['branch'] else ''} ({info['commit_date']})"
           f"{', MODIFIED (uncommitted changes)' if info['modified'] else ''}")
     print(f"-> {out}")

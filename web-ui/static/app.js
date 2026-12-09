@@ -3682,7 +3682,8 @@ async function loadAbout() {
   setProjectName(a.name);
   const source = a.source_url
     ? ` <span class="sep">·</span> <a href="${esc(a.source_url)}" target="_blank" rel="noopener">source code</a>` : "";
-  $("#about").innerHTML = `<b>${esc(a.name)}</b> <span>version ${esc(a.version)}</span>
+  $("#about").innerHTML = `<b>${esc(a.name)}</b> <span>version ${esc(a.version)}${a.release_name ? ` (${esc(a.release_name)})` : ""}</span>${a.development
+    ? ' <span class="warn-text" title="a snapshot of this version while it is being worked on, not its release">development snapshot</span>' : ""}
 ${commit ? ` <span class="sep">·</span> ${commit}` : ""}
     <span class="sep">·</span> <span>Python ${esc(a.python)}</span>
     <span class="sep">·</span> <span title="${esc(`the copyright holders${who}`)}">${esc(a.copyright)}</span>

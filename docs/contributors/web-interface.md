@@ -239,7 +239,7 @@ Steps: `hostname`, `vlans`, `wifi`, `radios`, `usteer`, `crontab`; in
 | `POST /api/server/restart` | `admin` | | `{"restarting": true}`; 400 during a job |
 | `GET /api/data/export` | `admin` | | all of `data/` as a `.tar.gz` (it has the wifi passwords and keys) |
 | `POST /api/data/import` | `admin` | an export as the body (`Content-Type: application/gzip`, at most 2 GiB) | `{"files", "restarting"}`; one from a newer HomeSDN is refused (400) |
-| `GET /api/about` | logged in | | `{"name", "version", "commit", "branch", "date", "modified", "python", "license", "license_name", "copyright", "authors", "source_url"}` |
+| `GET /api/about` | logged in | | `{"name", "version", "release_name", "development", "commit", "branch", "date", "modified", "python", "license", "license_name", "copyright", "authors", "source_url"}` |
 | `GET /api/project` | | | `{"name", "license", "license_name"}`; works without a login |
 | `GET /license` | | | the license text |
 | `GET /docs/...` | | | this documentation |

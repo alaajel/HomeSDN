@@ -1,5 +1,10 @@
 name = "HomeSDN"
-version = "0.1.0-alpha"
+version = "0.2.0"
+# the release's name (its own, apart from the version: 0.1.0 was "alpha")
+release_name = "Sigma"
+# true while this version is being worked on (a development snapshot, not the
+# release): shown in the footer; set to false when it's released and tagged
+development = true
 
 # the license: its SPDX id and full name (the text is in LICENSE, served at /license)
 license = "AGPL-3.0-only"

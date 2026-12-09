@@ -486,7 +486,8 @@ itself with a fresh one, same command and options. **Needs** `admin`.
 
 #### `about(user)`
 
-**Needs** a login. **Returns** the name, version, commit, branch, date,
+**Needs** a login. **Returns** the name, version, release name, whether it's a
+development snapshot, the commit, branch, date,
 Python version, license, copyright, authors and source address. **HTTP**
 `GET /api/about`.
 

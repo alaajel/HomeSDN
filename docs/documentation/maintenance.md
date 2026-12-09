@@ -92,6 +92,20 @@ python3 package.py --dir OUT    # the same files in the folder OUT (e.g. for a D
 
 Commit before packaging, or the package is marked *modified*.
 
+### Versions and releases
+
+`server/project.toml` says which version this is:
+
+| Field | What |
+|---|---|
+| `version` | the version number, e.g. `0.2.0` |
+| `release_name` | the release's name, shown after it: *0.2.0 (Sigma)* |
+| `development` | `true` while that version is being worked on: the footer says *development snapshot* and a package's name ends in `-dev` (`homesdn-0.2.0-dev-...`). `false` for the release |
+
+To release: set `development = false`, commit, tag the commit (`v0.2.0`),
+package it. Then start the next version: a new `version` (and
+`release_name`), `development = true` again.
+
 ## Publishing the documentation
 
 `docs/` is a static website: `index.html` (the viewer), `docs.js`, `docs.css`,

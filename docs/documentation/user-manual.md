@@ -50,8 +50,9 @@ On the right of the navbar:
 | 👤 *your name* | who is logged in; opens your [Profile](#profile) (password, sessions) |
 | **Log out** | ends this login |
 
-The footer shows the version, the commit it was built from, the copyright and
-the license.
+The footer shows the version and its release name (e.g. *0.2.0 (Sigma)*), and
+*development snapshot* when it isn't the release itself but work on that
+version; then the commit it was built from, the copyright and the license.
 
 ### Saving and applying
 
