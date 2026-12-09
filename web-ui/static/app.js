@@ -320,7 +320,7 @@ const TAB_PERMS = {
   overview: ["overview"], history: ["history"], wifi: ["wifi"], vlans: ["vlans"], firewall: ["vlans"], devices: ["access-points", "reboot"],
   channels: ["channels"], usteer: ["roaming"], apply: ["apply"], users: ["admin"],
   pending: ["apply", "wifi", "vlans", "access-points", "channels", "roaming"],
-  firmware: ["firmware"], settings: ["admin"],
+  firmware: ["firmware"], "firmware-router": ["firmware"], settings: ["admin"],
 };
 // Profile: every logged-in user (there's none with login off)
 const tabAllowed = (name) => (name === "profile" ? !!me.login : (TAB_PERMS[name] || []).some(can) || !TAB_PERMS[name]);

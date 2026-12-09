@@ -16,7 +16,8 @@ you can do on it.
 | [Channels](#channels) | Network > Channels | `channels` | country, channels, widths, transmit power |
 | [Roaming](#roaming) | Network > Roaming | `roaming` | usteer's roaming and band steering settings |
 | [Apply](#apply) | Apply | `apply` | pushing the saved settings to the APs |
-| [Firmware](#firmware) | Firmware | `firmware` | building images and flashing APs |
+| [Firmware](#firmware) | Firmware > Access points | `firmware` | building images and flashing APs |
+| [Firmware](#firmware) | Firmware > Router | `firmware` | the router's firmware: not implemented yet |
 | [Server settings](#server-settings) | Settings > Server | `admin` | the server's settings, its SSH key, backups |
 | [Users](#users) | Settings > Users | `admin` | logins, permissions, everyone's sessions |
 | [Profile](#profile) | your name, at the top right | anyone logged in | your password and your sessions |
@@ -573,10 +574,13 @@ Pushes the changes to the APs, and shows the log.
 
 ## Firmware
 
-*Firmware. Needs `firmware`.*
+*Firmware > Access points. Needs `firmware`.*
 
 Builds OpenWrt images for your APs and flashes them. The whole process is in
 [Firmware](firmware.md).
+
+**Firmware > Router** is the place for the router's firmware (it runs OpenWrt
+too). It's not implemented yet: the page only says so.
 
 ### What you see
 
