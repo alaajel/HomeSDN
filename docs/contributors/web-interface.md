@@ -88,14 +88,19 @@ its log with `GET /api/jobs/<id>?offset=<n>` until `status` isn't `running`:
   "log": "...the log from offset on...", "offset": 2048,
   "progress": {"label": "ap-office: uploading", "code": "progress_uploading", "params": {"host": "..."},
                "value": 0.4, "busy": false},
-  "task": {"code": "task_flash", "params": {"ap": "ap-office"}}
+  "task": {"code": "task_flash", "params": {"ap": "ap-office"}},
+  "aps": {"ap-office": {"state": "ok"}, "ap-bedroom": {"state": "failed", "error": "..."}}
 }
 ```
 
 `status`: `running`, `ok` or `failed`. `offset`: pass it back to get only
 what's new. `progress`: firmware jobs only, else `null`; with `"failed": true`
 when the job failed there (its code stays). `task`: a build, flash or key
-install's title as a code (its English is in `steps`), else `null`.
+install's title as a code (its English is in `steps`), else `null`. `aps`
+(apply jobs): each AP's state, `waiting`, `running`, `ok`, `failed`,
+`unreachable` or `undone` (all or nothing: back on its old settings because
+another failed), with `error`; the page shows a tab per AP, with that AP's
+lines of the log (the ones that start with `[its name]`).
 
 ### Logins and you
 

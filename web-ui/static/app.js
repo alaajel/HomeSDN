@@ -2578,7 +2578,7 @@ $("#quick-apply").onclick = async () => {
     if (unsaved) await save();
     const job = await api("POST", "/api/jobs", { changed: true });
     showTab("apply");
-    $("#log").textContent = "";
+    resetLog();
     followJob(job.id);
   } catch (e) {
     toast(e.message, true);
@@ -2614,7 +2614,7 @@ function renderAutoSetup(list) {
 }
 $("#auto-setup").addEventListener("click", (ev) => {
   const b = ev.target.closest("[data-autojob]");
-  if (b) { $("#log").textContent = ""; followJob(Number(b.dataset.autojob)); }
+  if (b) { resetLog(); followJob(Number(b.dataset.autojob)); }
 });
 
 function renderChanges(changes) {
@@ -2635,7 +2635,7 @@ $("#run-changed").onclick = async () => {
     if (!$("#savebar").hidden) await save();
     const job = await api("POST", "/api/jobs", { changed: true, skip_unreachable: !$("#need-all").checked });
     if (!job.id) { toast("Saved to network.json (no AP uses these changes)."); loadPendingEdits(); loadChanges(); return; }
-    $("#log").textContent = "";
+    resetLog();
     followJob(job.id);
   } catch (e) {
     toast(e.message, true);
@@ -2719,7 +2719,7 @@ $("#pending-apply").onclick = async () => {
     const job = await api("POST", "/api/jobs", { changed: true });
     if (!job.id) { toast("Saved to network.json."); loadPending(); loadChanges(); return; }
     showTab("apply");
-    $("#log").textContent = "";
+    resetLog();
     followJob(job.id);
   } catch (e) {
     toast(e.message, true);
@@ -2749,6 +2749,40 @@ $("#pending-discard").onclick = async () => {
   loadPending();
 };
 
+// the job's output: All, or one AP's lines ("[name]: ..." from runner.py, without the tag) in its tab
+let jobLog = "", jobAps = {}, logTab = "all";
+const AP_STATE_TEXT = { waiting: "waiting", running: "running", ok: "done", failed: "failed",
+  unreachable: "unreachable", undone: "undone (back to its previous settings)" };
+function resetLog() {
+  jobLog = ""; jobAps = {}; logTab = "all";
+  renderLog();
+}
+function apLines(name) {
+  const tag = `[${name}]`;
+  return jobLog.split("\n").filter((l) => l.startsWith(tag))
+    .map((l) => l.slice(tag.length).replace(/^:?\s?/, "")).join("\n");
+}
+function renderLog() {
+  const names = Object.keys(jobAps);
+  if (logTab !== "all" && !jobAps[logTab]) logTab = "all";
+  $("#log-tabs").hidden = names.length < 1;
+  $("#log-tabs").innerHTML = [["all", "All", ""], ...names.map((n) => [n, n, jobAps[n].state])].map(([key, label, state]) =>
+    `<button class="log-tab${key === logTab ? " active" : ""}" data-logtab="${esc(key)}"
+      title="${state ? esc(`${AP_STATE_TEXT[state] || state}${jobAps[key].error ? `: ${jobAps[key].error}` : ""}`) : "everything"}">${
+      state ? `<span class="ap-dot ${esc(state)}"></span>` : ""}${esc(label)}</button>`).join("");
+  const log = $("#log");
+  const stick = log.scrollTop + log.clientHeight >= log.scrollHeight - 30;    // at the bottom: stay there
+  log.textContent = logTab === "all" ? jobLog : apLines(logTab);
+  if (stick) log.scrollTop = log.scrollHeight;
+}
+$("#log-tabs").addEventListener("click", (ev) => {
+  const b = ev.target.closest("[data-logtab]");
+  if (!b) return;
+  logTab = b.dataset.logtab;
+  renderLog();
+  $("#log").scrollTop = $("#log").scrollHeight;
+});
+
 let jobFollower = 0;   // the newest followJob: an older one stops (else two jobs write into one log)
 async function followJob(id, offset = 0) {
   const mine = ++jobFollower;
@@ -2758,10 +2792,10 @@ async function followJob(id, offset = 0) {
     try { job = await api("GET", `/api/jobs/${id}?offset=${offset}`); }
     catch (e) { await new Promise((r) => setTimeout(r, 2000)); if (mine !== jobFollower) return; continue; }
     if (mine !== jobFollower) return;
-    if (job.log) {
-      const log = $("#log");
-      log.textContent += job.log;
-      log.scrollTop = log.scrollHeight;
+    if (job.log || JSON.stringify(job.aps || {}) !== JSON.stringify(jobAps)) {
+      jobLog += job.log || "";
+      jobAps = job.aps || {};
+      renderLog();
     }
     offset = job.offset;
     if (job.status !== "running") {
@@ -2784,7 +2818,7 @@ $("#run").onclick = async () => {
   try {
     if (!$("#savebar").hidden) await save();
     const job = await api("POST", "/api/jobs", { steps, devices, skip_unreachable: !$("#need-all").checked });
-    $("#log").textContent = "";
+    resetLog();
     followJob(job.id);
   } catch (e) {
     toast(e.message, true);

@@ -1,10 +1,10 @@
 # SPDX-License-Identifier: AGPL-3.0-only
 
-"""Runs the network/ scripts (through runner.run_steps, unchanged) in the
-background and keeps their output so the GUI can show it live."""
+"""Runs the network/ scripts' steps (through runner.py: every AP at once,
+each with its own steps) in the background and keeps their output, and each
+AP's state, so the GUI can show it live."""
 import contextlib
 import itertools
-import re
 import sys
 import threading
 import time
@@ -15,7 +15,7 @@ import apply as apply_script
 import progress
 import changes
 import wifi_partial
-from runner import _run_device, all_or_nothing, connect, load_network, run_steps
+from runner import _run_device, all_or_nothing, connect, load_network, run_each, select_devices
 from ssh_manager import SSHSessionManager
 from problem import Busy, Problem, coded
 
@@ -90,8 +90,10 @@ class Job:
         self.id = job_id
         self.steps = steps
         self.devices = devices
-        # [{"steps": [...], "devices": [...]}]: run one after the other
+        # [{"steps": [...], "devices": [...]}]: which steps on which APs (all of them at once)
         self.groups = groups or [{"steps": steps, "devices": devices}]
+        # {AP name: {"state": waiting / running / ok / failed / unreachable / undone, "error"}}: the page's tabs
+        self.aps = {}
         self.skip_unreachable = skip_unreachable
         self.status = "running"
         self.exit_code = None
@@ -123,7 +125,11 @@ class Job:
             "status": self.status, "exit_code": self.exit_code,
             "started": self.started, "finished": self.finished,
             "log": log[offset:], "offset": len(log), "progress": self.progress, "task": self.task_name,
+            "aps": {n: dict(s) for n, s in list(self.aps.items())},
         }
+
+    def ap_state(self, name, state, error=None):
+        self.aps[name] = {"state": state, **({"error": str(error) or type(error).__name__} if error else {})}
 
 
 class JobRunner:
@@ -224,13 +230,12 @@ class JobRunner:
             if self.on_finish:
                 self.on_finish(job)
             return
-        code = 0
+        code = 2
         with OUTPUT.to(job):
-            for n, group in enumerate(job.groups, 1):
-                if len(job.groups) > 1:
-                    job.write(f"\n##### part {n}/{len(job.groups)}: {', '.join(group['steps'])} "
-                              f"on {', '.join(group['devices']) or 'all APs'}\n")
-                code = max(code, self._run_group(job, group))
+            try:
+                code = self._run_all(job)
+            except Exception:
+                job.write(traceback.format_exc())
         job.exit_code = code
         job.status = "ok" if code == 0 else "failed"
         job.finished = time.time()
@@ -244,13 +249,23 @@ class JobRunner:
         targets = [devices[n] for n in steps]
         print(f"applying the pending changes to {', '.join(steps)}: all of them keep them, or none does")
         manager = SSHSessionManager()
+        for name in steps:
+            job.ap_state(name, "waiting")
         try:
-            if connect(manager, targets) is None:
+            unreachable = {}
+            if connect(manager, targets, unreachable=unreachable) is None:
+                for name, e in unreachable.items():
+                    job.ap_state(name, "unreachable", e)
                 print("Nothing was changed: the changes stay pending. Every AP they change must be "
                       "reachable to apply them.")
                 return False
+            for name in steps:
+                job.ap_state(name, "running")
             errors, kept, failed = all_or_nothing([(devices[n], _step_functions(steps[n])) for n in steps],
                                           network, manager)
+            for name in steps:
+                # one failed: every AP is back on its old settings (all or nothing)
+                job.ap_state(name, "failed" if name in failed else "undone" if errors else "ok", errors.get(name))
             if errors and kept:
                 # failed while being confirmed, after the others were: they get the old settings again
                 print(f"{', '.join(kept)} kept the changes before {', '.join(errors)} failed: "
@@ -276,35 +291,52 @@ class JobRunner:
         print(f"done: every AP kept the changes ({', '.join(steps)}); saved to network.json")
         return True
 
-    def _run_group(self, job, group):
-        """One run_steps call; then remember what was applied to which APs."""
-        argv = list(group["devices"]) + ["--config", str(paths.CONFIG_PATH)]
-        if job.skip_unreachable:
-            argv.append("--skip-unreachable")
-        steps = _step_functions(group["steps"])
+    def _run_all(self, job):
+        """Every AP at once, each with its own steps (job.groups): APs that
+        need different steps don't wait for each other. Then remember what
+        was applied to which APs. Returns an exit code (0: all done)."""
         try:
             network = load_network(paths.CONFIG_PATH)   # the config this run uses
-        except Exception:
-            network = None
-        start = len(job.log())
-        code = 1
+            todo = {}                                     # AP name -> its steps, in order
+            for g in job.groups:
+                for d in select_devices(network, g["devices"]):
+                    todo.setdefault(d["name"], [])
+                    todo[d["name"]] += [s for s in g["steps"] if s not in todo[d["name"]]]
+        except (OSError, ValueError) as e:
+            print(f"Error: {e}")
+            return 2
+        by_name = {d["name"]: d for d in network["access-points"]}
+        for name in todo:
+            job.ap_state(name, "waiting")
+        if len(job.groups) > 1:
+            print("each AP gets its own steps, all at the same time:")
+            for name, steps in todo.items():
+                print(f"  {name:<15} {', '.join(steps)}")
+        devices = [by_name[n] for n in todo]
+        manager = SSHSessionManager()
         try:
-            code = run_steps(steps, argv=argv)
-        except SystemExit as e:
-            code = e.code if isinstance(e.code, int) else 1
-        except Exception:
-            job.write(traceback.format_exc())
-        if network is not None and code in (0, 1):
-            # run_steps ends with "failed: NAME: ..." / "unreachable: NAME" lines
-            out = job.log()[start:]
-            bad = set(re.findall(r"^\s+(?:failed|unreachable):\s+([^:\s]+)", out, re.M))
-            if "nothing was changed" in out:   # stopped before doing anything
-                bad = {d["name"] for d in network["access-points"]}
-            names = group["devices"] or [d["name"] for d in network["access-points"]]
-            ok = [n for n in names if n not in bad]
-            if ok:
-                changes.record(network, ok, group["steps"])
-        return code
+            failed = {}
+            reachable = connect(manager, devices, job.skip_unreachable, failed)
+            if reachable is None:
+                for name, e in failed.items():
+                    job.ap_state(name, "unreachable", e)
+                return 1
+            skipped = [d["name"] for d in devices if d not in reachable]
+            for name in skipped:
+                job.ap_state(name, "unreachable", failed.get(name))
+            errors = run_each([(d, _step_functions(todo[d["name"]])) for d in reachable], network, manager,
+                              report=job.ap_state)
+        finally:
+            manager.close_all()
+        ok = [d["name"] for d in reachable if d["name"] not in errors]
+        for name in ok:
+            changes.record(network, [name], todo[name])
+        print(f"done: {len(ok)} updated, {len(errors)} failed, {len(skipped)} unreachable")
+        for name, e in errors.items():
+            print(f"  failed:      {name}: {e}")
+        for name in skipped:
+            print(f"  unreachable: {name}")
+        return 1 if errors or skipped else 0
 
     def get(self, job_id):
         return self.jobs.get(job_id)

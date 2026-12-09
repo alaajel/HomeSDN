@@ -62,11 +62,14 @@ def select_devices(network, names=None):
     return [known[n] for n in names]
 
 
-def connect(manager, devices, skip_unreachable=False):
+def connect(manager, devices, skip_unreachable=False, unreachable=None):
     """Connect to all devices first. Returns the reachable ones, or None
-    if some failed and skip_unreachable is False."""
+    if some failed and skip_unreachable is False. unreachable: a dict that
+    gets {device name: error} of the ones that failed."""
     print("connecting to all devices......")
     failed = manager.connect_all(devices)
+    if unreachable is not None:
+        unreachable.update({d["name"]: failed[d["host"]] for d in devices if d["host"] in failed})
     for device in devices:
         error = failed.get(device["host"])
         status = f"FAILED ({error})" if error else "ok"
@@ -204,29 +207,45 @@ def all_or_nothing(device_steps, network, manager):
 def run_on_devices(steps, network, devices, manager, jobs=0):
     """Run every step on every device, `jobs` devices at a time (0 = all at
     once). Returns {device name: error}."""
+    return run_each([(d, steps) for d in devices], network, manager, jobs)
+
+
+def run_each(device_steps, network, manager, jobs=0, report=None):
+    """Run each device's own steps ([(device, [steps])]), `jobs` devices at a
+    time (0 = all at once: devices that need different steps don't wait for
+    each other). report(name, state, error): "running", then "ok" or
+    "failed". Returns {device name: error}."""
     errors = {}
     out = _DeviceOutput(sys.stdout)
 
-    def one(device):
+    def one(item):
+        device, steps = item
         out.set_device(device["name"])
+        if report:
+            report(device["name"], "running", None)
         print(f"updating ({device['host']})")
         try:
             _run_device(steps, network, device, manager)
             print("finished")
+            if report:
+                report(device["name"], "ok", None)
         except Exception as e:
             print(f"ERROR {e}")
             errors[device["name"]] = e
+            if report:
+                report(device["name"], "failed", e)
         finally:
             if out.local.buf:
                 print()  # flush a last line without newline
             out.local.name = None
 
-    workers = len(devices) if jobs <= 0 else jobs
+    items = list(device_steps)
+    workers = len(items) if jobs <= 0 else jobs
     print("=================================")
     saved, sys.stdout = sys.stdout, out
     try:
         with ThreadPoolExecutor(max_workers=max(1, workers)) as pool:
-            list(pool.map(one, devices))
+            list(pool.map(one, items))
     finally:
         sys.stdout = saved
     print("=================================")

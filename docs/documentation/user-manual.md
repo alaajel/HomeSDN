@@ -543,7 +543,11 @@ Pushes the changes to the APs, and shows the log.
   where each one is: waiting, settling, queued, applying, retry, or gave up. Each
   has a link to its job's log.
 - **Changes since the last apply**: per AP, the steps waiting and why.
-- **Output**: the running job's log, live.
+- **Output**: the running job's log, live. **All** shows everything; each AP
+  has a tab of its own with only its lines, and a dot for how it's going: blue
+  running, green done, red failed or unreachable, orange undone (back on its
+  previous settings because another AP failed). Every AP is updated at the same
+  time, each with only the steps it needs.
 
 ### What you can do
 

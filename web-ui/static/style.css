@@ -171,6 +171,17 @@ details summary { cursor: pointer; color: var(--muted); font-size: 12px; margin:
 .check { display: flex; gap: 8px; align-items: center; margin-bottom: 4px; }
 #run { margin-top: 12px; width: 100%; }
 .log-panel { display: flex; flex-direction: column; min-height: 420px; min-width: 0; }
+/* job output, one tab per AP (and All), with its state as a dot */
+.log-tabs { display: flex; flex-wrap: wrap; gap: 4px; margin-bottom: 6px; }
+.log-tab { display: inline-flex; align-items: center; gap: 6px; padding: 3px 10px; font-size: 12px; border-radius: 6px; }
+.log-tab.active { background: var(--accent); color: var(--accent-text); border-color: var(--accent); }
+.ap-dot { width: 8px; height: 8px; border-radius: 50%; background: var(--muted); flex: none; }
+.ap-dot.running { background: var(--accent); animation: ap-pulse 1s ease-in-out infinite alternate; }
+.log-tab.active .ap-dot.running { background: var(--accent-text); }
+.ap-dot.ok { background: var(--ok); }
+.ap-dot.failed, .ap-dot.unreachable { background: var(--bad); }
+.ap-dot.undone { background: var(--warn); }
+@keyframes ap-pulse { from { opacity: .35; } to { opacity: 1; } }
 /* job output: wraps long lines (paths, hashes) instead of running out of the panel */
 #log, #fw-log { flex: 1; margin: 0; background: var(--bg); border-radius: 6px; padding: 12px; font: 12px/1.5 var(--mono);
   overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere; max-height: 70vh; min-height: 120px; }

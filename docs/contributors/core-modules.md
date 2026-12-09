@@ -146,12 +146,13 @@ compared by name; other lists as a whole.
 
 | Method | Does |
 |---|---|
-| `start(steps, devices, skip_unreachable, groups=None)` | an apply job: steps on APs, or (`groups`) different steps on different APs; records what was applied |
+| `start(steps, devices, skip_unreachable, groups=None)` | an apply job: steps on APs, or (`groups`) different steps on different APs, every AP at once with its own steps (`runner.run_each()`); records what was applied to each AP that finished |
 | `start_commit(network, old, groups, on_success)` | applies pending changes all or nothing (`runner.all_or_nothing()`); every AP in `groups` must be reachable; `on_success()` (writes `network.json`) only when every AP kept them, then records what was applied |
 | `start_task(title, devices, fn, code=None, **params)` | any other work (build, flash) as a job: `fn()` runs in the background and returns `True` when it went well; `code`, `params`: its title for the page (`task`) |
 | `get(job_id)`, `current` | a job; the one running or last run |
 
 A **`Job`** has `id`, `steps`, `devices`, `status` (`running`, `ok`, `failed`),
+`aps` (each AP's state in an apply: `ap_state(name, state, error)`),
 `progress` (for firmware jobs: `{"label", "code", "params", "value", "busy"}`,
 with `"failed": true` where it stopped; the firmware code reports it with
 `progress.report(label, fraction, code=..., **params)`), its log, and

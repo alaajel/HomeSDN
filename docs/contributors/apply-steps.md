@@ -61,12 +61,14 @@ Loads `network.json`, connects, and runs steps on the APs in parallel.
 
 | Function | Does |
 |---|---|
-| `run_steps(steps, argv=None, description=None)` | the command line: `[device names...] [--skip-unreachable] [--jobs N] [--config FILE]`; returns an exit code. The server's jobs call it too |
+| `run_steps(steps, argv=None, description=None)` | the command line: `[device names...] [--skip-unreachable] [--jobs N] [--config FILE]`; returns an exit code |
 | `load_network(path)` | `network.json`, read through `data_format` (the version is checked), with each AP's `host` filled in |
 | `ensure_config(path)` | makes `data/network.json` from the defaults (`defaults.py`) when it's missing |
 | `select_devices(network, names)` | all APs, or the named ones (an unknown name is an error) |
 | `connect(manager, devices, skip_unreachable)` | connects to every AP first; the reachable ones, or `None` if one failed and not skipping |
 | `run_on_devices(steps, network, devices, manager, jobs=0)` | every step on every AP, `jobs` APs at a time (0: all at once); `{AP name: error}` |
+| `run_each(device_steps, network, manager, jobs=0, report=None)` | each AP its own steps (`[(device, [steps])]`), all at once: APs that need different steps don't wait for each other (the server's apply jobs); `report(name, state, error)` gets `running`, then `ok` or `failed`; `{AP name: error}` |
+| `connect(manager, devices, skip_unreachable=False, unreachable=None)` | connects to all first; the reachable ones, or `None` when one failed (without `skip_unreachable`); `unreachable` (a dict) gets `{name: error}` |
 | `all_or_nothing(device_steps, network, manager)` | each AP its own steps, all at once: every AP is checked (`Guard.verify()`), then all are confirmed, or all undone when one failed; `(errors, kept, failed)`. Applying pending changes uses it (`jobs.start_commit()`) |
 
 The output of APs running in parallel is kept apart line by line
