@@ -11,6 +11,17 @@ interface, the data files and their versions, the Apply steps and the core
 modules, and what to check before sending a change. Start with
 [`docs/contributors/overview.md`](docs/contributors/overview.md).
 
+## AI agents and the commit hooks
+
+AI coding agents follow [`.agents/rules.md`](.agents/rules.md) (`AGENTS.md`,
+`.claude/CLAUDE.md` and `.github/copilot-instructions.md` point to it). Two git
+hooks in `.agents/hooks/` check some of those rules on every commit; turn them
+on once per clone:
+
+```sh
+git config core.hooksPath .agents/hooks
+```
+
 ## License
 
 The project is licensed under the **GNU Affero General Public License,

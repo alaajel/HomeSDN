@@ -1,0 +1,12 @@
+#!/bin/sh
+# SPDX-License-Identifier: AGPL-3.0-only
+# A commit message may credit an AI agent with one Co-Authored-By line, but
+# carries no session or tool links (.agents/rules.md, "Commits").
+# Enable: git config core.hooksPath .agents/hooks
+msg="$1"
+bad=$(grep -n -i -E '^(Claude-Session|Session|Generated-By|X-Generated-By):|Generated with \[?(Claude|ChatGPT|Codex|Copilot)' "$msg" | grep -v '^[0-9]*:#')
+if [ -n "$bad" ]; then
+    echo "commit-msg: no session or tool lines in commit messages (.agents/rules.md):" >&2
+    echo "$bad" >&2
+    exit 1
+fi
