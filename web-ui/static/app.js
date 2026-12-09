@@ -52,6 +52,7 @@ function withCurrent(list, value) {
 const STEP_LABELS = {
   hostname: "Hostname",
   vlans: "VLANs (restarts network if changed)",
+  firewall: "Firewall zones",
   wifi: "Wi-Fi networks",
   radios: "Channels and transmit power",
   usteer: "usteer (band steering / roaming)",

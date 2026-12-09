@@ -16,7 +16,7 @@ How this looks to users: [Maintenance > Data versions](maintenance.md#data-versi
 | `SETTINGS` | `settings.json` | 1 | the top level | 644 |
 | `USERS` | `users.json` | 2 | `"users"` | 600 |
 | `SESSIONS` | `sessions.json` | 2 | `"sessions"` | 600 |
-| `APPLIED` | `applied.json` | 1 | `"aps"` | 644 |
+| `APPLIED` | `applied.json` | 2 | `"aps"` | 644 |
 | `FLASHED` | `flashed.json` | 1 | `"aps"` | 644 |
 | `EXPECT_NEW_KEY` | `ssh/known_hosts.expect-new.json` | 1 | `"hosts"` | 644 |
 | `PACKAGES` | `build-packages-AP.json` (when edited) | 1 | `"groups"` | 644 |
@@ -142,6 +142,7 @@ straight to the newest, through every step.
 | File | Version | Change |
 |---|---|---|
 | every file | 1 | the first data versions; before them files had none (converter `0`: the version is added; `sessions`, `applied`, `flashed` and the expected host keys move their entries under a key) |
+| `applied.json` | 2 | the firewall zones are a step of their own (`firewall`, no longer in `vlans`'s fingerprint); converter `_applied_1` (it also reads `network.json`: a converter marked `_wants_path` gets the file's path) gives an AP whose `vlans` matches `network.json` both fingerprints, so it doesn't look changed |
 | `network.json` | 2 | `firewall-forwardings` (from one firewall zone to another, for a router: the APs don't use it); converter `_network_1` adds an empty one, the zones stay as they are |
 | `network.pending.json` | 2 | its `base` and `config` are `network.json` 2; converter `_pending_1` converts both |
 | `sessions.json` | 2 | each session also has `address`, `agent` (the browser or app) and `last` (last used), for the sessions lists; converter `_sessions_1` fills them in (empty, and `last` = when it started) |

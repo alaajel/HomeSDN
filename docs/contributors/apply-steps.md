@@ -8,7 +8,8 @@ job) or someone runs them from the command line
 | Step | Script | Sets on the AP |
 |---|---|---|
 | `hostname` | `hostname.py` | the AP's name |
-| `vlans` | `vlans.py` | switch / bridge VLANs, the AP's addresses, firewall zones, discovery |
+| `vlans` | `vlans.py` | switch / bridge VLANs, the AP's addresses, discovery |
+| `firewall` | `firewall.py` | the firewall zones, each with its VLANs' interfaces (after `vlans`: they exist then); other zones go, with the forwardings, rules and redirects that use them |
 | `wifi` | `wifi.py` | the wifi networks (one section per band) |
 | `radios` | `radios.py` | country, channel, width, transmit power |
 | `usteer` | `usteer.py` | band steering and roaming |

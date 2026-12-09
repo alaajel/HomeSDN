@@ -180,7 +180,7 @@ PENDING = JsonFile("network.pending.json", 2, mode=0o600)            # saved edi
 SETTINGS = JsonFile("settings.json", 1)                              # the server's settings
 USERS = JsonFile("users.json", 2, wrap="users", mode=0o600)           # logins, permissions (2: preferences)
 SESSIONS = JsonFile("sessions.json", 2, wrap="sessions", mode=0o600, indent=1)   # who is logged in (2: address, app, last use)
-APPLIED = JsonFile("applied.json", 1, wrap="aps", indent=2)          # what was applied to each AP
+APPLIED = JsonFile("applied.json", 2, wrap="aps", indent=2)          # what was applied to each AP (2: firewall its own step)
 FLASHED = JsonFile("flashed.json", 1, wrap="aps", indent=2)          # each AP's last flash from here
 EXPECT_NEW_KEY = JsonFile("ssh/known_hosts.expect-new.json", 1, wrap="hosts", indent=None)  # APs just flashed
 PACKAGES = JsonFile("build-packages-AP.json", 1, wrap="groups")      # the package groups, when edited

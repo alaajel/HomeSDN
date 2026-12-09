@@ -7,6 +7,7 @@
 import sys
 
 import crontab
+import firewall
 import hostname
 import radios
 import usteer
@@ -17,6 +18,7 @@ from runner import run_steps
 STEPS = [
     hostname.apply,
     vlans.apply,
+    firewall.apply,          # after the VLANs: their interfaces exist then
     wifi.apply,
     radios.apply,
     usteer.apply,

@@ -80,7 +80,8 @@ settings, `network.json` stays as it was, and the changes stay pending.
 | Step | What it sets on the AP |
 |---|---|
 | hostname | the AP's name |
-| vlans | the switch / bridge VLANs, the AP's addresses, the firewall zones (restarts the network if changed) |
+| vlans | the switch / bridge VLANs, the AP's addresses, discovery (restarts the network if changed) |
+| firewall | the firewall zones and which VLANs are in them (only reloads the firewall) |
 | wifi | the wifi networks meant for this AP (one sub-step per network) |
 | radios | country, channel, width and transmit power of each radio |
 | usteer | band steering and roaming settings |

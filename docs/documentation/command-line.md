@@ -45,7 +45,8 @@ Each step is also a script of its own, with the same options:
 | Script | Step |
 |---|---|
 | `server/network/hostname.py` | the AP's hostname |
-| `server/network/vlans.py` | VLANs, addresses, firewall zones (restarts the network if changed) |
+| `server/network/vlans.py` | VLANs, addresses, discovery (restarts the network if changed) |
+| `server/network/firewall.py` | firewall zones (only reloads the firewall) |
 | `server/network/wifi.py` | wifi networks |
 | `server/network/radios.py` | country, channels, widths, transmit power |
 | `server/network/usteer.py` | band steering and roaming |

@@ -253,7 +253,7 @@ to use a suggestion, put it into `network.json` and save it with
 | `POST /api/jobs` | `apply` | `{"changed": true}` (what changed), or `{"steps": [...], "devices": [...]}` (`[]`: all); `"skip_unreachable"` (default `true`) | a job (see [Jobs](#jobs)); 400 nothing changed, or another job runs. With pending changes, `changed` applies them all or nothing (every AP they change must be reachable); when no AP uses them they're written at once: `{"id": null, "saved": true}` |
 | `GET /api/jobs/<id>` | `apply` or `firmware` | `?offset=` | the job and its log from `offset` |
 
-Steps: `hostname`, `vlans`, `wifi`, `radios`, `usteer`, `crontab`; in
+Steps: `hostname`, `vlans`, `firewall`, `wifi`, `radios`, `usteer`, `crontab`; in
 `changes` also `wifi:<section>`, one per band of a network.
 
 ### Firmware

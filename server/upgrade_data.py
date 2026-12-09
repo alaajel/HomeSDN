@@ -32,7 +32,8 @@ import data_format as df
 # ---------- the converters: CONVERTERS[kind][n] turns version n into n + 1 ----------
 # n = 0 is a file from before data versions (it has none). A JSON converter
 # gets the whole file (a dict, "data_version" included) and returns the next
-# version's (data_version is set by the caller); an SQLite one gets the
+# version's (data_version is set by the caller; one marked _wants_path also
+# gets the file's path, to read the files next to it); an SQLite one gets the
 # connection and changes the database (user_version is set by the caller).
 
 def _as_is(raw):
@@ -83,6 +84,55 @@ def _pending_1(raw):
     return raw
 
 
+def _wants_path(converter):
+    """A JSON converter that also gets the file's path (for the files next to it)."""
+    converter.wants_path = True
+    return converter
+
+
+@_wants_path
+def _applied_1(raw, path):
+    """Version 1 -> 2: the firewall zones are a step of their own ("firewall",
+    no longer part of "vlans"). An AP whose "vlans" was applied with
+    network.json as it is now gets both as applied (the new fingerprints);
+    otherwise "vlans" stays as it was (it doesn't match: it's applied again)
+    and "firewall" isn't there (not applied yet). network.json is the one
+    next to applied.json (converted before it: FILES order)."""
+    import hashlib
+
+    def fp(data):
+        return hashlib.sha256(json.dumps(data, sort_keys=True, ensure_ascii=False).encode()).hexdigest()[:16]
+
+    try:
+        with open(Path(path).parent / "network.json") as f:
+            network = json.load(f)
+        vlans = network.get("vlans") or {}
+        zones = network.get("firewall-zones")
+        control = str(network.get("control-vlan", "1"))
+        aps = {d["name"]: d for d in network.get("access-points") or [] if isinstance(d, dict) and "name" in d}
+    except (OSError, ValueError, AttributeError, TypeError, KeyError):
+        return raw                         # no network.json to compare with: "firewall" is applied next time
+    for name, entry in raw.get("aps", {}).items():
+        d, done = aps.get(name), (entry or {}).get("vlans")
+        if not d or not isinstance(done, dict) or "firewall" in entry:
+            continue
+        # the "vlans" fingerprint of version 1 (changes.step_inputs then): with the zones
+        old = {"vlans": vlans, "control": control, "addresses": d.get("addresses"), "zones": zones}
+        if d.get("proto"):
+            old["proto"] = d["proto"]
+        if done.get("fp") != fp(old):
+            continue
+        new = {"vlans": {v: {k: x for k, x in c.items() if k != "firewall"} if isinstance(c, dict) else c
+                         for v, c in vlans.items()},
+               "control": control, "addresses": d.get("addresses")}
+        if d.get("proto"):
+            new["proto"] = d["proto"]
+        entry["vlans"] = {**done, "fp": fp(new)}
+        entry["firewall"] = {**done, "fp": fp({"zones": zones, "members": {
+            v: str(c.get("firewall") or "") for v, c in vlans.items() if isinstance(c, dict)}})}
+    return raw
+
+
 def _db_as_is(db):
     """Same tables, now with a version."""
 
@@ -93,7 +143,7 @@ CONVERTERS = {
     df.SETTINGS: {0: _as_is},
     df.USERS: {0: _as_is, 1: _users_1},  # 0: it already was {"users": {...}}
     df.SESSIONS: {0: _wrap("sessions"), 1: _sessions_1},
-    df.APPLIED: {0: _wrap("aps")},
+    df.APPLIED: {0: _wrap("aps"), 1: _applied_1},
     df.FLASHED: {0: _wrap("aps")},
     df.EXPECT_NEW_KEY: {0: _wrap("hosts")},
     df.PACKAGES: {0: _as_is},           # it already was {"groups": {...}}
@@ -141,7 +191,7 @@ def convert(kind, path, start, wanted):
     if not isinstance(raw, dict):
         raise ValueError(f"{path} must be a JSON object")
     for n in range(start, wanted):
-        raw = steps[n](raw)
+        raw = steps[n](raw, path) if getattr(steps[n], "wants_path", False) else steps[n](raw)
         raw[df.KEY] = n + 1
     raw = {df.KEY: wanted, **{k: v for k, v in raw.items() if k != df.KEY}}
     df.write_json(path, raw, kind.mode, kind.indent)

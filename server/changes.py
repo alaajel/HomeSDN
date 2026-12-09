@@ -36,6 +36,7 @@ _lock = threading.Lock()
 REASONS = {
     "hostname": "name changed",
     "vlans": "VLANs changed",
+    "firewall": "firewall zones changed",
     "wifi": "wifi networks changed",
     "radios": "channels / power / country changed",
     "usteer": "usteer settings changed",
@@ -48,12 +49,18 @@ def step_inputs(step, device, network):
     if step == "hostname":
         return device["name"]
     if step == "vlans":
-        out = {"vlans": network.get("vlans"), "control": control_vlan(network),
-               "addresses": device.get("addresses"), "zones": network.get("firewall-zones")}
+        # without the zones (the firewall step's): a VLAN's zone isn't the VLAN's business
+        vlans = {vid: {k: x for k, x in v.items() if k != "firewall"} if isinstance(v, dict) else v
+                 for vid, v in (network.get("vlans") or {}).items()}
+        out = {"vlans": vlans, "control": control_vlan(network), "addresses": device.get("addresses")}
         if device.get("proto"):
             # its own static / dhcp per VLAN (only when set: the APs without one keep their fingerprint)
             out["proto"] = device["proto"]
         return out
+    if step == "firewall":
+        return {"zones": network.get("firewall-zones"),
+                "members": {vid: str(v.get("firewall") or "") for vid, v in (network.get("vlans") or {}).items()
+                            if isinstance(v, dict)}}
     if step.startswith("wifi:"):
         name = step[5:]
         w = next((w for w in band_entries(networks_for_device(device, network)) if w["name"] == name), None)
