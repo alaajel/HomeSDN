@@ -291,9 +291,11 @@ class Server:
         return version.about()
 
     def project(self):
-        """The name and license (anyone: the login page shows them)."""
+        """The name, license and the OpenWrt it's built for (anyone: the login page shows them)."""
         p = version.project()
-        return {"name": p["name"], "license": p["license"], "license_name": p["license_name"]}
+        least, why = openwrt_support.minimum()
+        return {"name": p["name"], "license": p["license"], "license_name": p["license_name"],
+                "openwrt_min": least, "openwrt_min_why": why}
 
     # ---------- the manual (docs/) ----------
 

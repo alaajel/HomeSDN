@@ -569,6 +569,8 @@ def serve(servers):
         print(f"{Handler.api.project()['name']} on {url}")
         if not ipaddress.ip_address(server.server_address[0]).is_loopback and not access["users"] and access["no_login"]:
             print(f"  warning: {url} can be reached from the network and there is no login.")
+    project = Handler.api.project()
+    print(f"built for OpenWrt {project['openwrt_min']} (on the APs, and the images it builds; may change in future versions)")
     if access["users"]:
         print(f"login: on, {access['users']} user(s)")
     elif access["no_login"]:

@@ -5,8 +5,9 @@ again afterwards, by itself.
 
 ## OpenWrt versions
 
-HomeSDN works with **OpenWrt 25.12 or newer**, on the APs and for the images it
-builds. The images are built with everything HomeSDN can use, so the minimum is
+This version of HomeSDN is **built for OpenWrt 25.12** (the footer says so), on
+the APs and for the images it builds; newer releases work too, and the version
+may change in future versions of HomeSDN. The images are built with everything HomeSDN can use, so the minimum is
 what the newest of those needs:
 
 | What HomeSDN uses | OpenWrt |

@@ -47,7 +47,7 @@ fetch("/api/project").then((r) => r.json()).then((p) => {
   document.title = p.name + " · First setup";
   const f = document.querySelector("footer.about");
   if (f) {
-    f.firstChild.textContent = `${p.name} · free software under the `;
+    f.firstChild.textContent = `${p.name}${p.openwrt_min ? ` · built for OpenWrt ${p.openwrt_min}` : ""} · free software under the `;
     f.querySelector("a").textContent = p.license;
     f.querySelector("a").title = p.license_name;
   }

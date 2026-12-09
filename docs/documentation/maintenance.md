@@ -101,6 +101,7 @@ Commit before packaging, or the package is marked *modified*.
 | `version` | the version number, e.g. `0.2.0` |
 | `release_name` | the release's name, shown after it: *0.2.0 (Sigma)* |
 | `development` | `true` while that version is being worked on: the footer says *development snapshot* and a package's name ends in `-dev` (`homesdn-0.2.0-dev-...`). `false` for the release |
+| `openwrt_min`, `openwrt_min_why` | the oldest OpenWrt the APs may run and images are built for (`"25.12"`), and why: the footers and the start message say *built for OpenWrt 25.12* (it may change in future versions); the Firmware page greys out older versions and refuses to build them ([Firmware: OpenWrt versions](firmware.md#openwrt-versions)) |
 
 To release: set `development = false`, commit, tag the commit (`v0.2.0`),
 package it. Then start the next version: a new `version` (and

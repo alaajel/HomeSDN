@@ -54,7 +54,10 @@ On the right of the navbar:
 
 The footer shows the version and its release name (e.g. *0.2.0 (Sigma)*), and
 *development snapshot* when it isn't the release itself but work on that
-version; then the commit it was built from, the copyright and the license.
+version; then *built for OpenWrt 25.12* (the OpenWrt this version is built for,
+on the APs and in the images; it may change in future versions: hover it for
+why), the commit it was built from, the copyright and the license. The login
+and setup pages say *built for OpenWrt 25.12* too.
 
 ### Saving and applying
 

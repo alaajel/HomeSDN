@@ -293,8 +293,8 @@ Steps: `hostname`, `vlans`, `firewall`, `wifi`, `radios`, `usteer`, `crontab`; i
 | `POST /api/server/restart` | `admin` | | `{"restarting": true}`; 400 during a job |
 | `GET /api/data/export` | `admin` | | all of `data/` as a `.tar.gz` (it has the wifi passwords and keys) |
 | `POST /api/data/import` | `admin` | an export as the body (`Content-Type: application/gzip`, at most 2 GiB) | `{"files", "restarting"}`, and `why` (`why_code`, `why_params`) when it waits for a job; one from a newer HomeSDN is refused (400) |
-| `GET /api/about` | logged in | | `{"name", "version", "release_name", "development", "commit", "branch", "date", "modified", "python", "license", "license_name", "copyright" (and its "years", "copyright_holder"), "authors", "source_url"}` |
-| `GET /api/project` | | | `{"name", "license", "license_name"}`; works without a login |
+| `GET /api/about` | logged in | | `{"name", "version", "release_name", "development", "commit", "branch", "date", "modified", "python", "license", "license_name", "copyright" (and its "years", "copyright_holder"), "authors", "source_url", "openwrt_min", "openwrt_min_why"}` |
+| `GET /api/project` | | | `{"name", "license", "license_name", "openwrt_min", "openwrt_min_why"}`; works without a login |
 | `GET /license` | | | the license text |
 | `GET /docs/...` | | | this documentation |
 

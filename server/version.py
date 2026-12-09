@@ -29,6 +29,7 @@ import time
 import tomllib
 
 import paths
+import openwrt_support          # (network/, on sys.path through paths)
 
 PROJECT_FILE = paths.SERVER_DIR / "project.toml"
 LICENSE_FILE = paths.REPO / "LICENSE"
@@ -84,7 +85,9 @@ def about():
             "license": p["license"], "license_name": p["license_name"],
             "copyright": f"© {years} {p['copyright_holder']}", "authors": authors(),
             "years": years, "copyright_holder": p["copyright_holder"],     # the parts, for the page's own wording
-            "source_url": p["source_url"]}
+            "source_url": p["source_url"],
+            # the oldest OpenWrt it's built for (openwrt_support: its own value when the file has none)
+            **dict(zip(("openwrt_min", "openwrt_min_why"), openwrt_support.minimum()))}
 
 
 def license_text():
