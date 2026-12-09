@@ -60,9 +60,58 @@ def read_config():
     return fill_hosts(NETWORK.read(ensure_config(paths.CONFIG_PATH)))   # each AP's "host": its control-plane address
 
 
+# the types network.json's parts must have ("*": any key; [x]: a list of x),
+# checked before anything else reads them: a wrong one (from an API call; the
+# page always sends the right ones) gets a clear error rather than Python's
+SCALAR = (str, int, float, bool)
+NAME = "name"          # text that must be there (not null)
+SHAPE = {
+    "wireless-country": str, "control-vlan": str,
+    "access-points": [{"name": str, "type": str, "addresses": {"*": str}, "proto": {"*": str},
+                       "radios": {"*": {"*": SCALAR}}, "macaddr": {"*": str}}],
+    "vlans": {"*": {"description": str, "proto": str, "network": str, "gateway": str, "firewall": str,
+                    "lan-untagged": bool, "wan-is-tagged": bool}},
+    "firewall-zones": {"*": {"*": str}},
+    "wifi-networks": [{"name": NAME, "ssid": str, "vlan": str, "encryption": str, "key": str,
+                       "bands": [str], "devices": [str], "crontab": [str]}],
+    "usteer": {"*": SCALAR},
+    "wifi-defaults": {"*": SCALAR},
+}
+SHAPE_CODES = {dict: ("config_type_object", "an object"), list: ("config_type_list", "a list"),
+               str: ("config_type_text", "text"), NAME: ("config_type_text", "text"),
+               bool: ("config_type_bool", "true or false"),
+               SCALAR: ("config_type_value", "text, a number or true / false")}
+
+
+def check_shape(value, shape=SHAPE, path="network.json"):
+    """Raise Problem (config_type_*, with the path) for a part of the wrong type.
+    null is let through for a plain value (whether it may be missing is
+    checked later), not for an object, a list, an item of a list or a name."""
+    if value is None and shape not in (NAME,) and not isinstance(shape, (dict, list)) and not path.endswith("]"):
+        return
+    if shape is NAME:
+        shape = str
+    if isinstance(shape, dict):
+        if not isinstance(value, dict):
+            raise Problem(SHAPE_CODES[dict][0], f"{path} must be {SHAPE_CODES[dict][1]}", path=path)
+        for k, v in value.items():
+            sub = shape.get(k, shape.get("*"))
+            if sub is not None:
+                check_shape(v, sub, f"{path}.{k}" if path != "network.json" else k)
+    elif isinstance(shape, list):
+        if not isinstance(value, list):
+            raise Problem(SHAPE_CODES[list][0], f"{path} must be {SHAPE_CODES[list][1]}", path=path)
+        for i, v in enumerate(value):
+            check_shape(v, shape[0], f"{path}[{i}]")
+    elif not isinstance(value, shape) or (shape is not bool and shape is not SCALAR and isinstance(value, bool)):
+        code, what = SHAPE_CODES[shape]
+        raise Problem(code, f"{path} must be {what}", path=path)
+
+
 def validate_config(network):
     if not isinstance(network, dict):
         raise Problem("config_not_object", "config must be a JSON object")
+    check_shape(network)
     refuse_key(network, "network.json")       # the file's format version: never sent to be saved
     fill_hosts(network)          # "host" always follows "addresses" (it isn't saved)
     missing = [k for k in REQUIRED_KEYS if k not in network]

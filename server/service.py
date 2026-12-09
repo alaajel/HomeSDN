@@ -43,7 +43,7 @@ from auth import load_users
 from channel_plan import plan_channels, radio_capabilities, result_to_json
 from device_info import detect_radios
 from jobs import STEPS
-from network_config import (check_ap_types, match_by, read_config, redact, required_permissions,
+from network_config import (check_ap_types, check_shape, match_by, read_config, redact, required_permissions,
                             unredact, write_config)
 from runner import select_devices
 from uci_util import run
@@ -329,6 +329,7 @@ class Server:
         checked, then only what this user may change."""
         if not isinstance(new, dict):
             raise Problem("config_not_object", "the config must be a JSON object")
+        check_shape(new)                   # before anything reads it
         fill_hosts(new)
         old = read_config()
         if self.discovery:
