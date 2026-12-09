@@ -16,6 +16,8 @@ project.toml:
     copyright_holder  who holds it, e.g. "the HomeSDN contributors"
     source_url        where its source code is (shown when set; the AGPL asks
                       to offer the source to the users of a modified version)
+    openwrt_min       the oldest OpenWrt the APs may run / images are built for
+    openwrt_min_why   why (network/openwrt_support.py reads both)
     commit            the git commit it was packaged from   } written into the
     branch            the branch it came from               } packaged copy by
     commit_date       that commit's date                    } package.py; empty
@@ -35,7 +37,7 @@ DEFAULTS = {"name": "HomeSDN", "version": "0.0.0", "release_name": "", "developm
             "license": "AGPL-3.0-only",
             "license_name": "GNU Affero General Public License v3.0 only", "first_year": 2026,
             "copyright_holder": "", "source_url": "", "commit": "", "branch": "", "commit_date": "",
-            "modified": False}
+            "modified": False, "openwrt_min": "", "openwrt_min_why": ""}
 
 
 def project():

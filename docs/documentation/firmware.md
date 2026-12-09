@@ -19,7 +19,8 @@ what the newest of those needs:
 On the Firmware page, older versions are listed but can't be picked (building or
 flashing one is refused, `openwrt_too_old`), and an AP running an older OpenWrt
 is flagged in *Running now*: flash it. SNAPSHOT counts as newer than every
-release.
+release. The minimum is `openwrt_min` in `server/project.toml` (with
+`openwrt_min_why`, the reason shown with it).
 
 ## Before the first build
 

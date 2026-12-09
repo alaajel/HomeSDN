@@ -124,13 +124,16 @@ What needs applying (the *Apply changes* button).
 
 ## network/openwrt_support.py
 
-The OpenWrt versions HomeSDN works with: `MIN_VERSION` (`"25.12"`: OWE
-transition mode's `owe_transition` option is the newest thing it uses) and
-`MIN_WHY`. A feature that needs a newer OpenWrt raises it.
+The OpenWrt versions HomeSDN works with. The minimum is `openwrt_min` in
+`server/project.toml` (`"25.12"`: OWE transition mode's `owe_transition` option
+is the newest thing HomeSDN uses), with `openwrt_min_why`; read each time, and
+`MIN_VERSION` / `MIN_WHY` here when it isn't there. A feature that needs a newer
+OpenWrt raises it.
 
 | Function | Does |
 |---|---|
 | `parse(version)` | `(major, minor, patch)` from `"25.12.6"` or an AP's `"OpenWrt 25.12.6 r..."`; `"snapshot"`; `None` |
+| `minimum()` | `(version, why)` from `project.toml` |
 | `at_least(version, minimum)`, `supported(version)` | `True` / `False`, `None` when not known |
 | `info()` | for the Firmware page (`firmware()`'s `"support"`): `{"min_version", "min_why"}` |
 
