@@ -1,5 +1,5 @@
 name = "HomeSDN"
-version = "0.1.0-ALPHA"
+version = "0.1.0-alpha"
 
 # the license: its SPDX id and full name (the text is in LICENSE, served at /license)
 license = "AGPL-3.0-only"
@@ -11,4 +11,4 @@ copyright_holder = "the HomeSDN contributors"
 
 # where the source code is published (a "source code" link in the footer when
 # set; the AGPL asks to offer it to the users of a modified version)
-source_url = ""
+source_url = "https://github.com/alaajel/HomeSDN"
