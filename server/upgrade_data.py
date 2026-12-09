@@ -88,20 +88,22 @@ CONVERTERS = {
 def plan(data_dir):
     """[(kind, path, from version, to version)] to convert; raises
     DataVersionError for a file that can't be (newer, or no converter)."""
-    todo, bad = [], []
+    todo, bad, names = [], [], []
     for path, found, wanted in df.check(data_dir):
         kind = next(k for k in df.FILES if path in k.paths(data_dir))
         start = found or 0
         steps = CONVERTERS.get(kind, {})
         if start > wanted:
             bad.append(df.describe(path, found, wanted))
+            names.append(path.name)
         elif any(n not in steps for n in range(start, wanted)):
+            names.append(path.name)
             bad.append(f"{path} is data version {start}: this HomeSDN can't convert it to {wanted} "
                        f"(no converter from {min(n for n in range(start, wanted) if n not in steps)})")
         else:
             todo.append((kind, path, start, wanted))
     if bad:
-        raise df.DataVersionError("\n".join(bad))
+        raise df.DataVersionError("\n".join(bad), names)
     return todo
 
 

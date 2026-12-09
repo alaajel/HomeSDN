@@ -33,7 +33,12 @@ _RAISE = object()
 
 
 class DataVersionError(ValueError):
-    """A file in data/ isn't in the format this HomeSDN reads."""
+    """A file in data/ isn't in the format this HomeSDN reads. files: their
+    names, for the page (the message says what's wrong with each)."""
+
+    def __init__(self, message, files=()):
+        super().__init__(message)
+        self.files = [str(f) for f in files]
 
 
 def describe(path, found, wanted):

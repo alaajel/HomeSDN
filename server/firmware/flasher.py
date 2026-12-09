@@ -63,7 +63,12 @@ def mark_flashed(ap_name, image=None):
 
 
 class FlashError(Exception):
-    pass
+    """A flash didn't work (or can't start). code, params: for the page, where
+    one can reach it (None: only the message)."""
+
+    def __init__(self, message, code=None, **params):
+        super().__init__(message)
+        self.code, self.params = code, params
 
 
 def _run(ssh, cmd, timeout=120):
@@ -77,7 +82,7 @@ def board_profile(ssh):
     """(OpenWrt profile id, model) of the AP."""
     code, board = _run(ssh, "cat /tmp/sysinfo/board_name")
     if code or not board:
-        raise FlashError("can't read /tmp/sysinfo/board_name: is it OpenWrt?")
+        raise FlashError("can't read /tmp/sysinfo/board_name: is it OpenWrt?", "ap_not_openwrt")
     _, model = _run(ssh, "cat /tmp/sysinfo/model")
     return openwrt_api.profile_for_board(board), model or board
 

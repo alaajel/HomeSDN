@@ -191,7 +191,8 @@ def parse_channels(band, spec):
         return spec or "all"
     chs = {int(c) for c in spec.split(",") if c.strip().isdigit()}
     if not chs:
-        raise Problem("channels_invalid", f"{band} channels: {CHANNEL_CHOICES[band]}", band=band, choices=CHANNEL_CHOICES[band])
+        # a code per band: each has its own choices, which the page explains in its language
+        raise Problem("channels_invalid_" + band.lower(), f"{band} channels: {CHANNEL_CHOICES[band]}", band=band)
     return chs
 
 

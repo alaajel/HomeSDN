@@ -54,6 +54,34 @@ class Handler(BaseHTTPRequestHandler):
     def log_message(self, fmt, *args):
         pass  # keep the terminal quiet
 
+    # Python's own errors (a method we don't have, a request it can't read, a
+    # URL too long): JSON with a code like every other error, not its HTML page
+    HTTP_CODES = {400: "request_malformed", 405: "method_unsupported", 408: "request_timeout",
+                  414: "url_too_long", 431: "headers_too_big", 501: "method_unsupported", 505: "http_version"}
+
+    def send_error(self, code, message=None, explain=None):
+        body = json.dumps({"error": message or self.responses.get(code, ("error",))[0],
+                           "code": self.HTTP_CODES.get(code, "http_error"),
+                           "params": {"status": code, "method": str(getattr(self, "command", "") or "")}}).encode()
+        try:
+            self.send_response(code, message)
+            self.send_header("Content-Type", "application/json")
+            self.send_header("Content-Length", str(len(body)))
+            self.send_header("Connection", "close")
+            self.end_headers()
+            if getattr(self, "command", None) != "HEAD":
+                self.wfile.write(body)
+        except OSError:
+            pass                          # the browser went away
+        self.close_connection = True
+
+    def _length(self):
+        """The body's length from its header (Problem when it isn't a number)."""
+        try:
+            return int(self.headers.get("Content-Length") or 0)
+        except ValueError:
+            raise Problem("request_length_invalid", "Content-Length isn't a number") from None
+
     # ---------- answering ----------
 
     def _send(self, code, body, ctype="application/json", headers=()):
@@ -114,7 +142,9 @@ class Handler(BaseHTTPRequestHandler):
         except LoginFailed as e:
             self._try_send(LOGIN_CODES.get(e.reason, 403), _error(e))
         except (ValueError, RuntimeError) as e:
-            self._try_send(400, _error(e))
+            # one without a code is a slip (a value checked by Python, not by us): still a code
+            self._try_send(400, _error(e) if getattr(e, "code", None) else
+                           _error(e, "bad_request", f"bad request: {e}", detail=str(e)))
         except (KeyError, TypeError) as e:
             self._try_send(400, _error(e, "bad_request", f"bad request: {e}", detail=str(e)))
         except Exception as e:
@@ -132,7 +162,7 @@ class Handler(BaseHTTPRequestHandler):
 
     def _body(self):
         """The JSON the browser sent (ValueError when it isn't JSON)."""
-        length = int(self.headers.get("Content-Length") or 0)
+        length = self._length()
         if not 0 <= length <= self.MAX_BODY:
             raise Problem("request_too_big", "the request is too big")
         try:
@@ -145,7 +175,7 @@ class Handler(BaseHTTPRequestHandler):
     def _upload(self):
         """The request body (a file sent as it is) in a temporary file, read in
         pieces (it can be big); the caller closes it, which deletes it."""
-        length = int(self.headers.get("Content-Length") or 0)
+        length = self._length()
         if not 0 < length <= self.MAX_UPLOAD:
             raise Problem("upload_missing", "no file, or it's too big")
         tmp = tempfile.TemporaryFile()
@@ -448,7 +478,8 @@ def _check_listen(listen):
         try:
             parse_listen(value, v6, 8080)
         except argparse.ArgumentTypeError as e:
-            raise Problem("listen_invalid", f"listen: {e}", detail=str(e)) from None
+            raise Problem("listen_invalid", f"listen: {e}", detail=str(e), value=value,
+                          example="[::]:8080" if v6 else "0.0.0.0:8080") from None
 
 
 def parse_listen(value, v6, default_port):

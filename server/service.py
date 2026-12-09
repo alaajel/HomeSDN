@@ -51,11 +51,31 @@ import usteer
 from usteer_tune import tune
 from vlans import fill_hosts
 from problem import Busy, Problem
+from status import offline_reason
 
 COUNTRY_LINE = re.compile(r'^\s*\*?\s*([A-Z]{2}) "(.*)"\s*$', re.M)
 COUNTRY_SCRIPT = ("iwinfo $(ubus call network.wireless status | jsonfilter -e '@[*].interfaces[0].ifname' "
                   "| head -1) countrylist 2>/dev/null")
 VERSION_RE = re.compile(r"[0-9]+(\.[0-9]+)*(-rc[0-9]+)?|SNAPSHOT")
+
+
+def _number(value, name, default, kind=int):
+    """A number from a request (default when empty), or Problem "number_invalid"."""
+    if value in (None, ""):
+        return kind(default)
+    try:
+        return kind(value)
+    except (TypeError, ValueError):
+        raise Problem("number_invalid", f"{name}: not a number: {value!r}", name=name, value=value) from None
+
+
+def _names(value, name):
+    """A list of names from a request ([] when empty), or Problem "names_invalid"."""
+    if value in (None, ""):
+        return []
+    if not isinstance(value, (list, tuple)) or not all(isinstance(v, str) for v in value):
+        raise Problem("names_invalid", f"{name}: must be a list of names", name=name)
+    return list(value)
 
 
 class Forbidden(Exception):
@@ -127,7 +147,8 @@ class Server:
     def _ap(self, name, what="AP"):
         ap = next((a for a in read_config()["access-points"] if a["name"] == name), None)
         if not ap:
-            raise Problem("ap_unknown", f"unknown {what} {name!r}" + (" (save it first)" if what == "device" else ""), what=what, name=name)
+            raise Problem("device_unknown" if what == "device" else "ap_unknown",
+                          f"unknown {what} {name!r}" + (" (save it first)" if what == "device" else ""), name=name)
         return ap
 
     # ---------- logins ----------
@@ -364,11 +385,11 @@ class Server:
     def history(self, user, hours=None, mac="", since=None, by=""):
         """Client moves of the last hours (default 24, at most 90 days)."""
         self.need(user, "history")
-        hours = max(1, min(24 * 90, float(hours or 24)))
+        hours = max(1, min(24 * 90, _number(hours, "hours", 24, float)))
         mac = (mac or "").strip()
         now = time.time()
         # since=TIME: only what happened from then on (the page adds it to what it has)
-        since = max(float(since), now - hours * 3600) if since else None
+        since = max(_number(since, "since", 0, float), now - hours * 3600) if since else None
         moves = self.tracker.moves(hours, mac or None, since)
         moves = [m for m in moves if match_by(m, by or "")]
         names = {d["host"]: d["name"] for d in read_config()["access-points"]}
@@ -501,7 +522,12 @@ class Server:
         device = self._ap(name, "device")
         if self.jobs.current and self.jobs.current.status == "running":
             raise Problem("apply_running", "an Apply job is running, wait for it to finish")
-        ssh = self.monitor.manager.get_session(device["host"])
+        try:
+            ssh = self.monitor.manager.get_session(device["host"])
+        except Exception as e:
+            why, _, code = offline_reason(e)       # reason: an offline code, for the page
+            raise Problem("ap_unreachable", f"can't reach {device['name']}: {why}", name=device["name"],
+                          detail=why, reason=code) from None
         # in the background: the connection drops
         run(ssh, "(sleep 1; reboot) >/dev/null 2>&1 &")
         self.monitor.manager.close_session(device["host"])
@@ -528,7 +554,10 @@ class Server:
         try:
             return firmware_api.detect(self.monitor.manager.get_session(host))
         except Exception as e:
-            raise Problem("ap_model_unreadable", f"can't read the AP's model: {e}", detail=e) from None
+            if isinstance(e, firmware_api.flasher.FlashError) and e.code:     # e.g. not OpenWrt
+                raise Problem(e.code, f"can't read the AP's model: {e}", **e.params) from None
+            raise Problem("ap_model_unreadable", f"can't read the AP's model: {e}", detail=e,
+                          reason=offline_reason(e)[2]) from None
 
     def usteer_defaults(self, user):
         """usteer's default settings (in the code: network/usteer.py), on the control plane."""
@@ -537,7 +566,7 @@ class Server:
 
     def tune_usteer(self, user, samples=5):
         self.need(user, "roaming")
-        samples = max(1, min(30, int(samples or 5)))
+        samples = max(1, min(30, _number(samples, "samples", 5)))
         network = read_config()
         sessions = self._sessions(network)
         new, report = tune(network, sessions, samples, 1.0)
@@ -547,7 +576,7 @@ class Server:
     def plan_channels(self, user, samples=10, channels_2g="1,6,11", channels_5g="all", channels_6g="all",
                       keep_width=False, own_only=False, ignore_radar=False):
         self.need(user, "channels")
-        samples = max(1, min(60, int(samples or 10)))
+        samples = max(1, min(60, _number(samples, "samples", 10)))
         network = read_config()
         sessions = self._sessions(network)
         result = plan_channels(network, sessions, samples, 1.0,
@@ -619,6 +648,7 @@ class Server:
         skip_unreachable is False (None: the default, skip)."""
         self.need(user, "apply")
         skip = True if skip_unreachable is None else bool(skip_unreachable)
+        steps, devices = _names(steps, "steps"), _names(devices, "devices")
         if changed:
             todo = changes.detect(read_config(), list(STEPS), self.monitor.get())
             if not todo:
@@ -630,10 +660,10 @@ class Server:
 
     def job(self, user, job_id, offset=0):
         self.need(user, "apply", "firmware")
-        job = self.jobs.get(int(job_id or 0))
+        job = self.jobs.get(_number(job_id, "job", 0))
         if not job:
             raise NotFound("no such job", code="job_unknown")
-        return job.to_dict(int(offset or 0))
+        return job.to_dict(_number(offset, "offset", 0))
 
     # ---------- firmware ----------
 
@@ -658,14 +688,14 @@ class Server:
             version = version or firmware_api.openwrt_api.versions()[0]
             return {"version": version, "profiles": firmware_api.profiles(version)}
         except firmware_api.openwrt_api.OpenWrtError as e:
-            raise Unavailable(str(e), code="openwrt_unreachable", detail=str(e)) from None
+            raise Unavailable(str(e), code=e.code or "openwrt_unreachable", **{"detail": str(e), **e.params}) from None
 
     def _version(self, version):
         if not version:
             try:
                 version = firmware_api.openwrt_api.versions()[0]
             except firmware_api.openwrt_api.OpenWrtError as e:
-                raise Unavailable(str(e), code="openwrt_unreachable", detail=str(e)) from None
+                raise Unavailable(str(e), code=e.code or "openwrt_unreachable", **{"detail": str(e), **e.params}) from None
         version = str(version)
         if not VERSION_RE.fullmatch(version):
             raise Problem("version_invalid", f"not an OpenWrt version: {version!r}", version=version)
@@ -673,7 +703,8 @@ class Server:
 
     def build(self, user, profiles, version=None, groups=()):
         self.need(user, "firmware")
-        groups = [str(g) for g in groups or []]   # required groups are added anyway
+        groups = _names(groups, "groups")          # required groups are added anyway
+        profiles = _names(profiles, "profiles")
         version = self._version(version)
         profiles = [t for t in dict.fromkeys(profiles or []) if t]
         if not profiles:
@@ -683,7 +714,7 @@ class Server:
 
     def flash(self, user, name, version=None, groups=(), build=False):
         self.need(user, "firmware")
-        groups = [str(g) for g in groups or []]
+        groups = _names(groups, "groups")
         version = self._version(version)
         ap = self._ap(name)
         print(f"flashing {ap['name']} ({ap['host']}) for {_who(user)}", flush=True)
@@ -693,7 +724,7 @@ class Server:
 
     def flash_all(self, user, confirm, version=None, groups=()):
         self.need(user, "firmware")
-        groups = [str(g) for g in groups or []]
+        groups = _names(groups, "groups")
         version = self._version(version)
         if confirm != "flash all":
             raise Problem("flash_all_confirm", 'type "flash all" to confirm')

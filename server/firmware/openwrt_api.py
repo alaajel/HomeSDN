@@ -55,7 +55,12 @@ _cache = {}               # url -> (time, data)
 
 
 class OpenWrtError(Exception):
-    pass
+    """OpenWrt's servers didn't give what was needed. code, params: for the
+    page to say it in the user's language (None: only the message)."""
+
+    def __init__(self, message, code=None, **params):
+        super().__init__(message)
+        self.code, self.params = code, {k: v if isinstance(v, (int, float)) else str(v) for k, v in params.items()}
 
 
 def _request(url, data=None, method=None, timeout=60):
@@ -74,9 +79,9 @@ def get_json(url, cache=True, timeout=60):
         with urllib.request.urlopen(_request(url), timeout=timeout) as r:
             data = json.load(r)
     except urllib.error.HTTPError as e:
-        raise OpenWrtError(f"{url}: HTTP {e.code}") from None
+        raise OpenWrtError(f"{url}: HTTP {e.code}", "openwrt_http", url=url, status=e.code) from None
     except (urllib.error.URLError, OSError, ValueError) as e:
-        raise OpenWrtError(f"could not read {url}: {e}") from None
+        raise OpenWrtError(f"could not read {url}: {e}", "openwrt_unreadable", url=url, detail=e) from None
     _cache[url] = (now, data)
     return data
 
@@ -97,7 +102,8 @@ def overview(version):
     try:
         return get_json(url)
     except OpenWrtError as e:
-        raise OpenWrtError(f"OpenWrt {version} not found ({e})") from None
+        raise OpenWrtError(f"OpenWrt {version} not found ({e})", "openwrt_version_unknown", version=version,
+                           detail=e) from None
 
 
 def _title(t):

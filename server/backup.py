@@ -98,7 +98,8 @@ def stage_import(fileobj):
     except data_format.DataVersionError as e:
         shutil.rmtree(PENDING, ignore_errors=True)
         raise Problem("export_newer", f"this export can't be imported here, nothing was changed: "
-                         f"{str(e).replace(str(PENDING) + '/', '')}", detail=str(e).replace(str(PENDING) + '/', '')) from None
+                         f"{str(e).replace(str(PENDING) + '/', '')}", detail=str(e).replace(str(PENDING) + '/', ''),
+                         files=", ".join(e.files)) from None
     return sorted(str(rel) for _, rel in files)
 
 
