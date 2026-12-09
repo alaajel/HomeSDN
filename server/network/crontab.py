@@ -29,10 +29,14 @@ def set_cron_jobs(device, ssh, cron_lines):
         return
 
     # send the content on stdin, so quotes and $ in cron lines are safe
-    stdin, stdout, _ = ssh.exec_command("crontab -")
+    stdin, stdout, stderr = ssh.exec_command("crontab -")
     stdin.write(new_content)
     stdin.channel.shutdown_write()
-    stdout.channel.recv_exit_status()
+    stdout.read()
+    why = stderr.read().decode(errors="replace").strip()
+    if stdout.channel.recv_exit_status() != 0:
+        raise Problem("cron_install_failed", f"crontab refused the cron jobs: {why or 'no reason given'}",
+                      detail=why or "no reason given")
     print(f"[{name}]: Crontab placed successfully.")
 
 
