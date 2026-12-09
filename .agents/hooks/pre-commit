@@ -2,7 +2,7 @@
 # SPDX-License-Identifier: AGPL-3.0-only
 # data/ is the user's (their network, passwords, users): never committed
 # (.agents/rules.md). Enable: git config core.hooksPath .agents/hooks
-staged=$(git diff --cached --name-only --diff-filter=ACMR -- data .claude/settings.local.json)
+staged=$(git diff --cached --name-only --diff-filter=ACMR -- data docker/data .claude/settings.local.json)
 if [ -n "$staged" ]; then
     echo "pre-commit: these must never be committed (.agents/rules.md):" >&2
     echo "$staged" | sed 's/^/  /' >&2

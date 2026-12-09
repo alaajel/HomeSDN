@@ -2,6 +2,7 @@
 # caches. .git stays in: the first stage packages from it (the commit for the
 # footer); the image itself never has it.
 data
+docker/data
 build
 **/__pycache__
 **/*.pyc

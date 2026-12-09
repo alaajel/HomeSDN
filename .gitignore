@@ -4,6 +4,8 @@
 # deleted: network.json and settings.json are recreated from the defaults in
 # the code (server/network/defaults.py, server/settings.py).
 /data/
+# the same, when HomeSDN runs with docker/compose.yaml (./data next to it)
+/docker/data/
 
 # Python's compiled files, in every folder
 __pycache__/

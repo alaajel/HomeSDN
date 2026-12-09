@@ -317,13 +317,20 @@ The footer of the web UI shows the version and commit you're running.
 ## Docker
 
 The `docker/` folder has an image based on **Debian 13** (Python 3.13 and
-paramiko from Debian) and a Compose file. From that folder:
+paramiko from Debian) and a Compose file, `docker/compose.yaml`, that works on
+its own: copy it into a folder of its own on the machine (or use it where it
+is), then from that folder:
 
 ```sh
 docker compose up -d --build        # then open http://127.0.0.1:8080/setup
 docker compose logs -f              # its output
-docker compose down                 # stop it (your data stays in the volume)
+docker compose down                 # stop it (your data stays in ./data)
 ```
+
+Nothing else to set up. The image is built straight from the GitHub repository
+(its `master` branch; `#v0.2.0` at the end of `context:` for a release), and
+the same `docker compose up -d --build` updates it. To build from a checkout
+instead, use `context: ..` with the file in the checkout's `docker/` folder.
 
 - **The port**: the web UI is published on `127.0.0.1:8080` only (this machine).
   For the whole network change it to `"8080:8080"` in `compose.yaml`, ideally
@@ -333,9 +340,20 @@ docker compose down                 # stop it (your data stays in the volume)
   *listen* addresses in Settings > Server, so changing them there does nothing
   in Docker. Who can reach it is decided by the published port (`ports:` above)
   or, with host networking, by the `command:` (see below).
-- **Your data** is in the volume `homesdn-data` (mounted at `/app/data`): it
-  survives new images. Back it up like the `data/` folder
+- **Your data** is in `data/` **next to `compose.yaml`** (mounted at
+  `/app/data`), made on the first start: it survives new images and
+  `docker compose down`. Back it up like any `data/` folder
   ([Maintenance](maintenance.md#backups)).
+  HomeSDN runs as that folder's owner, never as root, so nothing needs setting
+  up: a folder you made stays yours (readable on the host); one Docker made is
+  given to the image's `homesdn` user; and anything inside owned by someone
+  else (e.g. copied from an old volume) is given to the folder's owner when it
+  starts. Don't add a `user:` to `compose.yaml`: the image can't fix the
+  folder then.
+  **Coming from an older `compose.yaml`** (data in the Docker volume
+  `homesdn-data`): copy it over once, before starting the new one:
+  `docker run --rm -v docker_homesdn-data:/from -v "$PWD/data:/to" debian:13-slim cp -a /from/. /to/`
+  (`docker volume ls` shows the volume's exact name).
 - **The APs**: the container only makes outgoing connections (SSH to the APs,
   HTTPS to OpenWrt's servers), which the default bridge network allows.
   **Discovery** (new APs announcing themselves by multicast) needs the host's
@@ -348,8 +366,9 @@ docker compose down                 # stop it (your data stays in the volume)
   release: in a git checkout the build runs `package.py`, which writes the
   commit, branch and date into the image's `server/project.toml`; from an
   unpacked release they're already there. Nothing to pass.
-- It runs as its own user, `homesdn`, not root.
+- HomeSDN never runs as root: the image starts as root only to switch to the
+  data folder's owner (`docker/entrypoint.sh`).
 - Without Compose: `docker build -f docker/Dockerfile -t homesdn .` from the
   repo root, then
-  `docker run -d -p 127.0.0.1:8080:8080 -v homesdn-data:/app/data homesdn`.
+  `docker run -d -p 127.0.0.1:8080:8080 -v "$PWD/data:/app/data" homesdn`.
   Podman works the same way (`podman build --format docker ...`).

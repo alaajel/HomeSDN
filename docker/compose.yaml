@@ -1,17 +1,25 @@
 # SPDX-License-Identifier: AGPL-3.0-only
 #
-# HomeSDN with Docker Compose. From this folder:
+# HomeSDN with Docker Compose. Copy this file into a folder of its own (or use
+# it where it is), then from that folder:
 #
 #   docker compose up -d --build          then open http://127.0.0.1:8080/setup
 #
+# Nothing else to set up: the image is built from the GitHub repository, and
+# your data goes in ./data next to this file. To update: the same command.
 # The image is built from a package (package.py), so the footer shows the
 # commit it was built from by itself.
 
 services:
   homesdn:
     build:
-      context: ..                    # the repo root
+      # the source: the repository's master branch (or a release: #v0.2.0)
+      context: https://github.com/alaajel/HomeSDN.git#master
+      # from a checkout instead (this file in its docker/ folder): context: ..
       dockerfile: docker/Dockerfile
+      args:
+        # keep .git in the build, so the footer shows the commit
+        BUILDKIT_CONTEXT_KEEP_GIT_DIR: "1"
     image: homesdn:latest
     container_name: homesdn
     restart: unless-stopped
@@ -23,8 +31,11 @@ services:
       # whole network use "8080:8080", ideally behind an HTTPS reverse proxy
       - "127.0.0.1:8080:8080"
     volumes:
-      # your network, users, SSH keys, history, built firmware
-      - homesdn-data:/app/data
+      # your network, users, SSH keys, history, built firmware: in ./data next
+      # to this file, made on the first start. Nothing to set up, and no
+      # "user:" here: the image runs HomeSDN as the folder's owner (never root)
+      # and fixes the ownership of what's in it (docker/entrypoint.sh)
+      - ./data:/app/data
     # the server only makes outgoing connections to the APs (SSH) and to
     # OpenWrt's servers (firmware): the default bridge network reaches your LAN
     # Discovery (new APs announcing themselves by multicast) needs the host's
@@ -32,6 +43,3 @@ services:
     # the web UI on this machine only: the host's 0.0.0.0 would be every address)
     # network_mode: host
     # command: ["./start", "--ip4", "127.0.0.1:8080"]
-
-volumes:
-  homesdn-data:

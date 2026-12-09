@@ -1,7 +1,7 @@
 # SPDX-License-Identifier: AGPL-3.0-only
 #
-# HomeSDN on Debian 13 (trixie). Build from the repo root (docker/compose.yaml
-# does that):
+# HomeSDN on Debian 13 (trixie). docker/compose.yaml builds it straight from
+# the GitHub repository; from a checkout, at the repo root:
 #
 #   docker build -f docker/Dockerfile -t homesdn .
 #
@@ -43,16 +43,19 @@ COPY --from=package --chown=homesdn:homesdn /pkg/web-ui/ web-ui/
 COPY --from=package --chown=homesdn:homesdn /pkg/docs/ docs/
 
 # data/ (your network, users, keys, history) is made by the server on its first
-# start: keep it in a volume, so it survives new images
+# start: keep it outside the image (compose.yaml: ./data next to it), so it
+# survives new images
 RUN mkdir data && chown homesdn:homesdn data && chmod 700 data
 VOLUME /app/data
 
-USER homesdn
-ENV PYTHONUNBUFFERED=1 PYTHONDONTWRITEBYTECODE=1
+# it starts as root only to run as the data folder's owner (entrypoint.sh: no
+# setting up of the folder needed); HomeSDN itself never runs as root
+COPY docker/entrypoint.sh /usr/local/bin/homesdn-entrypoint
+RUN chmod 755 /usr/local/bin/homesdn-entrypoint
+ENTRYPOINT ["homesdn-entrypoint"]
+ENV PYTHONUNBUFFERED=1 PYTHONDONTWRITEBYTECODE=1 HOME=/app
 EXPOSE 8080
 
-# inside the container it must listen on all addresses (the published port
-# decides who can reach it, see compose.yaml); this wins over settings.json
 # always 0.0.0.0:8080 inside the container: the command line wins over the listen
 # addresses in settings.json (the published port decides who can reach it)
 CMD ["./start", "--ip4", "0.0.0.0:8080"]
