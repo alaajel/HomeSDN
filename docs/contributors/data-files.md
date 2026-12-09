@@ -12,6 +12,7 @@ How this looks to users: [Maintenance > Data versions](maintenance.md#data-versi
 | Object in `data_format` | File | Version | Contents under | Mode |
 |---|---|---|---|---|
 | `NETWORK` | `network.json` | 1 | the top level | 600 |
+| `PENDING` | `network.pending.json` | 1 | the top level: `base` (network.json the edits were made on), `config` (as saved), `by`, `time` | 600 |
 | `SETTINGS` | `settings.json` | 1 | the top level | 644 |
 | `USERS` | `users.json` | 2 | `"users"` | 600 |
 | `SESSIONS` | `sessions.json` | 2 | `"sessions"` | 600 |

@@ -160,8 +160,10 @@ limit). `current`: the session asking.
 
 | Request | Needs | Body | Answer |
 |---|---|---|---|
-| `GET /api/config` | any permission | | `network.json` (see the [Configuration reference](configuration.md)); without `wifi` the passwords are `"********"`. Each AP also has `host` (its control-plane address; not saved) |
-| `PUT /api/config` | what the change touches | the whole `network.json` (as from `GET`) | `{"ok": true}`; 400 with the rule it breaks; 403 with the permission a part of the change needs |
+| `GET /api/config` | any permission | | `network.json` with the pending changes on it (what the tabs edit; see the [Configuration reference](configuration.md)); without `wifi` the passwords are `"********"`. Each AP also has `host` (its control-plane address; not saved) |
+| `PUT /api/config` | what the change touches | the whole `network.json` (as from `GET`) | `{"ok": true}`: kept as pending changes (`network.json` is written by Apply); 400 with the rule it breaks; 403 with the permission a part of the change needs |
+| `GET /api/pending` | any permission | | `{"pending", "by", "time", "diff": [{"path", "kind", "old", "new"} or "secret": true], "aps": {AP: {step: reason}}, "reasons"}` |
+| `DELETE /api/pending` | every permission the changes need | | `{"ok": true}`: the pending changes dropped |
 
 `PUT /api/config` takes the whole file: read it, change it, send it back. A part
 of the wrong type (a number for a name, text for a list) is refused first, with
@@ -247,7 +249,7 @@ to use a suggestion, put it into `network.json` and save it with
 |---|---|---|---|
 | `GET /api/changes` | `apply` | | `{"changes": {AP: {step: reason}}, "reasons": {AP: {step: {"code", "params"}}}, "plan": [{"steps", "devices"}], "auto_setup": [{"name", "flashed", "state", "detail", "detail_code", "detail_params", "job"}]}` |
 | `GET /api/steps` | `apply` | | `{"steps": [...], "current_job": id or null}` |
-| `POST /api/jobs` | `apply` | `{"changed": true}` (what changed), or `{"steps": [...], "devices": [...]}` (`[]`: all); `"skip_unreachable"` (default `true`) | a job (see [Jobs](#jobs)); 400 nothing changed, or another job runs |
+| `POST /api/jobs` | `apply` | `{"changed": true}` (what changed), or `{"steps": [...], "devices": [...]}` (`[]`: all); `"skip_unreachable"` (default `true`) | a job (see [Jobs](#jobs)); 400 nothing changed, or another job runs. With pending changes, `changed` applies them all or nothing (every AP they change must be reachable); when no AP uses them they're written at once: `{"id": null, "saved": true}` |
 | `GET /api/jobs/<id>` | `apply` or `firmware` | `?offset=` | the job and its log from `offset` |
 
 Steps: `hostname`, `vlans`, `wifi`, `radios`, `usteer`, `crontab`; in
@@ -377,7 +379,8 @@ read again every few seconds.
 | `toast(message, bad)` | a short message at the top; `bad`: an error |
 | `esc(text)` | text made safe to put into HTML: use it for everything that comes from the server or the user |
 | `me`, `can(perm)` | who is logged in, and whether they have a permission (only to show or hide things: the server checks again) |
-| `saved`, `draft` | `network.json` as saved, and as being edited |
+| `saved`, `draft` | `network.json` with the pending changes (as `GET /api/config` gives it), and as being edited |
+| `pendingEdits` | `GET /api/pending`: the Pending changes tab, its count, the navbar's Apply changes |
 | `updateDirty()` | shows the save bar when `draft` differs from `saved` |
 | `renderAll()` | draws every page from `draft` again |
 | `showTab(name)` | opens a page (and puts its name in the address) |

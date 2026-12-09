@@ -40,7 +40,7 @@ LOGIN_CODES = {"locked": 429, "wrong": 401, "closed": 403}
 STATIC_DIR = Path(__file__).resolve().parent / "static"
 
 # the page's tabs: each has its own address (/overview, /history, ...)
-TABS = {"overview", "history", "wifi", "vlans", "devices", "channels", "usteer", "apply",
+TABS = {"overview", "history", "wifi", "vlans", "devices", "channels", "usteer", "pending", "apply",
         "firmware", "users", "settings", "profile", "help"}
 # reachable without logging in (the login and setup pages)
 PUBLIC_GET = {"/login", "/setup", "/license", "/api/project", "/static/login.js", "/static/setup.js", "/static/style.css",
@@ -328,6 +328,7 @@ class Handler(BaseHTTPRequestHandler):
             "/api/radios": lambda: api.radios(user, refresh="refresh" in parse_qs(urlparse(self.path).query)),
             "/api/ap-bands": lambda: api.ap_bands(user),
             "/api/changes": lambda: api.pending_changes(user),
+            "/api/pending": lambda: api.pending_edits(user),
             "/api/history": lambda: api.history(user, q("hours"), q("mac"), q("since"), q("by")),
             "/api/steps": lambda: api.steps(user),
             "/api/usteer/defaults": lambda: api.usteer_defaults(user),
@@ -429,6 +430,9 @@ class Handler(BaseHTTPRequestHandler):
 
     def _delete(self, p, user):
         api = self.api
+        if p == "/api/pending":
+            api.discard_edits(user)
+            return self._ok()
         if p == "/api/settings":
             return self._ok(restart=api.reset_settings(user))
         if p == "/api/firmware/packages":

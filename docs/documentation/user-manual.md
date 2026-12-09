@@ -59,11 +59,19 @@ version; then the commit it was built from, the copyright and the license.
 Changes on the Network pages happen in two steps:
 
 1. **Save**: edits stay in the page until you press **Save** in the bar at the
-   bottom (**Discard** throws them away). Saving writes `data/network.json`.
-   The page checks the edits first and refuses to save while something is
-   wrong (outlined in red, with the reason).
-2. **Apply**: nothing reaches the APs until you apply. Use **Apply changes** in
-   the navbar, or the [Apply](#apply) page.
+   bottom (**Discard** throws them away). Saving keeps them as **pending
+   changes** on the server (`data/network.pending.json`): they survive a reload,
+   and the other users see them too. `network.json` isn't changed yet. The page
+   checks the edits first and refuses to save while something is wrong
+   (outlined in red, with the reason).
+2. **Review**: [Pending changes](#pending-changes) lists every saved change
+   (old → new) and the APs it changes. **Apply changes** in the navbar opens it.
+3. **Apply**: nothing reaches the APs, and nothing is written to
+   `network.json`, until you apply. The pending changes go to every AP they
+   change, all or nothing: only when every one of them took them (and the server
+   can still reach it) are they written to `network.json`. When one fails, every
+   AP goes back to its previous settings ([Rollback](how-it-works.md#rollback))
+   and the changes stay pending.
 
 Leaving the page with unsaved edits asks first.
 
@@ -445,11 +453,40 @@ page (the *usteer* column).
 
 ---
 
+## Pending changes
+
+*Apply > Pending changes. Needs `apply`, or a permission to edit something.*
+
+The edits that were saved but aren't applied yet (the tab shows how many).
+
+### What you see
+
+- Every change, by section (VLANs, Wi-Fi networks, Devices, ...): the old value
+  struck out, the new one, or *added* / *removed*. Passwords only say *password
+  changed*. Who saved them last, and when.
+- **On the APs**: the APs they change, and the steps that will run there.
+
+### What you can do
+
+- **Apply**: puts them on those APs, all or nothing, then writes them to
+  `network.json`. Every one of those APs must be reachable; when one fails, or
+  the server can't reach it afterwards, every AP goes back and nothing is
+  written. Changes that no AP uses (nothing to put on an AP) are just written.
+  Your unsaved edits are saved first.
+- **Discard pending changes**: drops them all; `network.json` and the APs stay
+  as they are. Only someone allowed to make every one of the changes can.
+
+What the server changes by itself meanwhile (an adopted AP, an AP that moved to
+another DHCP address) is kept: the pending changes go on top of `network.json`
+as it is when they're applied.
+
+---
+
 ## Apply
 
 *Apply. Needs `apply`.*
 
-Pushes what's saved to the APs, and shows the log.
+Pushes the changes to the APs, and shows the log.
 
 ### What you see
 
@@ -462,7 +499,9 @@ Pushes what's saved to the APs, and shows the log.
 ### What you can do
 
 - **Apply changes**: runs exactly the steps that changed, only on the APs they
-  affect. Your unsaved edits are saved first.
+  affect. Your unsaved edits are saved first. With [pending
+  changes](#pending-changes), it applies them, all or nothing (like **Apply**
+  there).
 - **Or choose yourself**: tick the steps (hostname, VLANs, Wi-Fi networks,
   channels and transmit power, usteer, cron jobs) and the APs (or **All APs**),
   then **Apply selected**. It runs them whether they changed or not; nothing

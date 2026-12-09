@@ -165,7 +165,12 @@ announced itself couldn't be checked. On the AP, `cat /etc/config/umdns` shows
 the interface it announces on.
 
 **Apply fails on one AP.** The Output shows its steps and the error. The other
-APs are still updated; the failed one stays pending.
+APs are still updated; the failed one stays pending. An AP whose changes
+failed or cut it off goes back to its previous settings
+([Rollback](how-it-works.md#rollback)): the Output says *back with its
+previous settings*. When it says *not answering after the rollback time*,
+check its power and cable; restarting it also brings the previous settings
+back.
 
 **Saving is refused.** The message says what's wrong (and the field is outlined
 in red): fix it, or Discard.

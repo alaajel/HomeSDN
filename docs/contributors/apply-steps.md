@@ -66,9 +66,52 @@ Loads `network.json`, connects, and runs steps on the APs in parallel.
 | `select_devices(network, names)` | all APs, or the named ones (an unknown name is an error) |
 | `connect(manager, devices, skip_unreachable)` | connects to every AP first; the reachable ones, or `None` if one failed and not skipping |
 | `run_on_devices(steps, network, devices, manager, jobs=0)` | every step on every AP, `jobs` APs at a time (0: all at once); `{AP name: error}` |
+| `all_or_nothing(device_steps, network, manager)` | each AP its own steps, all at once: every AP is checked (`Guard.verify()`), then all are confirmed, or all undone when one failed; `(errors, kept, failed)`. Applying pending changes uses it (`jobs.start_commit()`) |
 
 The output of APs running in parallel is kept apart line by line
 (`_DeviceOutput`), so the log stays readable.
+
+Each AP's steps are wrapped in a rollback (`rollback.py`): prepared before the
+first step, confirmed after the last, undone when a step raises.
+
+## rollback.py
+
+An apply that cuts an AP off is undone by the AP. The AP side is
+`server/config/ap/homesdn-rollback`, a procd init script that `install(ssh)`
+copies to `/etc/init.d/` (only when it differs) and enables. Its commands:
+
+| Command | Does |
+|---|---|
+| `prepare SECONDS` | saves `/etc/config`, `/etc/umdns/homesdn.json`, `/etc/crontabs/root` and whether usteer is enabled (`/etc/homesdn-rollback/`, on flash) and starts the watchdog; when a rollback is already pending (an apply that was never confirmed), keeps the older saved settings |
+| `same` | `same` when nothing changed since `prepare` |
+| `check` | `ok` when the changes can be confirmed (`umdns stopped` when discovery ran before and doesn't now) |
+| `confirm` | `check`, then drops the saved settings (`confirmed`) |
+| `rollback` | the watchdog puts the saved settings back now |
+| `state` | `rollback-pending`, `rolled-back TIME` or `none` |
+
+The watchdog runs as a plain `sh` (not through `rc.common`, which holds the
+service's lock while a command runs). It puts the settings back when
+`/tmp/homesdn-rollback/alive` isn't touched for `SECONDS`, then sends a
+`config.change` event for every uci config that differed (what
+`reload_config` does) and restarts the network, firewall, umdns, cron and
+usteer. At boot (`START=11`, before the network), settings that were never
+confirmed (`/etc/homesdn-rollback/rollback-pending` still there, e.g. the AP was switched
+off during an apply) are put back. A restore deletes `/etc/homesdn-rollback/`
+only when it's done, so one cut short is done again at the next boot.
+
+| Function | Does |
+|---|---|
+| `seconds()` | `apply.rollback_s` from `data/settings.json` (0: off) |
+| `prepare(device, manager)` | installs it and saves the settings; a `Guard`, or `None` when off. Raises `rollback_prepare` when the AP can't save its settings (nothing was changed) |
+| `Guard.confirm()` | `verify()` then `commit()` |
+| `Guard.verify()` | after the steps: when something changed, waits `SETTLE` s, reconnects from scratch and asks the AP (`check`); undoes otherwise. The AP still keeps its saved settings |
+| `Guard.commit()` / `Guard.undo(why)` | the AP drops its saved settings (`confirm`) / puts them back |
+| `Guard.fail(error)` | a step raised: undoes now (or waits for the AP to do it) |
+
+While a rollback is pending, a thread touches `alive` every `ALIVE_EVERY` s over its own
+channel. An undo waits for the AP to be back and raises `ap_rolled_back`
+(previous settings back) or `ap_rollback_unknown` (not answering); either way
+the AP is listed as failed, so its changes stay pending.
 
 ## uci_util.py
 

@@ -39,7 +39,7 @@
 | `server/network/` | the scripts that configure an AP (one per step), SSH, `network.json` defaults |
 | `server/firmware/` | building images (OpenWrt's build server) and flashing |
 | `server/firmware_api.py` | the firmware page's side of it: what's built, build and flash jobs |
-| `server/config/` | the first-boot setup that goes into the images, the package lists |
+| `server/config/` | what runs on the APs: the first-boot setup that goes into the images, the rollback service (`ap/`); the package lists |
 | `server/project.toml`, `server/version.py` | name, version, license, the commit a package was made from |
 | `server/paths.py` | where `data/` and the other folders are |
 | `server/network/data_format.py` | the files in `data/`, the version of each, reading and writing them |
@@ -62,6 +62,16 @@ firewall zone must accept input, or HomeSDN would lock itself out. HomeSDN
 refuses a configuration that breaks these rules.
 
 ## Applying
+
+**Saving** in the web interface doesn't write `network.json`: the edits are
+kept as **pending changes** (`data/network.pending.json`, the config they were
+made on and the config as saved). What differs between the two is put on top
+of `network.json` as it is now, so what the server changed meanwhile (an
+adopted AP, a DHCP address that moved) stays. **Applying** them runs the steps
+on every AP they change at once, all or nothing (see [Rollback](#rollback)):
+only when every one of those APs took them, and can still be reached, are they
+written to `network.json`. Otherwise every AP goes back to its previous
+settings, `network.json` stays as it was, and the changes stay pending.
 
 **Apply** makes the APs match `network.json`, in **steps**, each a script in
 `server/network/`:
@@ -87,6 +97,48 @@ those APs.
 
 **Offline APs** are skipped and stay pending (unless you ask to stop when any AP
 is unreachable); apply them again when they're back.
+
+### Rollback
+
+A wrong setting can cut an AP off: a firewall zone that blocks SSH, a VLAN
+that takes the control plane away, a wrong address. Then the server can't
+reach it to fix it, and discovery can't find it. So every apply can be undone
+by the **AP itself**:
+
+1. Before changing anything, the server installs a small service on the AP
+   (`/etc/init.d/homesdn-rollback`, from `server/config/ap/`). The AP saves
+   its settings (`/etc/config`, the discovery file, the crontab, whether
+   usteer runs) and starts a watchdog.
+2. While the steps run, the server tells the AP every few seconds that it's
+   still there.
+3. When they're done and something changed, the server waits for the network
+   to settle, then connects again with a **new** connection (the way it reaches
+   the AP from now on) and confirms. The saved settings are dropped.
+
+The AP puts the saved settings back and restarts its network on its own
+(the saved copy is deleted after that; until then, a power cut in the middle
+just puts it back again at the next boot):
+
+- when it hasn't heard from the server for `apply.rollback_s` seconds (90 by
+  default, Settings > Server > *Applying*), including when the server stops in
+  the middle;
+- when it restarts before the changes were confirmed (switched off, a power
+  cut): the saved copy is on flash with a *rollback-pending* mark, which the AP checks
+  at boot, before its network starts. It starts with the saved settings;
+- when discovery (umdns) ran before and doesn't any more.
+
+A step that fails while the AP still answers is also undone at once: an
+apply is all of it, or none of it, on each AP. Applying pending changes goes
+further: all of it or none of it on **every** AP they change. Each AP is
+checked after its steps, but only confirmed once all of them were; when one
+fails, the others are told to go back too. The Output says what happened
+(*back with its previous settings*); the AP's changes stay pending: fix the
+settings and apply again. The AP's system log has it too
+(`logread | grep homesdn-rollback`).
+
+A change that moves an AP to an address the server doesn't know yet can't be
+confirmed, so it's undone. Change addresses in `network.json` first, or set
+`apply.rollback_s` to 0 for that apply.
 
 ## Status, history and roaming
 

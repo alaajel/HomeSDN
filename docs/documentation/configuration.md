@@ -421,6 +421,9 @@ to the file when it's created, so you can see them all. The file also holds
     "ssh": {
         "use_system_keys": false
     },
+    "apply": {
+        "rollback_s": 90
+    },
     "discovery": {
         "enabled": true,
         "query_interval_s": 60
@@ -493,6 +496,12 @@ can reach it ([Installation > Docker](installation.md#docker)).
 | `discovery.query_interval_s` | `60` | how often to search, in seconds (10-3600; the APs also announce themselves when they start) |
 | `server_id` | made once | this server's id, a random UUID: images built here announce it, so APs of another HomeSDN are told apart ([Discovery](firmware.md#discovery)). Not a setting: read-only on the Settings page, kept by saving and by Reset to defaults. Removing it makes a new one: the managed APs are given it the next time the server reaches them, but APs not adopted yet that were flashed before then count as another HomeSDN's until they're reflashed |
 | `ssh.use_system_keys` | `false` | after the server's own key, also try this machine's SSH keys (the agent, `~/.ssh`). Useful once, to reach APs that don't have the server's key yet: they get it then |
+
+### Applying
+
+| Option | Default | Allowed | What |
+|---|---|---|---|
+| `apply.rollback_s` | `90` | 0, or 30-3600 (whole) | an AP the server can't reach for this many seconds after an apply puts its previous settings back by itself ([Rollback](how-it-works.md#rollback)). **0**: no rollback |
 
 ### When settings take effect
 

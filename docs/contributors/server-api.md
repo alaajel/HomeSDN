@@ -233,14 +233,15 @@ the last admin. **HTTP** `DELETE /api/users/<name>`.
 
 #### `config(user)`
 
-`network.json`. **Needs** any permission. **Returns** the file's contents (no
-`data_version`), each AP with `host` (its control-plane address, worked out);
+`network.json` with the pending changes on it (`pending.merged()`). **Needs**
+any permission. **Returns** the contents (no `data_version`), each AP with `host` (its control-plane address, worked out);
 without `wifi` every password is `"********"`. **Raises** `Forbidden` for a
 user with no permissions. **HTTP** `GET /api/config`.
 
 #### `save_config(user, new)`
 
-Saves a whole new `network.json`.
+Saves a whole new `network.json` as **pending changes** (`pending.store()`):
+`network.json` is written by `apply(changed=True)`.
 0. Each part must have the right type (`check_shape()`, `SHAPE` in
    `network_config.py`): a wrong one is refused first with `config_type_*` and
    its `path`.
@@ -249,8 +250,8 @@ Saves a whole new `network.json`.
 2. `"********"` passwords are put back; a new AP type must be an OpenWrt device.
 3. The permissions it needs come from what differs
    (`network_config.required_permissions()`).
-4. It's checked (`validate_config()`) and written; what was applied follows
-   renamed and removed APs.
+4. It's checked (`validate_config()`) and kept in
+   `data/network.pending.json` with the `network.json` it was made on.
 
 - **Needs** what the change touches: `vlans`, `wifi`, `access-points`,
   `channels`, `roaming`, cron jobs `admin`.
@@ -399,13 +400,26 @@ itself, each `{"name", "flashed", "state", "detail", "detail_code",
 
 Starts an apply job. **Needs** `apply`.
 - `changed`: what changed since the last apply, each AP with only its steps;
-  otherwise `steps` on `devices` (`[]`: every AP). `skip_unreachable`:
+  otherwise `steps` on `devices` (`[]`: every AP, with `network.json` as it
+  is). With pending changes, `changed` applies those instead
+  (`jobs.start_commit()`): on the APs they change (`_affected()`: a step whose
+  fingerprint they change), all or nothing (`runner.all_or_nothing()`), then
+  writes them to `network.json` (what was applied follows renamed and removed
+  APs). Nothing for an AP: written at once (`{"id": None, "saved": True}`).
+  Rollback off (`apply.rollback_s` 0): written first, then applied as before. `skip_unreachable`:
   offline APs are skipped and stay pending (`None`: yes); `False`: stop.
 - **Returns** the job.
 - **Raises** `Problem` when nothing changed, for unknown steps or APs, or
   `steps` / `devices` that aren't lists of names (`names_invalid`); `Busy`
   when a job runs.
 - **HTTP** `POST /api/jobs`.
+
+#### `pending_edits(user)` / `discard_edits(user)`
+
+The pending changes: `{"pending", "by", "time", "diff"` (`pending.describe()`:
+`path`, `kind` added / removed / changed, `old`, `new`, or `secret`), `"aps"`,
+`"reasons"}`. Discarding needs every permission the changes need. **HTTP**
+`GET /api/pending`, `DELETE /api/pending`.
 
 #### `job(user, job_id, offset=0)`
 

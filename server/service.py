@@ -20,6 +20,7 @@ into its own form (JSON and HTTP codes for the web).
 user: who asks: a user name, "" when login is off (--no-login and no users),
 None when not logged in (only login / setup / me work then).
 """
+import copy
 import os
 import re
 import sys
@@ -35,6 +36,8 @@ import changes
 import firmware_api
 import known_hosts
 import paths
+import pending
+import rollback
 import settings
 import ssh_identity
 import tracker as tracker_module
@@ -43,8 +46,8 @@ from auth import load_users
 from channel_plan import plan_channels, radio_capabilities, result_to_json
 from device_info import detect_radios
 from jobs import STEPS
-from network_config import (check_ap_types, check_shape, match_by, read_config, redact, required_permissions,
-                            unredact, write_config)
+from network_config import (apply_wifi_defaults, check_ap_types, check_shape, match_by, read_config, redact,
+                            required_permissions, unredact, validate_config, write_config)
 from runner import select_devices
 from uci_util import run
 import usteer
@@ -342,19 +345,27 @@ class Server:
         # every tab uses it, but a user without any permission sees nothing
         if not any(self.can(user, n) for n in auth_module.PERMISSIONS):
             raise Forbidden("any", "you have no permissions yet", code="no_permissions")
-        cfg = read_config()
+        cfg = self._edited()[1]            # with the pending changes: what the tabs edit
         return cfg if self.can(user, "wifi") else redact(cfg)
 
+    def _edited(self):
+        """(network.json, network.json with the pending changes on it, the
+        pending file's data or None)."""
+        current = read_config()
+        data = pending.load()
+        return current, fill_hosts(pending.merged(current, data)), data
+
     def save_config(self, user, new):
-        """Save a new network.json: hidden passwords put back, AP types
-        checked, then only what this user may change."""
+        """Save edits as pending changes (pending.py): hidden passwords put
+        back, AP types checked, then only what this user may change. Apply
+        writes them to network.json."""
         if not isinstance(new, dict):
             raise Problem("config_not_object", "the config must be a JSON object")
         check_shape(new)                   # before anything reads it
         fill_hosts(new)
-        old = read_config()
+        current, old, _ = self._edited()
         if self.discovery:
-            self.discovery.keep_moves(new, old)     # an AP that moved (DHCP) since the page loaded
+            self.discovery.keep_moves(new, current)     # an AP that moved (DHCP) since the page loaded
             fill_hosts(new)
         try:
             unredact(new, old)
@@ -366,11 +377,62 @@ class Server:
         if missing:
             raise Forbidden(missing)
         try:
-            write_config(new)
+            validate_config(new)
+            apply_wifi_defaults(new)
         except (TypeError, KeyError, AttributeError) as e:
             raise Problem("config_invalid", str(e), detail=str(e)) from None
-        changes.follow_names(old, new)     # renamed / removed APs: what was applied (and "flashed") follows
+        pending.store(current, new, _who(user))
+
+    def _write_edits(self, data):
+        """The pending changes (data: the pending file's) into network.json."""
+        current = read_config()
+        new = fill_hosts(pending.merged(current, data))
+        write_config(new)
+        changes.follow_names(current, new)     # renamed / removed APs: what was applied (and "flashed") follows
+        if pending.load() == data:            # (not when edits were saved meanwhile: they stay pending)
+            pending.clear()
         self.monitor.poke()
+
+    def _affected(self, current, new, codes=None):
+        """{AP name: {step: reason}}: the APs the pending changes change, with
+        everything pending on them."""
+        todo = changes.detect(new, list(STEPS), self.monitor.get(), codes=codes)
+        before = {d["name"]: d for d in current["access-points"]}
+        out = {}
+        for d in new["access-points"]:
+            steps = todo.get(d["name"])
+            old = before.get(d["name"])
+            if steps and (old is None or any(changes.fingerprint(s, d, new) != changes.fingerprint(s, old, current)
+                                             for s in steps)):
+                out[d["name"]] = steps
+        if codes is not None:
+            for n in [n for n in codes if n not in out]:
+                del codes[n]
+        return out
+
+    def pending_edits(self, user):
+        """The pending changes: what they change in network.json ("diff",
+        pending.describe) and on which APs ("aps": {AP: {step: reason}})."""
+        if not any(self.can(user, n) for n in auth_module.PERMISSIONS):
+            raise Forbidden("any", "you have no permissions yet", code="no_permissions")
+        current, new, data = self._edited()
+        diff = pending.describe(current, new) if data else []
+        if not diff:
+            return {"pending": False, "diff": [], "aps": {}, "reasons": {}}
+        reasons = {}
+        aps = self._affected(current, new, reasons)
+        return {"pending": True, "by": data.get("by"), "time": data.get("time"), "diff": diff,
+                "aps": aps, "reasons": reasons}
+
+    def discard_edits(self, user):
+        """Drop the pending changes (only someone who may make them all)."""
+        current, new, data = self._edited()
+        if not data:
+            return
+        missing = {n for n in required_permissions(current, new) if not self.can(user, n)}
+        if missing:
+            raise Forbidden(missing)
+        pending.clear()
 
     # ---------- status and history ----------
 
@@ -657,6 +719,9 @@ class Server:
         skip = True if skip_unreachable is None else bool(skip_unreachable)
         steps, devices = _names(steps, "steps"), _names(devices, "devices")
         if changed:
+            current, new, data = self._edited()
+            if data and pending.describe(current, new):
+                return self._apply_edits(current, new, data)
             todo = changes.detect(read_config(), list(STEPS), self.monitor.get())
             if not todo:
                 raise Problem("nothing_changed", "nothing changed since the last apply")
@@ -664,6 +729,27 @@ class Server:
         devices = devices or []
         select_devices(read_config(), devices)  # unknown names -> error
         return self.jobs.start(steps or [], devices, skip).to_dict()
+
+    def _apply_edits(self, current, new, data):
+        """Apply the pending changes: on the APs they change, all or nothing,
+        then into network.json. Changes no AP uses are saved at once. Without
+        the rollback (apply.rollback_s 0) they can't be undone on the APs:
+        network.json is written first, then applied like before."""
+        try:
+            validate_config(copy.deepcopy(new))
+        except (TypeError, KeyError, AttributeError) as e:
+            raise Problem("config_invalid", str(e), detail=str(e)) from None
+        aps = self._affected(current, new)
+        if not aps or not rollback.seconds():
+            if self.jobs.current and self.jobs.current.status == "running":
+                raise Busy("job_running", "another job is still running")
+            self._write_edits(data)
+            if not aps:
+                return {"id": None, "status": "ok", "saved": True}
+            todo = changes.detect(read_config(), list(STEPS), self.monitor.get())
+            return self.jobs.start([], [], True, groups=changes.plan(todo, list(STEPS))).to_dict()
+        return self.jobs.start_commit(new, current, changes.plan(aps, list(STEPS)),
+                                      lambda: self._write_edits(data)).to_dict()
 
     def job(self, user, job_id, offset=0):
         self.need(user, "apply", "firmware")

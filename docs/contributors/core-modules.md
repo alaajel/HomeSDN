@@ -122,6 +122,23 @@ What needs applying (the *Apply changes* button).
 | `mark_adopted(name)` | an adopted AP: everything is to be set up |
 | `wifi_steps(device, network)` | the AP's wifi entries, `wifi:<section>` per band of each network |
 
+## pending.py
+
+Saved edits that aren't in `network.json` yet: `data/network.pending.json`
+(`{"base", "config", "by", "time"}`). The edits are `diff(base, config)`, put
+onto `network.json` as it is now (`merged()`), so what the server changed
+meanwhile stays. Lists of named objects (`access-points`, `wifi-networks`) are
+compared by name; other lists as a whole.
+
+| Function | Does |
+|---|---|
+| `load()` | the file's data, or `None` |
+| `store(base, config, who)` | keeps the edits (nothing pending when they're the same) |
+| `clear()` | drops them |
+| `merged(current, data=None)` | `current` with the edits on it |
+| `diff(old, new)` / `patch(current, edits)` | `[(path, old, new)]` / applied to a copy (an object removed meanwhile isn't brought back) |
+| `describe(current, new)` | the edits for the page: `[{"path", "kind", "old", "new"}]`, passwords only `"secret": true` |
+
 ## jobs.py
 
 **`JobRunner`** runs one job at a time in the background:
@@ -129,6 +146,7 @@ What needs applying (the *Apply changes* button).
 | Method | Does |
 |---|---|
 | `start(steps, devices, skip_unreachable, groups=None)` | an apply job: steps on APs, or (`groups`) different steps on different APs; records what was applied |
+| `start_commit(network, old, groups, on_success)` | applies pending changes all or nothing (`runner.all_or_nothing()`); every AP in `groups` must be reachable; `on_success()` (writes `network.json`) only when every AP kept them, then records what was applied |
 | `start_task(title, devices, fn, code=None, **params)` | any other work (build, flash) as a job: `fn()` runs in the background and returns `True` when it went well; `code`, `params`: its title for the page (`task`) |
 | `get(job_id)`, `current` | a job; the one running or last run |
 

@@ -252,6 +252,22 @@ table.hist tr.new td { animation: hist-new 4s ease-out; }
 .changes { display: flex; flex-direction: column; gap: 6px; margin-bottom: 10px; }
 .change-row { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 6px; font-size: 13px; }
 .change-row b { margin-right: 4px; }
+
+/* Pending changes */
+.tab-count:empty { display: none; }
+.tab-count { margin-left: 4px; font-size: 11px; font-weight: 600; padding: 0 6px; border-radius: 9px;
+  background: var(--warn); color: #fff; }
+.pending-panel { max-width: 900px; }
+.pending-diff h3 { margin: 14px 0 4px; font-size: 14px; }
+.pending-diff table { width: 100%; border-collapse: collapse; font-size: 13px; }
+.pending-diff td { padding: 3px 6px; border-top: 1px solid var(--border); vertical-align: top; overflow-wrap: anywhere; }
+.pending-diff td.what { width: 35%; }
+.pending-diff .old { color: var(--bad); text-decoration: line-through; }
+.pending-diff .new { color: var(--ok); }
+.pending-diff .tag.added { color: var(--ok); border-color: var(--ok); }
+.pending-diff .tag.removed { color: var(--bad); border-color: var(--bad); }
+.pending-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 14px; }
+.warn-text { color: var(--warn); }
 #tab-apply h2.or { margin-top: 22px; padding-top: 14px; border-top: 1px solid var(--border); }
 #run-changed { width: 100%; }
 

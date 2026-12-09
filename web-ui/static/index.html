@@ -36,6 +36,7 @@
     <button data-tab="devices" data-group="network">Devices</button>
     <button data-tab="channels" data-group="network">Channels</button>
     <button data-tab="usteer" data-group="network">Roaming</button>
+    <button data-tab="pending" data-group="apply">Pending changes <span id="pending-n" class="tab-count"></span></button>
     <button data-tab="apply" data-group="apply">Apply</button>
     <button data-tab="firmware" data-group="firmware">Firmware</button>
     <button data-tab="settings" data-group="settings">Server</button>
@@ -132,7 +133,7 @@
   <!-- Wi-Fi networks -->
   <section id="tab-wifi" class="tab">
     <div class="toolbar">
-      <p class="muted">Each row is one network, on the bands ticked. On the APs each band is its own section: the network's name for its first band, name_2ghz, name_5ghz or name_6ghz for the others. Changes are saved to network.json; use Apply to push them to the APs.</p>
+      <p class="muted">Each row is one network, on the bands ticked. On the APs each band is its own section: the network's name for its first band, name_2ghz, name_5ghz or name_6ghz for the others. Saved changes wait in Pending changes; Apply puts them on the APs.</p>
       <div class="right"><button id="wifi-add">Add network</button></div>
     </div>
     <div class="panel defaults-panel">
@@ -501,14 +502,34 @@
   </section>
 
   <!-- Apply -->
+  <!-- Pending changes: saved edits that aren't in network.json yet (server/pending.py) -->
+  <section id="tab-pending" class="tab">
+    <div class="panel pending-panel">
+      <h2>Pending changes</h2>
+      <p class="muted small">Saving keeps your edits here. <b>Apply</b> puts them on the APs they change, all
+        or nothing: if one of those APs fails or can't be reached afterwards, every AP goes back to its previous
+        settings and network.json isn't changed. Only when all of them took the changes are they saved to network.json.</p>
+      <p id="pending-unsaved" class="warn-text small" hidden>⚠ You also have unsaved edits: Apply saves them first.</p>
+      <div id="pending-meta" class="muted small"></div>
+      <div id="pending-diff" class="pending-diff"><p class="muted small">checking…</p></div>
+      <h2>On the APs</h2>
+      <div id="pending-aps" class="changes"></div>
+      <div class="pending-actions">
+        <button id="pending-apply" class="primary">Apply</button>
+        <button id="pending-discard">Discard pending changes</button>
+      </div>
+    </div>
+  </section>
   <section id="tab-apply" class="tab">
     <div class="apply-grid">
       <div class="panel">
         <h2>Changes since the last apply</h2>
         <div id="auto-setup" class="changes" hidden></div>
         <div id="changes" class="changes"><p class="muted small">checking…</p></div>
+        <p id="apply-has-pending" class="warn-text small" hidden></p>
         <button id="run-changed" class="primary">Apply changes</button>
-        <p class="muted small">Only the steps that changed, only on the APs they affect. Unsaved edits are saved first.</p>
+        <p class="muted small">Only the steps that changed, only on the APs they affect. Unsaved edits are saved
+          first; pending changes are applied all or nothing (see Pending changes).</p>
         <h2 class="or">Or choose yourself</h2>
         <h2>What</h2>
         <div id="steps" class="checks"></div>
@@ -517,7 +538,8 @@
         <div id="apply-devices" class="checks"></div>
         <label class="check" title="off: offline APs are skipped and stay pending, the others are updated"><input type="checkbox" id="need-all"> Only when every AP is reachable</label>
         <button id="run">Apply selected</button>
-        <p class="muted small">Runs the chosen steps on the chosen APs, changed or not (nothing is restarted where nothing changes).</p>
+        <p class="muted small">Runs the chosen steps on the chosen APs, changed or not (nothing is restarted where nothing changes),
+          with network.json as it is: pending changes aren't included.</p>
       </div>
       <div class="panel log-panel">
         <h2>Output <span id="job-status" class="badge"></span></h2>
@@ -537,7 +559,7 @@
 <div id="savebar" hidden>
   <span>Unsaved changes</span>
   <button id="discard">Discard</button>
-  <button id="save" class="primary">Save</button>
+  <button id="save" class="primary" title="keep them as pending changes (Apply puts them on the APs)">Save</button>
 </div>
 <div id="toast" role="status" aria-live="polite" hidden></div>
 

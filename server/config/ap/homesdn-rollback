@@ -1,0 +1,201 @@
+#!/bin/sh /etc/rc.common
+# SPDX-License-Identifier: AGPL-3.0-only
+
+# HomeSDN rollback: changes that cut this AP off from the server are undone
+# here, by the AP itself. The server installs this before an apply and runs
+# (server/network/rollback.py):
+#   prepare SECONDS  save the settings now; they are put back when the server
+#                 isn't heard from (it touches $RUN/alive) for SECONDS
+#   same          "same" when nothing changed since prepare, else "changed"
+#   check         "ok" when the changes can be confirmed (else why not)
+#   confirm       the changes are good: the saved settings are dropped
+#   rollback      put the saved settings back now
+#   state         rollback-pending / rolled-back TIME / none
+# At boot, settings that were never confirmed are replaced by the saved ones
+# before the network starts.
+
+START=11
+USE_PROCD=1
+EXTRA_COMMANDS="prepare same check confirm rollback state"
+
+SAVED=/etc/homesdn-rollback       # on flash: kept when the AP restarts
+RUN=/tmp/homesdn-rollback
+# what the apply steps change (with the uci configs: usteer on or off)
+FILES="config umdns/homesdn.json crontabs/root"
+
+say() {
+    logger -t homesdn-rollback "$*"
+}
+
+files() {
+    cd /etc && for f in $FILES; do [ -e "$f" ] && echo "$f"; done
+}
+
+sums() {
+    (cd /etc && find $(files) -type f 2>/dev/null | sort | xargs md5sum 2>/dev/null)
+    [ -x /etc/init.d/usteer ] && /etc/init.d/usteer enabled && echo "usteer enabled"
+}
+
+save() {
+    rm -rf "$SAVED" && mkdir -p "$SAVED" || return 1
+    (cd /etc && tar -czf "$SAVED/settings.tgz" $(files)) || return 1
+    sums > "$SAVED/sums"
+    [ -x /etc/init.d/umdns ] && /etc/init.d/umdns running && touch "$SAVED/umdns"
+    sync
+}
+
+restore() {
+    [ -f "$SAVED/settings.tgz" ] || return 1
+    mkdir -p "$RUN"
+    rm -rf /tmp/.uci                      # changes not committed yet
+    local list f
+    list=$(tar -tzf "$SAVED/settings.tgz")
+    # the uci configs that differ from the saved ones: their services are reloaded (reload_all)
+    { sums; cat "$SAVED/sums"; } | sort | uniq -u | sed -n 's#.* config/##p' | sort -u > "$RUN/changed"
+    # files made since are removed: only the saved ones stay
+    for f in /etc/config/* /etc/umdns/homesdn.json /etc/crontabs/root; do
+        [ -e "$f" ] || continue
+        echo "$list" | grep -qx "${f#/etc/}" || rm -f "$f"
+    done
+    (cd /etc && tar -xzf "$SAVED/settings.tgz") || return 1
+    if [ -x /etc/init.d/usteer ]; then
+        if grep -qx "usteer enabled" "$SAVED/sums"; then
+            /etc/init.d/usteer enable
+        else
+            /etc/init.d/usteer disable
+        fi
+    fi
+    # done: the saved copy goes (only now: a power cut before this restores it again at boot)
+    rm -rf "$SAVED"
+    date +%s > "$RUN/rolled-back"
+    sync
+}
+
+reload_all() {
+    local p
+    # what reload_config does, for the configs the rollback changed (its own
+    # list only knows the changes since it last ran)
+    for p in $(cat "$RUN/changed" 2>/dev/null); do
+        ubus call service event "{\"type\":\"config.change\",\"data\":{\"package\":\"$p\"}}"
+    done
+    /etc/init.d/system reload
+    /etc/init.d/network restart           # wifi too
+    /etc/init.d/firewall restart 2>/dev/null
+    for s in umdns cron usteer; do
+        [ -x "/etc/init.d/$s" ] || continue
+        if "/etc/init.d/$s" enabled; then
+            "/etc/init.d/$s" restart
+        else
+            "/etc/init.d/$s" stop
+        fi
+    done 2>/dev/null
+}
+
+watch() {
+    local limit left
+    limit=$(cat "$SAVED/seconds" 2>/dev/null)
+    limit=${limit:-90}
+    left=$limit
+    while [ -f "$SAVED/rollback-pending" ]; do
+        if [ -f "$RUN/now" ]; then
+            say "asked to put the saved settings back"
+            left=0
+        elif [ -f "$RUN/alive" ]; then
+            rm -f "$RUN/alive"
+            left=$limit
+        fi
+        if [ "$left" -le 0 ]; then
+            [ -f "$RUN/now" ] || say "no word from the server for $limit s: putting the saved settings back"
+            rm -f "$RUN/now"
+            if restore; then
+                reload_all
+                say "the saved settings are back"
+                return 0
+            fi
+            say "can't put the saved settings back"
+            rm -f "$SAVED/rollback-pending"
+            return 1
+        fi
+        sleep 5
+        left=$((left - 5))
+    done
+}
+
+prepare() {
+    mkdir -p "$RUN" || exit 1
+    rm -f "$RUN/rolled-back" "$RUN/now"
+    if [ -f "$SAVED/rollback-pending" ]; then
+        # an apply that was never confirmed: its saved settings stay the ones to go back to
+        echo "rollback-pending (kept)"
+    else
+        save || { echo "can't save the settings"; exit 1; }
+        echo rollback-pending
+    fi
+    echo "${1:-90}" > "$SAVED/seconds"
+    touch "$RUN/alive" "$SAVED/rollback-pending"
+    sync                                  # on flash before any change: a power cut still finds it
+    start
+}
+
+same() {
+    if [ -f "$SAVED/sums" ] && [ "$(sums)" = "$(cat "$SAVED/sums")" ]; then
+        echo same
+    else
+        echo changed
+    fi
+}
+
+check() {
+    if [ ! -f "$SAVED/rollback-pending" ]; then
+        [ -f "$RUN/rolled-back" ] && echo rolled-back || echo "no rollback pending"
+    elif [ -f "$SAVED/umdns" ] && ! /etc/init.d/umdns running; then
+        echo "umdns stopped"
+    else
+        echo ok
+    fi
+}
+
+confirm() {
+    local why
+    why=$(check)
+    [ "$why" = ok ] || { echo "$why"; return 0; }
+    rm -f "$SAVED/rollback-pending"
+    stop
+    rm -rf "$SAVED" "$RUN"
+    echo confirmed
+}
+
+rollback() {
+    [ -f "$SAVED/rollback-pending" ] || { echo "nothing saved"; return 1; }
+    mkdir -p "$RUN" && touch "$RUN/now"
+    start
+    echo rolling-back
+}
+
+state() {
+    if [ -f "$SAVED/rollback-pending" ]; then
+        echo rollback-pending
+    elif [ -f "$RUN/rolled-back" ]; then
+        echo "rolled-back $(cat "$RUN/rolled-back")"
+    else
+        echo none
+    fi
+}
+
+start_service() {
+    [ -f "$SAVED/rollback-pending" ] || return 0
+    procd_open_instance
+    # a plain shell, not through rc.common: that holds the service's lock
+    # while a command runs, and the other commands would wait for it
+    procd_set_param command /bin/sh /etc/init.d/homesdn-rollback watch
+    procd_close_instance
+}
+
+boot() {
+    [ -f "$SAVED/rollback-pending" ] || return 0
+    say "started with changes that were never confirmed: putting the saved settings back"
+    restore && /etc/init.d/system reload
+}
+
+# the watchdog (start_service): run as a plain shell script
+[ -z "$initscript" ] && [ "$1" = watch ] && watch

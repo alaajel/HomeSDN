@@ -14,8 +14,9 @@ usteer uses it to steer clients.
 **Adopt**: Taking a discovered AP into HomeSDN (Network > Devices >
 *Discovered*): it's added to `network.json` and set up by itself.
 
-**Apply**: Pushing what's saved in `network.json` to the APs. *Apply changes*
-pushes only what changed.
+**Apply**: Pushing the changes to the APs. *Apply changes* pushes only what
+changed; [pending changes](#pending-changes) are written to `network.json` only
+once every AP they change took them.
 
 **Band steering**: Moving dual-band clients from 2.4 GHz to 5 GHz when their
 signal is good enough.
@@ -56,6 +57,10 @@ changed one (except right after its own flash).
 without a DNS server (224.0.0.251, port 5353). OpenWrt's `umdns` does it on the APs.
 
 **OpenWrt**: The Linux system the APs run.
+
+**Pending changes**: Edits that were saved but aren't in `network.json` yet
+(`data/network.pending.json`): see them in Apply > Pending changes, then apply
+them (all or nothing) or discard them.
 
 **Profile / type**: OpenWrt's id of a device model, e.g.
 `tplink_archer-c6-v2`; needed to build its firmware.

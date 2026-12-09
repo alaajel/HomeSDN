@@ -15,7 +15,8 @@ import apply as apply_script
 import progress
 import changes
 import wifi_partial
-from runner import load_network, run_steps
+from runner import _run_device, all_or_nothing, connect, load_network, run_steps
+from ssh_manager import SSHSessionManager
 from problem import Busy, Problem, coded
 
 # step name -> function, in the same order apply.py runs them
@@ -170,7 +171,37 @@ class JobRunner:
         threading.Thread(target=self._run, args=(job,), daemon=True).start()
         return job
 
+    def start_commit(self, network, old, groups, on_success):
+        """Apply edits that aren't in network.json yet (pending.py) all or
+        nothing: groups ({"steps", "devices"}) for the APs they change, with
+        network (the edited config). Only when every one of them kept the
+        changes is on_success() called (it writes network.json); otherwise
+        they all go back and network.json stays (old: as it is)."""
+        steps = [s for s in STEPS if any(s == x.split(":")[0] for g in groups for x in g["steps"])]
+        with self._lock:
+            if self.current and self.current.status == "running":
+                raise Busy("job_running", "another job is still running")
+            job = Job(next(self._ids), steps, [d for g in groups for d in g["devices"]], False, groups)
+            job.commit = (network, old, on_success)
+            self.jobs[job.id] = job
+            self.current = job
+        threading.Thread(target=self._run, args=(job,), daemon=True).start()
+        return job
+
     def _run(self, job):
+        if getattr(job, "commit", None):
+            ok = False
+            with OUTPUT.to(job):
+                try:
+                    ok = self._commit(job, *job.commit)
+                except Exception:
+                    job.write(traceback.format_exc())
+            job.exit_code = 0 if ok else 1
+            job.status = "ok" if ok else "failed"
+            job.finished = time.time()
+            if self.on_finish:
+                self.on_finish(job)
+            return
         if getattr(job, "task", None):
             ok = False
             job.progress = {"label": "starting", **coded("progress_starting"), "value": 0.0, "busy": True}
@@ -206,19 +237,51 @@ class JobRunner:
         if self.on_finish:
             self.on_finish(job)
 
+    def _commit(self, job, network, old, on_success):
+        """The edits on every AP they change, all or nothing (start_commit)."""
+        steps = {n: g["steps"] for g in job.groups for n in g["devices"]}
+        devices = {d["name"]: d for d in network["access-points"]}
+        targets = [devices[n] for n in steps]
+        print(f"applying the pending changes to {', '.join(steps)}: all of them keep them, or none does")
+        manager = SSHSessionManager()
+        try:
+            if connect(manager, targets) is None:
+                print("Nothing was changed: the changes stay pending. Every AP they change must be "
+                      "reachable to apply them.")
+                return False
+            errors, kept, failed = all_or_nothing([(devices[n], _step_functions(steps[n])) for n in steps],
+                                          network, manager)
+            if errors and kept:
+                # failed while being confirmed, after the others were: they get the old settings again
+                print(f"{', '.join(kept)} kept the changes before {', '.join(errors)} failed: "
+                      "applying the previous settings to them again")
+                before = {d["name"]: d for d in old["access-points"]}
+                for name in kept:
+                    if name in before:
+                        try:
+                            _run_device(_step_functions(steps[name]), old, before[name], manager)
+                        except Exception as e:
+                            print(f"[{name}]: ERROR {e}")
+            if errors:
+                others = [n for n in errors if n not in failed]
+                print(f"done: {', '.join(failed)} failed, so the changes were undone on every AP"
+                      + (f" ({', '.join(others)} too)" if others else "")
+                      + ". network.json wasn't changed; the changes stay pending: fix them and apply again")
+                return False
+        finally:
+            manager.close_all()
+        on_success()
+        for g in job.groups:
+            changes.record(network, g["devices"], g["steps"])
+        print(f"done: every AP kept the changes ({', '.join(steps)}); saved to network.json")
+        return True
+
     def _run_group(self, job, group):
         """One run_steps call; then remember what was applied to which APs."""
         argv = list(group["devices"]) + ["--config", str(paths.CONFIG_PATH)]
         if job.skip_unreachable:
             argv.append("--skip-unreachable")
-        steps = []
-        wifi_names = [s[5:] for s in group["steps"] if s.startswith("wifi:")]
-        for s in group["steps"]:
-            if s.startswith("wifi:"):
-                if s[5:] == wifi_names[0]:          # one step for all the changed networks
-                    steps.append(wifi_partial.make_step(wifi_names))
-            else:
-                steps.append(STEPS[s])
+        steps = _step_functions(group["steps"])
         try:
             network = load_network(paths.CONFIG_PATH)   # the config this run uses
         except Exception:
@@ -245,3 +308,17 @@ class JobRunner:
 
     def get(self, job_id):
         return self.jobs.get(job_id)
+
+
+def _step_functions(names):
+    """Step names ("vlans", "wifi:<network>", ...) -> the step functions (the
+    wifi networks as one step)."""
+    steps = []
+    wifi_names = [s[5:] for s in names if s.startswith("wifi:")]
+    for s in names:
+        if s.startswith("wifi:"):
+            if s[5:] == wifi_names[0]:          # one step for all the changed networks
+                steps.append(wifi_partial.make_step(wifi_names))
+        else:
+            steps.append(STEPS[s])
+    return steps

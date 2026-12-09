@@ -29,6 +29,8 @@ Read when the server starts: restart it after editing.
     firmware.downloads_url        where the OpenWrt versions and device lists come from
     firmware.build_url            the build server (ASU) that builds the images
     ssh.use_system_keys           also log in to the APs with this PC's SSH keys (agent, ~/.ssh)
+    apply.rollback_s              an AP the server can't reach for this long after an apply puts its
+                                  previous settings back by itself (0: no rollback; network/rollback.py)
 
 And "server_id", not a setting: this server's id (a UUID, made once; see
 network/server_id.py). Not editable: saving and Reset to defaults keep it.
@@ -67,6 +69,8 @@ DEFAULTS = {
                  "downloads_url": "https://downloads.openwrt.org",
                  "build_url": "https://sysupgrade.openwrt.org"},
     "ssh": {"use_system_keys": False},
+    # an apply that cuts an AP off is undone by the AP (network/rollback.py)
+    "apply": {"rollback_s": 90},
     "discovery": {"enabled": True, "query_interval_s": 60},
 }
 
@@ -151,6 +155,7 @@ LIMITS = {
     "firmware.setup_tries": (1, 100),
     "firmware.new_key_hours": (0.05, 168),
     "discovery.query_interval_s": (10, 3600),
+    "apply.rollback_s": (0, 3600),           # 0 = no rollback
 }
 # what only takes effect after a restart of the server
 RESTART_NEEDED = ("listen",)
@@ -175,8 +180,11 @@ def validate(given, check_listen=None):
         raise Problem("idle_hours_invalid", "sessions.idle_hours must be 0 (never) or at least 0.1 (6 minutes)")
     if 0 < new["sessions"]["max_days"] < 0.1:
         raise Problem("max_days_invalid", "sessions.max_days must be 0 (no limit) or at least 0.1 (2.4 hours)")
+    if 0 < new["apply"]["rollback_s"] < 30:
+        raise Problem("rollback_s_invalid", "apply.rollback_s must be 0 (no rollback) or at least 30 seconds "
+                      "(the APs' network restarts take that long)")
     for k in ("login.max_fails", "login.lock_seconds", "login.min_password", "history.keep_days",
-              "firmware.setup_tries"):
+              "firmware.setup_tries", "apply.rollback_s"):
         a, b = k.split(".")
         if new[a][b] != int(new[a][b]):
             raise Problem("setting_whole", f"{k} must be a whole number", option=k)

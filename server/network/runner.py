@@ -25,6 +25,7 @@ from device_info import get_device_info
 from ssh_manager import SSHSessionManager
 from vlans import fill_hosts, validate_vlans
 from problem import Problem
+import rollback
 
 # all data (network.json, history, users) lives in <repo>/data
 DATA_DIR = Path(__file__).resolve().parents[2] / "data"     # server/network/ -> the repo
@@ -114,9 +115,90 @@ class _DeviceOutput:
 
 def _run_device(steps, network, device, manager):
     info = get_device_info(device, manager.get_session_by_device(device))
-    for step in steps:
-        # fresh session per step: reconnects if a network restart dropped it
-        step(device, manager.get_session_by_device(device), network, info)
+    # the AP saves its settings: it goes back to them when the changes cut it off (rollback.py)
+    guard = rollback.prepare(device, manager)
+    try:
+        for step in steps:
+            # fresh session per step: reconnects if a network restart dropped it
+            step(device, manager.get_session_by_device(device), network, info)
+    except Exception as e:
+        if guard:
+            guard.fail(e)
+        raise
+    if guard:
+        guard.confirm()
+
+
+def all_or_nothing(device_steps, network, manager):
+    """Run each AP's own steps ([(device, [steps])], all at once) so that
+    either every AP keeps its changes or none does: each AP is checked over a
+    new connection after its steps, and only when all of them are fine are
+    the changes confirmed; otherwise every AP puts its saved settings back
+    (rollback.py). Needs the rollback on (apply.rollback_s > 0). Returns
+    ({device name: error}, [names of the APs that kept their changes],
+    [names of the APs that failed themselves (the others in errors were
+    undone because of them)]): no errors, or none kept, unless an AP failed
+    while being confirmed (rare: the others were confirmed already)."""
+    errors, guards, kept = {}, {}, []
+    out = _DeviceOutput(sys.stdout)
+    lock = threading.Lock()
+
+    def per_device(fn):
+        def wrapped(item):
+            device = item[0]
+            out.set_device(device["name"])
+            try:
+                fn(*item)
+            except Exception as e:
+                print(f"ERROR {e}")
+                with lock:
+                    errors[device["name"]] = e
+            finally:
+                if out.local.buf:
+                    print()
+                out.local.name = None
+        return wrapped
+
+    def change(device, steps):
+        print(f"updating ({device['host']})")
+        info = get_device_info(device, manager.get_session_by_device(device))
+        guard = rollback.prepare(device, manager)
+        if guard is None:
+            raise Problem("rollback_off", "apply.rollback_s is 0: changes can't be applied all or nothing")
+        with lock:
+            guards[device["name"]] = guard
+        try:
+            for step in steps:
+                step(device, manager.get_session_by_device(device), network, info)
+        except Exception as e:
+            guard.fail(e)
+            raise
+        guard.verify()
+        print("changed, waiting for the other APs")
+
+    def finish(device, failed):
+        guard = guards[device["name"]]
+        if failed:
+            guard.undo(f"{', '.join(failed)} failed: undone here too")
+        guard.commit()
+        with lock:
+            kept.append(device["name"])
+
+    def run(fn, items):
+        with ThreadPoolExecutor(max_workers=max(1, len(items))) as pool:
+            list(pool.map(per_device(fn), items))
+
+    print("=================================")
+    saved, sys.stdout = sys.stdout, out
+    try:
+        run(change, list(device_steps))
+        failed = sorted(errors)
+        # every AP that changed: confirm all, or undo all
+        run(finish, [(d, failed) for d, _ in device_steps if d["name"] in guards and d["name"] not in errors])
+    finally:
+        sys.stdout = saved
+    print("=================================")
+    return errors, kept, failed or sorted(errors)
 
 
 def run_on_devices(steps, network, devices, manager, jobs=0):

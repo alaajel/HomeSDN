@@ -78,6 +78,7 @@ async function api(method, url, body) {
 let me = { login: false, user: "", permissions: [], all_permissions: {} };
 // the navbar's "Apply changes" button (see refreshPending)
 let pending = {};          // {AP name: {step: reason}} from the server
+let pendingEdits = { pending: false, diff: [], aps: {} };   // saved edits not in network.json yet (/api/pending)
 let pendingTimer = null;
 let autoPending = [];      // flashed APs waiting for the automatic setup (auto_setup.state())
 let jobRunning = false;
@@ -317,6 +318,7 @@ function toast(msg, bad = false) {
 const TAB_PERMS = {
   overview: ["overview"], history: ["history"], wifi: ["wifi"], vlans: ["vlans"], devices: ["access-points", "reboot"],
   channels: ["channels"], usteer: ["roaming"], apply: ["apply"], users: ["admin"],
+  pending: ["apply", "wifi", "vlans", "access-points", "channels", "roaming"],
   firmware: ["firmware"], settings: ["admin"],
 };
 // Profile: every logged-in user (there's none with login off)
@@ -377,6 +379,7 @@ function showTab(name, how = "push") {
   document.querySelectorAll(".tab").forEach((s) => s.classList.toggle("active", s.id === `tab-${name}`));
   applyNav();
   if (name === "apply") { renderApplyDevices(); loadChanges(); }
+  if (name === "pending") loadPending();
   if (name === "history") loadHistory();
   if (name === "overview") treeShow();
   if (name === "firmware") loadFirmware();
@@ -2160,7 +2163,7 @@ function renderPlan() {
   html += `<div class="toolbar" style="margin-top:10px">
     <button id="plan-save" class="primary">Save plan</button>
     <button id="plan-use">Only fill in the table</button>
-    <span class="muted small">Save plan writes it to network.json. Then Apply "Channels and transmit power" to push it to the APs.</span></div>`;
+    <span class="muted small">Save plan keeps it as a pending change. Then Apply (Pending changes) puts it on the APs.</span></div>`;
   box.innerHTML = html;
   $("#plan-use").onclick = () => {
     usePlan();
@@ -2172,7 +2175,7 @@ function renderPlan() {
     usePlan();
     try {
       await save();
-      toast('Plan saved to network.json. Apply "Channels and transmit power" to push it to the APs.');
+      toast("Plan saved as a pending change: see Pending changes, then Apply.");
     } catch (e) {
       toast(`Not saved: ${e.message}`, true);
     }
@@ -2320,7 +2323,7 @@ function renderTune() {
        <div class="toolbar" style="margin-top:10px">
          <button id="tune-save" class="primary">Save suggested values</button>
          <button id="tune-use">Only fill in the table</button>
-         <span class="muted small">Save writes them to network.json. Then Apply "usteer" to push them to the APs.</span></div>`
+         <span class="muted small">Save keeps them as a pending change. Then Apply (Pending changes) puts them on the APs.</span></div>`
     : `<p class="muted">The current values already match.</p>`);
   const useSuggested = () => {
     draft.usteer = { ...(draft.usteer || {}), ...suggested };
@@ -2339,7 +2342,7 @@ function renderTune() {
     useSuggested();
     try {
       await save();
-      toast('Saved to network.json. Apply "usteer" to push it to the APs.');
+      toast("Saved as pending changes: see Pending changes, then Apply.");
     } catch (e) {
       toast(`Not saved: ${e.message}`, true);
     }
@@ -2386,7 +2389,7 @@ async function save(config = draft) {
 }
 
 $("#save").onclick = async () => {
-  try { await save(); toast("Saved to network.json. Use Apply to push it to the APs."); }
+  try { await save(); toast("Saved as pending changes: see Pending changes, then Apply."); }
   catch (e) { toast(`Not saved: ${e.message}`, true); }
 };
 $("#discard").onclick = () => { draft = clone(saved); renderAll(); };
@@ -2417,6 +2420,7 @@ function setJobStatus(status) {
 /* ---- the navbar's "Apply changes" button: shown when something is waiting ---- */
 async function refreshPending() {
   clearTimeout(pendingTimer);
+  loadPendingEdits();
   if (!can("apply")) return;
   try { const r = await api("GET", "/api/changes"); setPending(r.changes, r.auto_setup); } catch (e) { /* keep the last one */ }
   pendingTimer = setTimeout(refreshPending, 15000);
@@ -2430,7 +2434,7 @@ function updateQuickApply() {
   const b = $("#quick-apply");
   if (!b) return;
   const aps = Object.keys(pending).length;
-  const unsaved = !$("#savebar").hidden;
+  const unsaved = !$("#savebar").hidden || !!pendingEdits.pending;
   // flashed APs: the server applies everything to them by itself once they're back
   const auto = new Set(autoPending.map((a) => a.name));
   const byHand = Object.keys(pending).filter((n) => !auto.has(n));
@@ -2456,6 +2460,13 @@ function updateQuickApply() {
   }
 }
 $("#quick-apply").onclick = async () => {
+  // saved or unsaved edits: review them first
+  if (!$("#savebar").hidden || pendingEdits.pending) {
+    if (!$("#savebar").hidden) {
+      try { await save(); } catch (e) { return toast(`Not saved: ${e.message}`, true); }
+    }
+    return showTab("pending");
+  }
   const lines = Object.entries(pending).map(([ap, steps]) => `  ${ap}: ${Object.keys(steps).join(", ")}`);
   const unsaved = !$("#savebar").hidden;
   const msg = (lines.length ? `Apply the changes?\n\n${lines.join("\n")}` : "Apply the changes?") +
@@ -2524,12 +2535,104 @@ $("#run-changed").onclick = async () => {
   try {
     if (!$("#savebar").hidden) await save();
     const job = await api("POST", "/api/jobs", { changed: true, skip_unreachable: !$("#need-all").checked });
+    if (!job.id) { toast("Saved to network.json (no AP uses these changes)."); loadPendingEdits(); loadChanges(); return; }
     $("#log").textContent = "";
     followJob(job.id);
   } catch (e) {
     toast(e.message, true);
     loadChanges();
   }
+};
+
+/* ---------------- pending changes: saved edits not in network.json yet ---------------- */
+
+const SECTION_NAMES = {
+  "access-points": "Devices", "wifi-networks": "Wi-Fi networks", vlans: "VLANs", "firewall-zones": "Firewall zones",
+  usteer: "Roaming", "wifi-defaults": "Wi-Fi defaults", "control-vlan": "Control VLAN", "wireless-country": "Wireless country",
+};
+async function loadPendingEdits() {
+  try { pendingEdits = await api("GET", "/api/pending"); }
+  catch (e) { return; }
+  $("#pending-n").textContent = pendingEdits.pending ? String(pendingEdits.diff.length) : "";
+  updateQuickApply();
+  const note = $("#apply-has-pending");
+  note.hidden = !pendingEdits.pending;
+  note.textContent = pendingEdits.pending
+    ? `⚠ ${pendingEdits.diff.length} pending change${pendingEdits.diff.length === 1 ? "" : "s"} not in network.json yet: Apply changes applies them, all or nothing (see Pending changes).` : "";
+  if ($("#tab-pending").classList.contains("active")) renderPending();
+}
+async function loadPending() { await loadPendingEdits(); renderPending(); }
+
+const showValue = (v) => v === null || v === undefined ? "–"
+  : typeof v === "object" ? JSON.stringify(v) : typeof v === "string" ? `"${v}"` : String(v);
+function renderPending() {
+  const p = pendingEdits;
+  $("#pending-unsaved").hidden = $("#savebar").hidden;
+  $("#pending-apply").hidden = !can("apply");
+  $("#pending-apply").disabled = jobRunning || (!p.pending && $("#savebar").hidden);
+  $("#pending-discard").disabled = !p.pending;
+  $("#pending-meta").textContent = p.pending && p.by
+    ? `saved by ${p.by}${p.time ? `, ${new Date(p.time * 1000).toLocaleString()}` : ""}` : "";
+  if (!p.pending) {
+    $("#pending-diff").innerHTML = `<p class="ok-text">✓ Nothing pending: network.json has every saved change.</p>`;
+    $("#pending-aps").innerHTML = "";
+    return;
+  }
+  const bySection = {};
+  for (const e of p.diff) (bySection[e.path[0]] = bySection[e.path[0]] || []).push(e);
+  $("#pending-diff").innerHTML = Object.entries(bySection).map(([section, list]) => `
+    <h3>${esc(SECTION_NAMES[section] || section)}</h3>
+    <table>${list.map((e) => {
+      const rest = e.path.slice(1).filter((k) => k !== "_order");
+      if (section === "vlans" && rest.length) rest[0] = `VLAN ${rest[0]}`;
+      const what = rest.join(" › ") || SECTION_NAMES[section] || section;
+      const order = e.path[e.path.length - 1] === "_order";
+      const change = e.secret ? `<span class="muted">password changed</span>`
+        : order ? `order: ${esc((e.new || []).join(", "))}`
+        : e.kind === "added" ? `<span class="new">${esc(showValue(e.new))}</span>`
+        : e.kind === "removed" ? `<span class="old">${esc(showValue(e.old))}</span>`
+        : `<span class="old">${esc(showValue(e.old))}</span> → <span class="new">${esc(showValue(e.new))}</span>`;
+      return `<tr><td class="what">${esc(what)} ${e.kind !== "changed" ? `<span class="tag ${e.kind}">${esc(e.kind)}</span>` : ""}</td>
+        <td>${change}</td></tr>`;
+    }).join("")}</table>`).join("");
+  const names = Object.keys(p.aps || {});
+  $("#pending-aps").innerHTML = names.length ? names.map((n) => `<div class="change-row"><b>${esc(n)}</b>
+      ${Object.entries(p.aps[n]).map(([step, why]) => `<span class="tag" title="${esc(why)}">${esc(step)}</span>`).join("")}
+    </div>`).join("")
+    : `<p class="muted small">No AP uses these changes: Apply only saves them to network.json.</p>`;
+}
+$("#pending-apply").onclick = async () => {
+  if (!$("#savebar").hidden) {
+    try { await save(); } catch (e) { return toast(`Not saved: ${e.message}`, true); }
+    await loadPending();
+  }
+  const names = Object.keys(pendingEdits.aps || {});
+  if (!confirm(names.length
+    ? `Apply the pending changes to ${names.join(", ")}?\n\nAll or nothing: if one of these APs fails, or can't be reached ` +
+      "afterwards, every one goes back to its previous settings and network.json isn't changed. " +
+      "Every one of them must be reachable. Some steps restart wifi or the network on them."
+    : "Save the pending changes to network.json? No AP uses them.")) return;
+  try {
+    const job = await api("POST", "/api/jobs", { changed: true });
+    if (!job.id) { toast("Saved to network.json."); loadPending(); loadChanges(); return; }
+    showTab("apply");
+    $("#log").textContent = "";
+    followJob(job.id);
+  } catch (e) {
+    toast(e.message, true);
+    loadPending();
+  }
+};
+$("#pending-discard").onclick = async () => {
+  if (!confirm("Discard all the pending changes? network.json stays as it is.")) return;
+  try {
+    await api("DELETE", "/api/pending");
+    saved = await api("GET", "/api/config");
+    draft = clone(saved);
+    renderAll();
+    toast("Pending changes discarded.");
+  } catch (e) { toast(e.message, true); }
+  loadPending();
 };
 
 let jobFollower = 0;   // the newest followJob: an older one stops (else two jobs write into one log)
@@ -2620,6 +2723,9 @@ const SETTINGS_GROUPS = [
     ["discovery.enabled", "Find new APs on the network", "bool", "APs flashed with firmware built here announce themselves by multicast (mDNS): Devices lists them to adopt, and adopted ones on DHCP are followed to a new address"],
     ["discovery.query_interval_s", "Search every", "num", "seconds (they also announce themselves when they start)", "discovery.enabled"],
     ["server_id", "This server's id", "readonly", "made once, can't be changed: images built here announce it, so APs of another HomeSDN are told apart"],
+  ]],
+  ["Applying", "changes that cut an AP off", [
+    ["apply.rollback_s", "Roll back an AP the server can't reach for", "int", "seconds after an apply: the AP puts its previous settings back by itself (also when it restarts before the changes were confirmed). 0 = no rollback"],
   ]],
   ["SSH", "logging in to the APs", [
     ["ssh.use_system_keys", "Also use this PC's SSH keys", "bool", "after the server's key: the SSH agent and ~/.ssh (reaches APs that don't have the server key yet, which then get it)"],

@@ -176,6 +176,7 @@ class SqliteFile:
 
 # the files in data/ and the version of each that this HomeSDN reads
 NETWORK = JsonFile("network.json", 1, mode=0o600)                    # the network (web UI, Apply)
+PENDING = JsonFile("network.pending.json", 1, mode=0o600)            # saved edits not applied yet (pending.py)
 SETTINGS = JsonFile("settings.json", 1)                              # the server's settings
 USERS = JsonFile("users.json", 2, wrap="users", mode=0o600)           # logins, permissions (2: preferences)
 SESSIONS = JsonFile("sessions.json", 2, wrap="sessions", mode=0o600, indent=1)   # who is logged in (2: address, app, last use)
@@ -186,7 +187,7 @@ PACKAGES = JsonFile("build-packages-AP.json", 1, wrap="groups")      # the packa
 BUILD = JsonFile("images/*/*/build.json", 1, indent=2)               # each built image's record
 HISTORY = SqliteFile("history.db", 1)                                # client moves
 
-FILES = (NETWORK, SETTINGS, USERS, SESSIONS, APPLIED, FLASHED, EXPECT_NEW_KEY, PACKAGES, BUILD, HISTORY)
+FILES = (NETWORK, PENDING, SETTINGS, USERS, SESSIONS, APPLIED, FLASHED, EXPECT_NEW_KEY, PACKAGES, BUILD, HISTORY)
 
 
 def check(data_dir=None):
