@@ -606,16 +606,25 @@ let ovQuery = "";       // normalised search ("" = not searching)
 let ovHist = null;      // recent moves of the searched client(s), from the history
 const macMatch = (mac) => ovQuery && macKey(mac).includes(ovQuery);
 
+// one entry per device: while it moves, the old AP still lists it for a few seconds; the
+// strongest one counts (as in the tree), the others are in "alsoOn"
 function findClients(st) {
-  const found = [];
+  const byMac = new Map();
   for (const d of st.devices || []) {
+    if (!d.online) continue;
     for (const r of d.radios || []) {
       for (const c of r.clients) {
-        if (macMatch(c.mac)) found.push({ ...c, ap: d.name, host: d.host, ssid: r.ssid, band: r.band, channel: r.channel });
+        if (!macMatch(c.mac)) continue;
+        const e = { ...c, ap: d.name, host: d.host, ssid: r.ssid, band: r.band, channel: r.channel, alsoOn: [] };
+        const prev = byMac.get(c.mac);
+        if (!prev) byMac.set(c.mac, e);
+        else if ((c.signal ?? -999) > (prev.signal ?? -999)) {
+          byMac.set(c.mac, { ...e, alsoOn: [...prev.alsoOn, prev.ap].filter((n) => n !== d.name) });
+        } else if (prev.ap !== d.name && !prev.alsoOn.includes(d.name)) prev.alsoOn.push(d.name);
       }
     }
   }
-  return found.sort((a, b) => a.mac.localeCompare(b.mac));
+  return [...byMac.values()].sort((a, b) => a.mac.localeCompare(b.mac));
 }
 
 function renderFound(st) {
@@ -630,7 +639,7 @@ function renderFound(st) {
     const ft = mine.filter((m) => m.method === "ft").length;
     return `<div class="card found">
       <div class="card-head"><span class="dot on"></span><h3 class="mac">${esc(c.mac)}</h3>
-        <span class="muted">on <b>${esc(c.ap)}</b> (${esc(c.host)})</span></div>
+        <span class="muted">on <b>${esc(c.ap)}</b> (${esc(c.host)})${c.alsoOn.length ? ` · also seen on ${esc(c.alsoOn.join(", "))} (moving)` : ""}</span></div>
       <div class="found-grid">
         <div><span>Network</span><b>${esc(c.ssid)}</b></div>
         <div><span>Band / channel</span><b><span class="pill ${BAND_CLASS[c.band]}">${esc(c.band)}</span> ch ${esc(c.channel ?? "?")}</b></div>
@@ -3734,7 +3743,8 @@ function renderTree(st) {
     const below = parseFloat(getComputedStyle($("main")).paddingBottom) || 0;
     const borders = box.offsetHeight - box.clientHeight;
     const avail = Math.max(240, window.innerHeight - pageTop - below - borders - 4);
-    for (let k = 1.3; k >= 0.3; k = Math.round((k - 0.05) * 100) / 100) {
+    // (up to 2.5: a big wall screen with a few APs gets big blocks)
+    for (let k = 2.5; k >= 0.3; k = Math.round((k - 0.05) * 100) / 100) {
       L = layout(k);
       if (L.height <= avail && L.widest <= W) break;
     }

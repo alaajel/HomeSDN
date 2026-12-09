@@ -217,7 +217,7 @@ table.hist tr.new td { animation: hist-new 4s ease-out; }
 
 /* overview: client found by MAC */
 #ov-found:empty { display: none; }
-#ov-found { display: grid; gap: 12px; margin-bottom: 16px; }
+#ov-found { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 560px), 1fr)); gap: 12px; margin-bottom: 16px; }
 .card.found { border-color: var(--accent); }
 .card.found h3.mac { font-family: var(--mono); }
 .found-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 190px), 1fr)); gap: 10px 18px; margin: 10px 0; }
@@ -713,3 +713,7 @@ select.fwd-add { width: auto; padding: 2px 6px; font-size: 12px; }
 .panel.placeholder h2 .badge { margin-left: 6px; color: var(--warn); border: 1px solid var(--warn); }
 .sub-checks { margin: 0 0 4px 26px; }
 .slow-tag { font-size: 11px; color: var(--warn); border: 1px solid var(--warn); border-radius: 8px; padding: 0 6px; white-space: nowrap; }
+
+/* the Overview uses the whole width (a wall screen): no page cap, the AP cards in columns */
+body:has(#tab-overview.active) main { max-width: none; }
+#aps.grid { grid-template-columns: repeat(auto-fill, minmax(min(100%, 640px), 1fr)); align-items: start; }

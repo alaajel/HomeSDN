@@ -118,9 +118,14 @@ A card shows a red warning when usteer should run on that AP but doesn't.
   strongly it hears the other APs.
 - **Find a client**: type part of a MAC address in the search box. Only the APs
   that have it are shown, with a details card that also lists its recent moves.
+  One card per device: while it moves, the old AP still lists it for a few
+  seconds; the card shows the AP that hears it best and says *also seen on …
+  (moving)*.
 - **Cards / Tree** switches the view. In the tree, **Size** sets the block size:
   small, medium, large, or **fit to screen** (as big as fits, without
-  scrolling). Click a device for its details card, and again to close it.
+  scrolling: on a big screen the blocks grow, up to 2.5 times). The Overview
+  uses the whole width of the window; the AP cards go side by side when there's
+  room. Click a device for its details card, and again to close it.
 - **Update interval**: every 1 to 30 seconds, or *paused*. **Refresh now** reads
   every AP at once.
 - **Hide navbar**: hides the navbar and footer, for a screen on the wall. The
