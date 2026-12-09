@@ -265,10 +265,12 @@ and says why above the table:
 Users without the `wifi` permission aren't stopped by these, since they can't
 change the networks.
 
-A **warning** (orange, not stopping a save) lists the networks some of their APs
-have no radio for, e.g. `home_6ghz: no 6 GHz radio on ap-office`, and marks
-that band with ⚠. Apply skips a network on an AP without a radio for its band
-(and removes it there if it was on another band before). The bands are read
+A **warning** (orange, not stopping a save) shows when you tick a band that none
+of the network's APs has a radio for, e.g. *home won't be on 6 GHz: none of its
+APs has a 6 GHz radio*, and marks that band with ⚠. It's shown until you save.
+When only some of the APs have no radio for it, there's no warning: hovering
+the band says where it won't be. Apply skips a network on an AP without a radio
+for its band (and removes it there if it was on another band before). The bands are read
 from the APs when the page opens; an AP that's offline isn't checked.
 
 ---

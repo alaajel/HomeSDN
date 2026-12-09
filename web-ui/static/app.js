@@ -1007,6 +1007,9 @@ function apsWithoutBand(w, band) {
   const aps = w.devices && w.devices.length ? w.devices : deviceNames();
   return aps.filter((n) => Array.isArray(apBands[n]) && !apBands[n].includes(band));
 }
+// warned about only when none of the network's APs has a radio for the band, and only while
+// it's being ticked (before saving); some APs without it: only its box's tooltip says where
+const bandSaved = (w, band) => (((saved && saved["wifi-networks"]) || []).find((x) => x.name === w.name)?.bands || []).includes(band);
 function showBandWarnings() {
   const list = draft["wifi-networks"];
   const notes = [];
@@ -1015,12 +1018,13 @@ function showBandWarnings() {
     const section = w && wifiSections(w).find(([, b]) => b === band);
     const missing = section ? apsWithoutBand(w, band) : [];
     const label = el.closest("label");
-    label.classList.toggle("band-missing", missing.length > 0);
+    const all = missing.length > 0 && missing.length === (w.devices && w.devices.length ? w.devices.length : deviceNames().length);
+    const warn = all && !bandSaved(w, band);
+    label.classList.toggle("band-missing", warn);
     if (missing.length) {
-      const all = missing.length === (w.devices && w.devices.length ? w.devices.length : deviceNames().length);
-      const text = all ? `none of its APs has a ${bandLabel(band)} radio` : `no ${bandLabel(band)} radio on ${missing.join(", ")}`;
-      label.title = `${text}: Apply skips it there`;
-      notes.push(`${w.name} ${bandLabel(band)}: ${text}`);
+      label.title = all ? `None of its APs has a ${bandLabel(band)} radio: ${w.name} won't be on ${bandLabel(band)}.`
+        : `No ${bandLabel(band)} radio on ${missing.join(", ")}: ${w.name} won't be on ${bandLabel(band)} there.`;
+      if (warn) notes.push(`${w.name} won't be on ${bandLabel(band)}: none of its APs has a ${bandLabel(band)} radio.`);
     } else if (w) {
       label.title = section ? `saved on the APs as ${section[0]}`
         : `would be saved on the APs as ${wifiBands(w).length ? w.name + BAND_SUFFIX[band] : w.name}`;
@@ -1028,7 +1032,7 @@ function showBandWarnings() {
   });
   const box = $("#wifi-band-note");
   box.hidden = !notes.length;
-  box.textContent = notes.length ? `⚠ Not on every AP: ${notes.join(" · ")}. Apply skips a network where the AP has no radio for its band.` : "";
+  box.textContent = notes.length ? `⚠ ${notes.join(" ")}` : "";
 }
 
 function markWifiClashes() {
