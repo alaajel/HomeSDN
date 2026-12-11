@@ -480,9 +480,11 @@ Saved from Settings it needs at least one address; empty by hand means
 machine only, because the web UI can show wifi passwords. Options of `./start`
 (`--ip4`, `--ip6`, `--host`, `--port`) win over these.
 
-**In the Docker image** these don't apply: it always listens on `0.0.0.0:8080`
-(its command is `./start --ip4 0.0.0.0:8080`); the published port decides who
-can reach it ([Installation > Docker](installation.md#docker)).
+**In Docker** these don't apply: the command line sets the address. With
+`docker/compose.yaml` (the host's network) it's `127.0.0.1:8080`, its
+`command:`; with Docker's bridge network the image's own `0.0.0.0:8080`, and the
+published port decides who can reach it
+([Installation > Docker](installation.md#docker)).
 
 ### The APs' status
 

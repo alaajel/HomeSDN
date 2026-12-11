@@ -56,8 +56,9 @@ ENTRYPOINT ["homesdn-entrypoint"]
 ENV PYTHONUNBUFFERED=1 PYTHONDONTWRITEBYTECODE=1 HOME=/app
 EXPOSE 8080
 
-# always 0.0.0.0:8080 inside the container: the command line wins over the listen
-# addresses in settings.json (the published port decides who can reach it)
+# 0.0.0.0:8080 inside the container: the command line wins over the listen
+# addresses in settings.json (the published port decides who can reach it).
+# compose.yaml uses the host's network (for discovery) and its own command instead
 CMD ["./start", "--ip4", "0.0.0.0:8080"]
 # stop it like Ctrl+C (in a container it runs as PID 1, which ignores SIGTERM)
 STOPSIGNAL SIGINT

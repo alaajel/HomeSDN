@@ -332,14 +332,18 @@ Nothing else to set up. The image is built straight from the GitHub repository
 the same `docker compose up -d --build` updates it. To build from a checkout
 instead, use `context: ..` with the file in the checkout's `docker/` folder.
 
-- **The port**: the web UI is published on `127.0.0.1:8080` only (this machine).
-  For the whole network change it to `"8080:8080"` in `compose.yaml`, ideally
-  behind an HTTPS reverse proxy.
-- **Inside the container it always listens on `0.0.0.0:8080`**: the image
-  starts it with `--ip4 0.0.0.0:8080`, and the command line wins over the
-  *listen* addresses in Settings > Server, so changing them there does nothing
-  in Docker. Who can reach it is decided by the published port (`ports:` above)
-  or, with host networking, by the `command:` (see below).
+- **The network**: the container uses the **host's network**
+  (`network_mode: host`), because **discovery** (new APs announcing themselves
+  by mDNS multicast, *Devices > Discovered*) only works that way: multicast
+  doesn't cross Docker's bridge network, nor a router, so the machine must be on
+  the APs' control plane. It needs rootful Docker or Podman on Linux; in
+  rootless Docker or Docker Desktop "host" isn't the machine's real network and
+  discovery finds nothing.
+- **The web UI** listens on `127.0.0.1:8080` only (this machine), set by the
+  `command:` in `compose.yaml` (`./start --ip4 127.0.0.1:8080`). The command
+  line wins over the *listen* addresses in Settings > Server, so changing them
+  there does nothing in Docker. For the whole network use `0.0.0.0:8080` there,
+  ideally behind an HTTPS reverse proxy.
 - **Your data** is in `data/` **next to `compose.yaml`** (mounted at
   `/app/data`), made on the first start: it survives new images and
   `docker compose down`. Back it up like any `data/` folder
@@ -354,14 +358,13 @@ instead, use `context: ..` with the file in the checkout's `docker/` folder.
   `homesdn-data`): copy it over once, before starting the new one:
   `docker run --rm -v docker_homesdn-data:/from -v "$PWD/data:/to" debian:13-slim cp -a /from/. /to/`
   (`docker volume ls` shows the volume's exact name).
-- **The APs**: the container only makes outgoing connections (SSH to the APs,
-  HTTPS to OpenWrt's servers), which the default bridge network allows.
-  **Discovery** (new APs announcing themselves by multicast) needs the host's
-  network instead: `network_mode: host` in `compose.yaml`, without `ports:`.
-  The image listens on `0.0.0.0:8080`, which is then every address of the host:
-  to keep it to this machine, also set
-  `command: ["./start", "--ip4", "127.0.0.1:8080"]`. Without host networking,
-  add APs by their address.
+- **Without host networking** (Docker's bridge network): remove
+  `network_mode:` and `command:` from `compose.yaml` and uncomment `ports:`.
+  The server still reaches the APs (it only makes outgoing connections: SSH to
+  them, HTTPS to OpenWrt's servers), but finds no new ones: add them by their
+  address. The image's own command then listens on `0.0.0.0:8080` inside the
+  container, and the published port (`"127.0.0.1:8080:8080"`: this machine
+  only) decides who can reach it.
 - **The commit in the footer**: the image is built from a package, like a
   release: in a git checkout the build runs `package.py`, which writes the
   commit, branch and date into the image's `server/project.toml`; from an
@@ -370,5 +373,7 @@ instead, use `context: ..` with the file in the checkout's `docker/` folder.
   data folder's owner (`docker/entrypoint.sh`).
 - Without Compose: `docker build -f docker/Dockerfile -t homesdn .` from the
   repo root, then
-  `docker run -d -p 127.0.0.1:8080:8080 -v "$PWD/data:/app/data" homesdn`.
+  `docker run -d --network host -v "$PWD/data:/app/data" homesdn ./start --ip4 127.0.0.1:8080`
+  (or, without discovery, `-p 127.0.0.1:8080:8080` instead of `--network host`
+  and no command).
   Podman works the same way (`podman build --format docker ...`).

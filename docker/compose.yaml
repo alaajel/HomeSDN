@@ -23,23 +23,29 @@ services:
     image: homesdn:latest
     container_name: homesdn
     restart: unless-stopped
-    # inside the container HomeSDN always listens on 0.0.0.0:8080 (the image's
-    # command: --ip4 0.0.0.0:8080), so the listen addresses in Settings don't
-    # apply here; who can reach it is decided by the published port below
-    ports:
-      # only this machine can open the web UI (it shows wifi passwords); for the
-      # whole network use "8080:8080", ideally behind an HTTPS reverse proxy
-      - "127.0.0.1:8080:8080"
+    # the host's network: discovery (new APs announcing themselves by mDNS
+    # multicast, Devices > Discovered) only works this way, multicast doesn't
+    # cross Docker's bridge network. The machine must be on the APs' control
+    # plane (multicast doesn't cross a router either). Needs rootful Docker or
+    # Podman on Linux: in rootless Docker or Docker Desktop "host" isn't the
+    # machine's real network, and discovery finds nothing there
+    network_mode: host
+    # the web UI: only this machine can open it (it shows wifi passwords). This
+    # command wins over the listen addresses in Settings, so they don't apply
+    # here. For the whole network: "0.0.0.0:8080", ideally behind an HTTPS
+    # reverse proxy
+    command: ["./start", "--ip4", "127.0.0.1:8080"]
     volumes:
       # your network, users, SSH keys, history, built firmware: in ./data next
       # to this file, made on the first start. Nothing to set up, and no
       # "user:" here: the image runs HomeSDN as the folder's owner (never root)
       # and fixes the ownership of what's in it (docker/entrypoint.sh)
       - ./data:/app/data
-    # the server only makes outgoing connections to the APs (SSH) and to
-    # OpenWrt's servers (firmware): the default bridge network reaches your LAN
-    # Discovery (new APs announcing themselves by multicast) needs the host's
-    # network: uncomment these two and remove "ports:" above (the command keeps
-    # the web UI on this machine only: the host's 0.0.0.0 would be every address)
-    # network_mode: host
-    # command: ["./start", "--ip4", "127.0.0.1:8080"]
+    # Without the host's network (Docker's bridge network instead): remove
+    # "network_mode:" and "command:" above and uncomment "ports:" below. The
+    # server still reaches the APs (it only makes outgoing connections: SSH to
+    # them, HTTPS to OpenWrt's servers), but finds no new ones by itself: add
+    # them by their address. Inside the container it then listens on
+    # 0.0.0.0:8080, and the published port decides who can reach it
+    # ports:
+    #   - "127.0.0.1:8080:8080"
