@@ -2138,6 +2138,34 @@ function renderCountry() {
   $("#ch-country").innerHTML = options(opts, cur);
 }
 
+// the Power cell: a list, not a number to type. "auto": no power set, the radio picks
+// (shown with what it runs at, or will: the most allowed); "max": the most allowed on its
+// channel, worked out when it's applied; or a number of dBm, up to that limit.
+// caps null: the AP couldn't be read (no limits known: 0 to 30 dBm)
+const TXPOWER_UNKNOWN_MAX = 30;
+function txpowerSelect(at, r, caps, bad) {
+  const value = r.txpower === "" ? "auto" : String(r.txpower ?? "");   // "": auto, from before it had a name
+  let max = null, channel = null, autoNow = null;
+  if (caps) {
+    ({ max, channel } = maxPower(caps, r));
+    const cur = caps.current || {};
+    // on auto now (and on the channel picked): what it really runs at; otherwise the most allowed
+    const sameChannel = !r.channel || r.channel === "auto" || String(r.channel) === String(cur.channel);
+    autoNow = cur.txpower_auto && cur.txpower != null && sameChannel ? cur.txpower : max;
+  }
+  const dbm = (x) => (x != null ? ` (${x} dBm)` : "");
+  const where = max != null ? (channel ? ` on channel ${channel}` : " (depends on the channel)") : "";
+  const top = max ?? TXPOWER_UNKNOWN_MAX;
+  const opts = [["", "– as is"], ["auto", `auto${dbm(autoNow)}`], ["max", `max${dbm(max)}`],
+    ...Array.from({ length: top + 1 }, (_, i) => [String(i), `${i} dBm`])];
+  if (value && !opts.some(([v]) => v === value)) {
+    opts.push([value, /^\d+$/.test(value) && max != null ? `${value} dBm (above the max ${max})` : `${value} (custom)`]);
+  }
+  const title = `the transmit power. auto: the radio picks (the most allowed); max: the most allowed${where}, ` +
+    "set when it's applied; or a fixed power" + (max != null ? `. Most allowed${where}: ${max} dBm` : "");
+  return `<select ${at} data-f="txpower" class="txpower${bad ? " bad" : ""}" title="${esc(title)}">${options(opts, value)}</select>`;
+}
+
 let show6gAuto = false;   // "show 6 GHz" was ticked by itself already
 function renderRadios() {
   if (!draft) return;   // config not loaded yet
@@ -2180,16 +2208,12 @@ function renderRadios() {
       const wOpts = [["", "– as is"], ...caps.widths.map((w) => [String(w), `${w} MHz`])];
       if (r.width && !caps.widths.includes(Number(r.width))) wOpts.push([String(r.width), `${r.width} MHz (not supported)`]);
       wCell = `<select ${at} data-f="width" class="${has("width") ? "bad" : ""}">${options(wOpts, r.width ?? "")}</select>`;
-      const { max, channel } = maxPower(caps, r);
-      pCell = `<input type="number" ${at} data-f="txpower" value="${esc(r.txpower ?? "")}" placeholder="as is" min="0"
-        ${max != null ? `max="${max}"` : ""} class="${has("power") ? "bad" : ""}">
-        <span class="muted small" title="the country's limit for this channel, or the radio's own limit if lower">${
-          max != null ? `max ${max}${channel ? ` on ch ${channel}` : " (depends on channel)"}` : ""}</span>`;
+      pCell = txpowerSelect(at, r, caps, has("power"));
     } else {
       chCell = `<input type="text" ${at} data-f="channel" value="${esc(r.channel ?? "")}" placeholder="as is" title="number or auto">`;
       wCell = `<select ${at} data-f="width">${options([["", "– as is"], ["20", "20 MHz"], ["40", "40 MHz"], ["80", "80 MHz"],
         ["160", "160 MHz"], ["320", "320 MHz"]], r.width ?? "")}</select>`;
-      pCell = `<input type="number" ${at} data-f="txpower" value="${esc(r.txpower ?? "")}" placeholder="as is" min="0">`;
+      pCell = txpowerSelect(at, r, null, false);
       now = radioCaps ? "AP not reachable, can't check" : "reading…";
     }
     const chk = !caps ? "" : probs.length ? probs.map(esc).join("<br>") : Object.keys(r).length ? "✓" : "";

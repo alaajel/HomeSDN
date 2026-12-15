@@ -243,7 +243,7 @@ def candidates(band, info, chan):
 def radio_capabilities(device, ssh):
     """What each radio of an AP can be set to (for checking settings):
     {band: {"allowed", "dfs", "weather", "widths", "valid": {width: [channels]},
-    "max_txpower", "current": {"channel", "width", "txpower"}}}."""
+    "max_txpower", "current": {"channel", "width", "txpower", "txpower_auto"}}}."""
     info = get_device_info(device, ssh)
     out = {}
     for band, key in BANDS.items():
@@ -259,8 +259,11 @@ def radio_capabilities(device, ssh):
                 continue
             starts = candidates(band, {**r, "width": w}, {band: "all"})
             valid[w] = sorted({s + 4 * i for s in starts for i in range(w // 20)})
-        tx = run(ssh, f"iwinfo $(ubus call network.wireless status | jsonfilter -e '@.{radio}.interfaces[0].ifname')"
-                      " info 2>/dev/null | sed -n 's/.*Tx-Power: \\([0-9]*\\).*/\\1/p'").strip()
+        # the power it runs at now, and whether one is set (none: auto, the radio picks)
+        tx, _, fixed = (run(ssh, f"iwinfo $(ubus call network.wireless status | jsonfilter -e '@.{radio}.interfaces[0].ifname')"
+                             " info 2>/dev/null | sed -n 's/.*Tx-Power: \\([0-9]*\\).*/\\1/p' | head -1; echo @@; "
+                             f"uci -q get wireless.{radio}.txpower").partition("@@"))
+        tx, fixed = tx.strip(), fixed.strip()
         out[band] = {
             "allowed": sorted(r["allowed"]), "dfs": sorted(r["dfs"]),
             "weather": sorted(WEATHER & r["allowed"]), "widths": widths,
@@ -269,7 +272,9 @@ def radio_capabilities(device, ssh):
             "power": {str(w): {str(c): channel_max_power(r, band, c, w) for c in v} for w, v in valid.items()},
             "radar_seen": sorted(r.get("radar_seen", ())),
             "current": {"channel": r["current"], "width": r["current_width"],
-                        "txpower": int(tx) if tx.isdigit() else None},
+                        "txpower": int(tx) if tx.isdigit() else None,
+                        # no power set on the AP: it's on auto (the radio picks)
+                        "txpower_auto": not fixed},
         }
     return out
 

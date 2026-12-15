@@ -13,8 +13,10 @@
         }
     }]
 Missing bands or options are left as they are on the router (channel_plan.py
-fills them in). "channel" may be "auto"; "txpower" is in dBm, "" removes it
-(= the radio's maximum); "width" is in MHz (20, 40, 80, 160, 320) and is
+fills them in). "channel" may be "auto"; "txpower" is in dBm, or "auto" (no
+fixed power: the radio picks, OpenWrt's driver default; "" is the same, from
+before "auto"), or "max" (the most allowed on the channel the radio is set to,
+worked out when it's applied); "width" is in MHz (20, 40, 80, 160, 320) and is
 turned into the best mode the radio supports (HT/VHT/HE/EHT), or the widest
 it can do if it can't do that width.
 Only reloads wifi when something changed.
@@ -27,6 +29,7 @@ from problem import Problem
 
 BAND_RADIOS = {"2_4G": "RADIO_2_4G", "5G": "RADIO_5G", "6G": "RADIO_6G"}
 WIDTHS = ("20", "40", "80", "160", "320")
+TXPOWER_WORDS = ("auto", "max")     # txpower besides a number of dBm
 # best first
 FAMILIES = ("EHT", "HE", "VHT", "HT")
 
@@ -64,8 +67,9 @@ def validate_radios(device):
         if ch != "auto" and not ch.isdigit():
             raise Problem("radio_channel_invalid", f"{device['name']}: {band} channel must be a number or auto", ap=device['name'], band=band)
         tx = str(cfg.get("txpower", ""))
-        if tx and not tx.isdigit():
-            raise Problem("radio_txpower_invalid", f"{device['name']}: {band} txpower must be a number (dBm)", ap=device['name'], band=band)
+        if tx and not tx.isdigit() and tx not in TXPOWER_WORDS:
+            raise Problem("radio_txpower_invalid", f"{device['name']}: {band} txpower must be a number (dBm), auto or max",
+                          ap=device['name'], band=band)
         if "width" in cfg and str(cfg["width"]) not in WIDTHS:
             raise Problem("radio_width_invalid", f"{device['name']}: {band} width must be one of {', '.join(WIDTHS)}", ap=device['name'], band=band, widths=', '.join(WIDTHS))
 
@@ -151,7 +155,7 @@ def set_radios(device, ssh, info, country=None):
             cmds.append(f"uci set wireless.{radio}.country={q(country)}")
         if not cfg:
             continue
-        caps = radio_caps(ssh, radio) if ("width" in cfg or cfg.get("txpower")) else {}
+        caps = radio_caps(ssh, radio) if ("width" in cfg or cfg.get("txpower") not in (None, "", "auto")) else {}
         width_used = None
         if "channel" in cfg:
             cmds.append(f"uci set wireless.{radio}.channel={q(cfg['channel'])}")
@@ -166,7 +170,10 @@ def set_radios(device, ssh, info, country=None):
                 width_used = used
         if "txpower" in cfg:
             tx = str(cfg["txpower"])
-            if tx:
+            if tx in ("", "auto"):
+                # no fixed power: the radio picks (the most the country and the channel allow)
+                cmds.append(f"uci -q delete wireless.{radio}.txpower")
+            else:
                 # the limit of the channel it is going to be on
                 ch = cfg.get("channel")
                 if not str(ch or "").isdigit():
@@ -175,12 +182,18 @@ def set_radios(device, ssh, info, country=None):
                 width = width if isinstance(width, int) else int(width.group(1)) if width else 20
                 top = channel_max_power(caps, band, ch, width) if caps.get("chan_power") else None
                 top = top if top is not None else caps.get("max_txpower")
-                if top is not None and int(tx) > top:
-                    print(f"[{name}]: {band} txpower {tx} is above the maximum for channel {ch} ({top} dBm), "
-                          f"it will run at {top}")
-                cmds.append(f"uci set wireless.{radio}.txpower={q(tx)}")
-            else:
-                cmds.append(f"uci -q delete wireless.{radio}.txpower")
+                if tx == "max":
+                    if top is None:
+                        print(f"[{name}]: {band}: could not read the most power allowed, using the radio's own (auto)")
+                        cmds.append(f"uci -q delete wireless.{radio}.txpower")
+                    else:
+                        print(f"[{name}]: {band} txpower max: {top} dBm (channel {ch})")
+                        cmds.append(f"uci set wireless.{radio}.txpower={q(top)}")
+                else:
+                    if top is not None and int(tx) > top:
+                        print(f"[{name}]: {band} txpower {tx} is above the maximum for channel {ch} ({top} dBm), "
+                              f"it will run at {top}")
+                    cmds.append(f"uci set wireless.{radio}.txpower={q(tx)}")
     if cmds:
         run_script(ssh, cmds + ["true"])
 

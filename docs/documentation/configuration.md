@@ -28,7 +28,7 @@ control plane, by DHCP; OpenWrt's own firewall zones `lan` and `wan` with its
 
 ```json
 {
-    "data_version": 3,
+    "data_version": 4,
     "access-points": [],
     "control-vlan": "1",
     "vlans": {
@@ -181,7 +181,7 @@ static or dhcp (not on `none` VLANs). Static on a dhcp VLAN needs that VLAN's
 |---|---|
 | `channel` | a channel number, or `"auto"` |
 | `width` | `"20"`, `"40"`, `"80"`, `"160"` or `"320"` (MHz). HomeSDN picks the best mode the radio has (HT, VHT, HE, EHT) for it, or the widest below it if it can't do that width |
-| `txpower` | dBm; `""` = the radio's maximum. The country and the channel limit it (the Channels page shows the limit) |
+| `txpower` | a number of dBm; `"auto"`: no fixed power, the radio picks (the most the country and channel allow; `""` means the same); or `"max"`: the most allowed on the channel the radio is set to, worked out when it's applied. The country and the channel limit a number too (the Channels page shows the limit) |
 
 A band or a field that isn't there is left as it is on the AP. A band the AP
 doesn't have is ignored.

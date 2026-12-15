@@ -472,7 +472,7 @@ goes into new firmware images.
 | Now on the AP | its channel, width and power right now |
 | Channel | a channel, or *auto*. Empty: left as it is |
 | Width | 20 to 320 MHz, as the radio allows. Empty: left as it is |
-| Power (dBm) | the transmit power, with the most allowed on that channel. Empty: left as it is |
+| Power (dBm) | the transmit power, picked from a list: *auto* (no fixed power, the radio picks; shown with what it runs at, or will), *max* (the most allowed on that channel, set when it's applied; shown with that limit), or a number of dBm up to that limit. *As is*: left as it is |
 | Check | ✓, or what isn't allowed for that radio or country |
 
 ### What you can do
