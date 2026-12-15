@@ -212,7 +212,7 @@ HomeSDN sets it up again by itself. Details: [Firmware](firmware.md).
 | `access-points` | add / remove / edit APs; adopt discovered ones |
 | `vlans` | VLANs and firewall zones |
 | `channels` | channels, width, power, country; the channel planner |
-| `roaming` | usteer settings; the roaming calculator |
+| `roaming` | usteer settings (roaming, band steering) |
 | `apply` | push changes to the APs |
 | `reboot` | reboot APs |
 | `firmware` | build images and flash APs (flashing wipes an AP) |

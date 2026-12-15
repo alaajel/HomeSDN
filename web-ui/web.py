@@ -406,8 +406,6 @@ class Handler(BaseHTTPRequestHandler):
         if p == "/api/discovery/ignore":
             api.ignore_discovered(user, body.get("address"), bool(body.get("reset")))
             return self._ok()
-        if p == "/api/usteer/tune":
-            return self._send(200, api.tune_usteer(user, body.get("samples")))
         if p == "/api/channels/plan":
             return self._send(200, api.plan_channels(
                 user, body.get("samples"), body.get("channels_2g"), body.get("channels_5g"),

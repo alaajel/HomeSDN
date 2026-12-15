@@ -7,8 +7,7 @@ disturbed.
 
     rounds = sample(sessions, samples=10, interval=2.0)
 
-Used by the channel planner (channel_plan.py: which APs cover the same area)
-and the usteer calculator (usteer_tune.py).
+Used by the channel planner (channel_plan.py: which APs cover the same area).
 """
 import json
 import time

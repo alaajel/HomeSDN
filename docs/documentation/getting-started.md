@@ -89,9 +89,7 @@ top of the page; a network set to *Global* uses them.
   the channel, width and transmit power. **Plan** finds which APs cover the same
   area (from the signal each AP hears from the same devices: nothing is scanned)
   and picks channels and widths so neighbours don't share one.
-- **Network > Roaming**: usteer's thresholds. **Calculate** reads, from all APs
-  together, the signal they hear from your devices and suggests values for your
-  house.
+- **Network > Roaming**: usteer's thresholds. The defaults suit most homes.
 
 ## 8. Apply
 

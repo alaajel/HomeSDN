@@ -51,7 +51,6 @@ from network_config import (apply_wifi_defaults, check_ap_types, check_shape, ma
 from runner import select_devices
 from uci_util import run
 import usteer
-from usteer_tune import tune
 import openwrt_support
 from vlans import fill_hosts
 from wifi import wifi_sections
@@ -654,15 +653,6 @@ class Server:
         """usteer's default settings (in the code: network/usteer.py), on the control plane."""
         self.need(user, "roaming")
         return usteer.defaults(read_config())
-
-    def tune_usteer(self, user, samples=5):
-        self.need(user, "roaming")
-        samples = max(1, min(30, _number(samples, "samples", 5)))
-        network = read_config()
-        sessions = self._sessions(network)
-        new, report = tune(network, sessions, samples, 1.0)
-        report["aps"] = len(sessions)
-        return {"current": network["usteer"], "suggested": new, "report": report}
 
     def plan_channels(self, user, samples=10, channels_2g="1,6,11", channels_5g="all", channels_6g="all",
                       keep_width=False, own_only=False, ignore_radar=False):

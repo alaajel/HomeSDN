@@ -55,17 +55,15 @@ Each step is also a script of its own, with the same options:
 Run this way, the web UI's *Changes since the last apply* doesn't know about it:
 those steps may still show as pending there.
 
-## Channels and roaming
+## Channels
 
 ```sh
 python3 server/network/channel_plan.py            # show a channel plan (read-only)
 python3 server/network/channel_plan.py --samples 20 --write   # measure longer, save it to network.json
-python3 server/network/usteer_tune.py             # suggest usteer values (read-only)
-python3 server/network/usteer_tune.py --write     # save them to network.json
 ```
 
-Both only read from the APs (nothing is scanned, clients aren't disturbed).
-`--write` changes `network.json`; apply it afterwards (`radios.py`, `usteer.py`).
+It only reads from the APs (nothing is scanned, clients aren't disturbed).
+`--write` changes `network.json`; apply it afterwards (`radios.py`).
 
 ## SSH host keys
 

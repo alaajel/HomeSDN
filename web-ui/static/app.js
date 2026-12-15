@@ -2426,73 +2426,9 @@ $("#steer-reset").onclick = () => {
   updateDirty();
 };
 
-let tuneResult = null;
-$("#tune-run").onclick = async () => {
-  const samples = Number($("#tune-samples").value);
-  const btn = $("#tune-run");
-  btn.disabled = true;
-  $("#tune-busy").textContent = `Sampling for about ${samples} s…`;
-  try {
-    tuneResult = await api("POST", "/api/usteer/tune", { samples });
-    renderTune();
-  } catch (e) {
-    toast(`Calculation failed: ${e.message}`, true);
-  } finally {
-    btn.disabled = false;
-    $("#tune-busy").textContent = "";
-  }
-};
-
-function renderTune() {
-  const box = $("#tune-result");
-  if (!tuneResult) { box.innerHTML = ""; return; }
-  const { suggested, report: r } = tuneResult;
-  const cur = draft.usteer || {};
-  const lines = [`${r.aps} AP(s) read, ${r.clients} connected client(s) seen`];
-  if (r.boundary != null) lines.push(`Cell boundary (where two APs hear a client equally): <b>${r.boundary} dBm</b> from ${r.boundary_clients} clients`);
-  if (r.band_diff != null) lines.push(`2.4 GHz is <b>${r.band_diff} dB</b> stronger than 5 GHz (${r.band_clients} clients)`);
-  if (r.connected_median != null) lines.push(`Connected clients: median ${r.connected_median} dBm, ${r.below_trigger_pct}% below the suggested roam trigger`);
-  for (const n of r.notes || []) lines.push(`<span class="muted">${esc(n)}</span>`);
-  const keys = Object.keys(suggested).filter((k) => JSON.stringify(suggested[k]) !== JSON.stringify(cur[k]));
-  const label = (k) => (STEER_FIELDS.find((f) => f[0] === k) || [k, k])[1];
-  box.innerHTML = `<ul class="tune-report">${lines.map((l) => `<li>${l}</li>`).join("")}</ul>` + (keys.length
-    ? `<div class="table-wrap"><table class="edit"><thead><tr><th>Setting</th><th>Now</th><th>Suggested</th></tr></thead><tbody>
-        ${keys.map((k) => `<tr><td>${esc(label(k))}</td><td>${esc(steerShow(cur[k]))}</td>
-          <td class="changed">${esc(steerShow(suggested[k]))}</td></tr>`).join("")}
-       </tbody></table></div>
-       <div class="toolbar" style="margin-top:10px">
-         <button id="tune-save" class="primary">Save suggested values</button>
-         <button id="tune-use">Only fill in the table</button>
-         <span class="muted small">Save keeps them as a pending change. Then Apply (Pending changes) puts them on the APs.</span></div>`
-    : `<p class="muted">The current values already match.</p>`);
-  const useSuggested = () => {
-    draft.usteer = { ...(draft.usteer || {}), ...suggested };
-    renderSteer();
-    renderTune();
-    updateDirty();
-  };
-  const use = $("#tune-use");
-  if (use) use.onclick = () => {
-    useSuggested();
-    toast("Suggested values put in the table below. Check them, then Save.");
-  };
-  const saveBtn = $("#tune-save");
-  if (saveBtn) saveBtn.onclick = async () => {
-    if (!$("#savebar").hidden && !confirm("You have other unsaved changes. Save them together with the suggested values?")) return;
-    useSuggested();
-    try {
-      await save();
-      toast("Saved as pending changes: see Pending changes, then Apply.");
-    } catch (e) {
-      toast(`Not saved: ${e.message}`, true);
-    }
-  };
-}
-
 function renderAll() {
   renderRadios();
   renderSteer();
-  renderTune();
   renderWifiDefaults();
   renderWifi();
   renderVlans();

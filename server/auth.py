@@ -19,7 +19,7 @@ PERMS is a comma separated list, e.g.  admin   or   overview,history,wifi
     access-points  add / remove / edit APs (name, IP, fixed BSSIDs)
     vlans          add / remove / edit VLANs and firewall zones
     channels       channels, width, power, country; the channel planner
-    roaming        usteer settings; the roaming calculator
+    roaming        usteer settings (roaming, band steering)
     apply          push changes to the APs (Apply tab)
     reboot         reboot APs
     firmware       build images and flash APs (flashing wipes an AP)
@@ -70,7 +70,7 @@ PERMISSIONS = {
     "access-points": "add / remove / edit APs (name, IP, fixed BSSIDs)",
     "vlans": "add / remove / edit VLANs (changing them restarts the network on the APs)",
     "channels": "channels, width, power, country; the channel planner",
-    "roaming": "usteer settings; the roaming calculator",
+    "roaming": "usteer settings (roaming, band steering)",
     "apply": "push changes to the APs",
     "reboot": "reboot APs",
     "firmware": "build images and flash APs (flashing wipes an AP)",

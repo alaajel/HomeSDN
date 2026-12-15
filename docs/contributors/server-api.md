@@ -351,9 +351,9 @@ Hides a found AP until the server restarts; `reset`: shows them all again.
 
 ## Roaming and channels
 
-`tune_usteer()` and `plan_channels()` read every reachable AP for a while
-(about a second per sample) and save nothing; they **raise** `ValueError` when
-no AP can be reached.
+`plan_channels()` reads every reachable AP for a while (about a second per
+sample) and saves nothing; it **raises** `ValueError` when no AP can be
+reached.
 
 #### `firewall_defaults(user)`
 
@@ -364,13 +364,6 @@ The firewall of a new install (`network/defaults.py`): `{"firewall-zones",
 
 usteer's default settings, talking on the control plane. **Needs** `roaming`.
 **HTTP** `GET /api/usteer/defaults`.
-
-#### `tune_usteer(user, samples=5)`
-
-Suggested usteer settings from the signal each AP hears from the clients.
-**Needs** `roaming`. `samples`: 1 to 30. **Returns**
-`{"current", "suggested", "report"}`; `report.notes` (in words) has
-`report.note_codes`. **HTTP** `POST /api/usteer/tune`.
 
 #### `plan_channels(user, samples=10, channels_2g="1,6,11", channels_5g="all", channels_6g="all", keep_width=False, own_only=False, ignore_radar=False)`
 

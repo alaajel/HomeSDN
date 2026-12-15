@@ -95,15 +95,6 @@ not a network, and turn off every network on it.
 
 Flashing wipes the AP: wifi is off on it for a few minutes.
 
-## Tune roaming for your house
-
-1. Have devices connected on several APs (phones, laptops).
-2. Network > Roaming > **Calculate**: reads what every AP hears from them
-   (nothing is disturbed) and suggests values.
-3. Take them, **Save**, **Apply changes** (the usteer step).
-4. Watch **History**: moves *started by usteer* that clients follow, and 802.11r
-   fast transitions, are good signs.
-
 ## Plan the channels
 
 1. Network > Channels > **Plan**: finds which APs cover the same area and picks

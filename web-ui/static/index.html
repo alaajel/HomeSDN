@@ -304,17 +304,6 @@
         <button id="steer-reset" title="replace the values with the defaults">Reset to defaults</button>
       </div>
     </div>
-    <div class="panel tune-panel">
-      <h2>Calculate best values</h2>
-      <p class="muted small">Reads, from all APs together, the signal each AP hears from your connected devices (from usteer, nothing is changed and
-        clients are not disturbed) and suggests values for this house. More samples take longer but give better numbers.</p>
-      <div class="toolbar">
-        <label>Samples <select id="tune-samples"><option>3</option><option selected>5</option><option>10</option><option>20</option></select></label>
-        <button id="tune-run" class="primary">Calculate</button>
-        <span id="tune-busy" class="muted"></span>
-      </div>
-      <div id="tune-result"></div>
-    </div>
     <div class="table-wrap"><table id="steer-table" class="edit stack">
       <thead><tr><th>Setting</th><th>Value</th><th>Default</th></tr></thead>
       <tbody><tr class="loading-row"><td colspan="20">loading…</td></tr></tbody>

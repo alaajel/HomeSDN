@@ -137,7 +137,6 @@ tr.details .cron { margin-top: 12px; }
 .tune-panel { margin-bottom: 16px; }
 .tune-panel p { margin: 0 0 10px; }
 .tune-panel .toolbar { margin-bottom: 8px; }
-.tune-report { margin: 0 0 10px; padding-left: 18px; }
 .changed { color: var(--accent); font-weight: 600; }
 .steer-label small { display: block; color: var(--muted); font-size: 11px; }
 table.edit td.def { color: var(--muted); white-space: nowrap; }

@@ -516,10 +516,6 @@ the default is marked.
 
 - Edit the values, then **Save** and apply. **Reset to defaults** puts the
   defaults back.
-- **Calculate best values**: reads, from all APs together, the signal each hears
-  from your connected devices (nothing changes, clients aren't disturbed) and
-  suggests values for your home. Choose the samples (more take longer but give
-  better numbers), then **Save suggested values** or **Only fill in the table**.
 
 Which networks usteer steers is set on the [Wi-Fi networks](#wi-fi-networks)
 page (the *usteer* column).
