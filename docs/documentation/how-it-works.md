@@ -113,10 +113,13 @@ by the **AP itself**:
    usteer runs) and starts a watchdog.
 2. While the steps run, the server tells the AP every few seconds that it's
    still there.
-3. When they're done and something changed, the server waits for the network
-   to settle (15 s after a network or wifi change, 3 s after others like the
-   firewall; nothing when nothing changed), then connects again with a **new** connection (the way it reaches
-   the AP from now on) and confirms. The saved settings are dropped.
+3. When they're done and something changed that could cut the AP off (its
+   network or firewall), the server waits for the network to settle (15 s
+   after a network change, 3 s after a firewall change), then connects again
+   with a **new** connection (the way it reaches the AP from now on) and
+   confirms. When only things that can't cut it off changed (wifi networks,
+   channels, its name, roaming, cron jobs, discovery) or nothing did, it
+   confirms at once over the connection it has. The saved settings are dropped.
 
 The AP puts the saved settings back and restarts its network on its own
 (the saved copy is deleted after that; until then, a power cut in the middle

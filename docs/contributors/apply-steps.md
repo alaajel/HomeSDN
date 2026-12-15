@@ -107,7 +107,7 @@ only when it's done, so one cut short is done again at the next boot.
 | `seconds()` | `apply.rollback_s` from `data/settings.json` (0: off) |
 | `prepare(device, manager)` | installs it and saves the settings; a `Guard`, or `None` when off. Raises `rollback_prepare` when the AP can't save its settings (nothing was changed) |
 | `Guard.confirm()` | `verify()` then `commit()` |
-| `Guard.verify()` | after the steps: when something changed, waits (`SETTLE`, 15 s, when `network` or `wireless` changed: they go on in the background after their reload returns; `SETTLE_QUICK`, 3 s, for the rest), reconnects from scratch and asks the AP (`check`); undoes otherwise. The AP still keeps its saved settings |
+| `Guard.verify()` | after the steps: when something changed that could cut the AP off (anything not in `SAFE`: `wireless`, `system`, `usteer`, `umdns`, the crontab and the discovery file; or the AP didn't name what), waits (`SETTLE`, 15 s, when `network` or `wireless` changed: they go on in the background after their reload returns; `SETTLE_QUICK`, 3 s, for the rest), reconnects from scratch and asks the AP (`check`). Only `SAFE` ones, or nothing: asks over the connection it has, at once (the full check if that connection is gone). Undoes when the AP doesn't say `ok`. The AP still keeps its saved settings |
 | `Guard.commit()` / `Guard.undo(why)` | the AP drops its saved settings (`confirm`) / puts them back |
 | `Guard.fail(error)` | a step raised: undoes now (or waits for the AP to do it) |
 

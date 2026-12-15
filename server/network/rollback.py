@@ -7,9 +7,12 @@ Before the first change on an AP, the server installs a small service on it
 it: the AP saves its settings (the files the apply steps change: /etc/config,
 the discovery file, the crontab, whether usteer runs) and starts a watchdog.
 While the steps run, the server tells the AP every few seconds that it's
-still there. When they are done and something changed, the server waits for
-the network to settle, connects again with a new connection (as it reaches
-the AP from now on) and confirms; the saved settings are then dropped.
+still there. When they are done and something changed that could cut the AP
+off (its network, firewall, ...: not only wifi, its name, usteer, cron or
+discovery, see SAFE), the server waits for the network to settle, connects
+again with a new connection (as it reaches the AP from now on) and confirms;
+otherwise it asks over the connection it has, at once. The saved settings
+are then dropped.
 
 The AP puts the saved settings back and restarts its network by itself:
   - when it doesn't hear from the server for apply.rollback_s seconds
@@ -43,6 +46,12 @@ ALIVE_EVERY = 10          # seconds between telling the AP the server is still t
 SETTLE = 15               # after a network or wifi change: they go on in the background after the reload returns
 SETTLE_QUICK = 3          # after other changes (firewall, discovery, cron, usteer): done when their reload returns
 SLOW = {"network", "wireless"}
+# what can't cut the AP off from the server (as the AP's "same" names it): wifi (the
+# server reaches it by cable, on the control plane), its name, usteer, cron jobs, and
+# discovery ("check" itself tells when umdns stopped). Only these changed: the AP is
+# checked over the connection the server has, without waiting or reconnecting.
+# Anything else, or not named (an older script), gets the full check.
+SAFE = {"wireless", "system", "usteer", "crontabs/root", "umdns", "umdns/homesdn.json"}
 RESTORE_TAKES = 45        # the AP putting its settings back and restarting its network
 
 
@@ -127,17 +136,30 @@ class Guard:
         self.commit()
 
     def verify(self):
-        """The steps are done: when something changed, wait for the network to
+        """The steps are done: when something changed that could cut the AP off
+        (the network, the firewall, ...: not in SAFE), wait for the network to
         settle, then check over a new connection (the way the server reaches
-        the AP from now on) that the changes can be confirmed. The AP still
-        keeps its saved settings (commit() drops them). Undoes the changes
-        (raises) when that doesn't work."""
+        the AP from now on) that the changes can be confirmed. Nothing like
+        that changed: checked over the connection it has, at once. The AP
+        still keeps its saved settings (commit() drops them). Undoes the
+        changes (raises) when that doesn't work."""
         try:
             out = run(self.manager.get_session(self.host), f"{REMOTE} same", timeout=30).split()
         except Exception:
             out = ["changed"]             # not known: the long wait
-        if out != ["same"]:
-            what = set(out[1:])           # the changed configs (none named: an older script, the long wait)
+        what = set(out[1:])               # the changed configs (none named: an older script, the long wait)
+        if out == ["same"] or (what and what <= SAFE):
+            try:
+                out = run(self.manager.get_session(self.host), f"{REMOTE} check", timeout=30).strip()
+            except Exception:
+                out = None                # lost meanwhile after all: the full check below
+            if out is not None:
+                if out in ("ok", "no rollback pending"):
+                    print(f"[{self.name}]: " + (f"only {', '.join(sorted(what))} changed: can't cut it off, "
+                                                 "no reconnect needed" if what else "nothing changed"))
+                    return
+                self._refused(out)        # (always raises)
+        else:
             time.sleep(SETTLE if not what or what & SLOW else SETTLE_QUICK)   # still telling the AP the server is there
         self.manager.close_session(self.host)
         while True:
