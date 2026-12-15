@@ -126,7 +126,7 @@ def find_profile(version, profile_id):
 
 
 def profile_for_board(board_name):
-    """A router's /tmp/sysinfo/board_name -> OpenWrt profile id
+    """An AP's /tmp/sysinfo/board_name -> OpenWrt profile id
     (tplink,archer-c6-v2 -> tplink_archer-c6-v2)."""
     return board_name.strip().replace(",", "_")
 

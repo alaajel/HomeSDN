@@ -2,8 +2,8 @@
 
 """The first-boot script that goes into the image (/etc/uci-defaults).
 
-Joined from the parts in server/config/uci-defaults/ (they run on the router, so
-they stay shell): port layout and radios are detected on the router itself,
+Joined from the parts in server/config/uci-defaults/ (they run on the AP, so
+they stay shell): port layout and radios are detected on the AP itself,
 so the same script works for every model. The SSH public keys come from
 data/ssh/public-keys/*.pub; the control-plane VLAN (its id, tagging and
 firewall zone) from network.json, so a new AP comes up reachable on it. The parts' license lines are kept once, at the top.

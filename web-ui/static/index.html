@@ -40,7 +40,6 @@
     <button data-tab="pending" data-group="apply">Pending changes <span id="pending-n" class="tab-count"></span></button>
     <button data-tab="apply" data-group="apply">Apply</button>
     <button data-tab="firmware" data-group="firmware">Access points</button>
-    <button data-tab="firmware-router" data-group="firmware">Router</button>
     <button data-tab="settings" data-group="settings">Server</button>
     <button data-tab="users" data-group="settings">Users</button>
     <button data-tab="help" data-group="help">Help / Documentation</button>
@@ -236,14 +235,6 @@
         <th title="where the AP saves its settings: flash survives a reboot, RAM does not">Settings saved</th><th></th></tr></thead>
       <tbody><tr class="loading-row"><td colspan="20">loading…</td></tr></tbody>
     </table></div>
-
-    <div class="toolbar dev-section-head" style="margin-top:28px">
-      <h2>Router</h2>
-    </div>
-    <div class="panel not-implemented">
-      <p><b>Not implemented yet.</b></p>
-      <p class="muted small">Managing the main router from here will come later.</p>
-    </div>
   </section>
 
   <!-- Channels -->
@@ -396,15 +387,6 @@
     </div>
   </section>
   <datalist id="profile-list"></datalist>
-
-  <!-- Firmware for the router (also OpenWrt): a place for it, nothing yet -->
-  <section id="tab-firmware-router" class="tab">
-    <div class="panel placeholder">
-      <h2>Router <span class="badge">not implemented yet</span></h2>
-      <p class="muted">The router runs OpenWrt too: building and flashing its firmware will be here, next to the
-        access points'. Nothing to do here yet: the Access points page builds and flashes the APs.</p>
-    </div>
-  </section>
 
   <!-- shown instead of a tab the user may not open -->
   <section id="tab-forbidden" class="tab">

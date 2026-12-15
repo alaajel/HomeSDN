@@ -9,7 +9,7 @@ REPO = SERVER_DIR.parent
 DOCS_DIR = REPO / "docs"                    # the documentation site (index.json, the viewer, documentation/*.md)
 WEB_UI_DIR = REPO / "web-ui"                # the web interface (web-ui/web.py): server.py starts it
 NETWORK_DIR = SERVER_DIR / "network"       # the AP scripts (used as they are)
-CONFIG_DIR = SERVER_DIR / "config"          # what runs on the routers (first boot), package lists
+CONFIG_DIR = SERVER_DIR / "config"          # what runs on the APs (first boot), package lists
 DATA_DIR = REPO / "data"                    # network.json, history.db, users.json
 CONFIG_PATH = DATA_DIR / "network.json"
 

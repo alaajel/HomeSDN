@@ -89,7 +89,7 @@ def board_profile(ssh):
 
 def flash(ssh, host, image, expect_profile=None, log=print, ap_name=None):
     profile, model = board_profile(ssh)
-    log(f"router:  {host} - {model} ({profile})")
+    log(f"AP:      {host} - {model} ({profile})")
     if expect_profile and expect_profile != profile:
         raise FlashError(f"this AP is a {profile}, but the image is for {expect_profile}")
     log(f"image:   {image}")

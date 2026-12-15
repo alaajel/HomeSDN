@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: AGPL-3.0-only
 
-"""Crontab: install the cron lines of the wifi networks a router has.
+"""Crontab: install the cron lines of the wifi networks an AP has.
 
     python3 crontab.py [device names...] [--skip-unreachable]
 """

@@ -12,7 +12,7 @@
             "6G":   {"channel": "37",  "width": "160", "txpower": "23"}
         }
     }]
-Missing bands or options are left as they are on the router (channel_plan.py
+Missing bands or options are left as they are on the AP (channel_plan.py
 fills them in). "channel" may be "auto"; "txpower" is in dBm, or "auto" (no
 fixed power: the radio picks, OpenWrt's driver default; "" is the same, from
 before "auto"), or "max" (the most allowed on the channel the radio is set to,

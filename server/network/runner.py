@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: AGPL-3.0-only
 
-"""Shared runner: loads network.json, connects to the routers and runs steps.
+"""Shared runner: loads network.json, connects to the APs and runs steps.
 
 A step is any function  step(device, ssh, network, info)  - every feature
 module (hostname, vlans, wifi, usteer, crontab) has one called `apply`.
@@ -258,7 +258,7 @@ def run_steps(steps, argv=None, description=None):
     parser = argparse.ArgumentParser(description=description, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("devices", nargs="*", help="device names (default: all)")
     parser.add_argument("--skip-unreachable", action="store_true",
-                        help="update the routers that answer instead of stopping")
+                        help="update the APs that answer instead of stopping")
     parser.add_argument("--jobs", "-j", type=int, default=0,
                         help="how many devices to update at the same time (default: all)")
     parser.add_argument("--config", default=DEFAULT_CONFIG, help="network.json path")

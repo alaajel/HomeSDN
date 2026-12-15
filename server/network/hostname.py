@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: AGPL-3.0-only
 
-"""Hostname: set each router's hostname to its name in network.json.
+"""Hostname: set each AP's hostname to its name in network.json.
 
     python3 hostname.py [device names...] [--skip-unreachable]
 """

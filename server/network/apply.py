@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: AGPL-3.0-only
 
-"""Apply everything in network.json to the routers.
+"""Apply everything in network.json to the APs.
 
     python3 apply.py [device names...] [--skip-unreachable] [--jobs N] [--config FILE]
 """

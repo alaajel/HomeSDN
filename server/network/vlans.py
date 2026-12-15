@@ -272,7 +272,7 @@ def restart_network(device, ssh):
 
 
 def apply(device, ssh, network, info=None):
-    """Make the router's VLANs match network.json; restart network only on changes."""
+    """Make the AP's VLANs match network.json; restart network only on changes."""
     info = info or get_device_info(device, ssh)
     vlans = network["vlans"]
     before = run(ssh, "uci show network")
@@ -467,16 +467,16 @@ def delete_removed_swconfig_vlans(device, vlans, ssh, control="1"):
 
     # delete from the highest index down so the @switch_vlan[N] indexes stay valid
     for section in sorted(sections, key=lambda s: int(s.split("[")[1].rstrip("]")), reverse=True):
-        router_vlan_id = run(ssh, f"uci -q get network.{section}.vlan").strip()
-        if router_vlan_id in configured:
+        ap_vlan_id = run(ssh, f"uci -q get network.{section}.vlan").strip()
+        if ap_vlan_id in configured:
             continue
-        if router_vlan_id == control:
+        if ap_vlan_id == control:
             print(f"[{device_name}]: Skipping VLAN {control} - the control plane, protected")
             continue
-        print(f"[{device_name}]: Deleting VLAN {router_vlan_id} ({section}) - not in config")
+        print(f"[{device_name}]: Deleting VLAN {ap_vlan_id} ({section}) - not in config")
         run_script(ssh, [
-            f"uci -q delete network.vlan{router_vlan_id}dev",
-            f"uci -q delete network.vlan{router_vlan_id}",
+            f"uci -q delete network.vlan{ap_vlan_id}dev",
+            f"uci -q delete network.vlan{ap_vlan_id}",
             f"uci delete network.{section}",
             "uci commit network",
         ])
@@ -547,19 +547,19 @@ def apply_bridge_vlans(device, info, vlans, ssh, control="1", addresses=None):
         else:
             cmds += [f"uci -q delete network.{iface}.{opt}" for opt in ("ipaddr", "netmask", "gateway")]
 
-    # VLANs on the router that are no longer in network.json (the control plane is protected)
+    # VLANs on the AP that are no longer in network.json (the control plane is protected)
     configured = set(str(v) for v in vlans)
     for section, opts in sections.items():
         if opts.get("_type") != "bridge-vlan" or opts.get("device") != BRIDGE_NAME:
             continue
-        router_vlan_id = opts.get("vlan")
-        if router_vlan_id in configured:
+        ap_vlan_id = opts.get("vlan")
+        if ap_vlan_id in configured:
             continue
-        if router_vlan_id == control:
+        if ap_vlan_id == control:
             print(f"[{device_name}]: Skipping VLAN {control} - the control plane, protected")
             continue
-        print(f"[{device_name}]: Deleting VLAN {router_vlan_id} ({section}) - not in config")
-        cmds += [f"uci -q delete network.{section}", f"uci -q delete network.vlan{router_vlan_id}"]
+        print(f"[{device_name}]: Deleting VLAN {ap_vlan_id} ({section}) - not in config")
+        cmds += [f"uci -q delete network.{section}", f"uci -q delete network.vlan{ap_vlan_id}"]
 
     run_script(ssh, cmds)
     ports = " ".join(all_ports)

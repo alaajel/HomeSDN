@@ -8,7 +8,7 @@ from pathlib import Path
 FIRMWARE_DIR = Path(__file__).resolve().parent
 SERVER_DIR = FIRMWARE_DIR.parent                   # server/
 REPO = SERVER_DIR.parent
-CONFIG_DIR = SERVER_DIR / "config"                 # inputs: run on the router, packages
+CONFIG_DIR = SERVER_DIR / "config"                 # inputs: run on the APs, packages
 UCI_DEFAULTS_DIR = CONFIG_DIR / "uci-defaults"
 SSH_KEYS_DIR = REPO / "data" / "ssh" / "public-keys"   # public keys put on the APs (not in git)
 DEFAULT_PACKAGES_FILE = CONFIG_DIR / "os-packages" / "build-packages-AP.json"   # shipped default

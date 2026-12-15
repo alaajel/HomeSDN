@@ -12,10 +12,10 @@ import ssh_identity
 
 class SSHSessionManager:
     """
-    Keeps one SSH connection per router.
+    Keeps one SSH connection per AP.
 
     connect_all() opens every connection up front (in parallel), so
-    unreachable routers are found before anything is changed. Later
+    unreachable APs are found before anything is changed. Later
     get_session_by_device() hands out the open connection and reconnects
     if it dropped (e.g. after a network restart).
 

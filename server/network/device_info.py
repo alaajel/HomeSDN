@@ -1,8 +1,8 @@
 # SPDX-License-Identifier: AGPL-3.0-only
 
-"""Reads the port layout and radios straight from the router, so no
+"""Reads the port layout and radios straight from the AP, so no
 per-model config files are needed. Returns the same keys the old
-server/config/routers/<type>/config files had."""
+per-model config files had."""
 import json
 
 from uci_util import run
