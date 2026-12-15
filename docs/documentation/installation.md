@@ -371,8 +371,14 @@ instead, use `context: ..` with the file in the checkout's `docker/` folder.
   unpacked release they're already there. Nothing to pass.
 - HomeSDN never runs as root: the image starts as root only to switch to the
   data folder's owner (`docker/entrypoint.sh`).
+- **Building the image yourself**: `docker/build.sh` builds it as
+  `homesdn:latest` from your checkout (its files as they are), or
+  `docker/build.sh --github v0.2.0` from the GitHub repository (a branch or tag;
+  `master` when none is given); `--tag NAME` for another name. It uses Docker,
+  or Podman where Docker isn't installed or your user can't use it. Then
+  `docker compose up -d` (without `--build`) starts that image.
 - Without Compose: `docker build -f docker/Dockerfile -t homesdn .` from the
-  repo root, then
+  repo root (or `docker/build.sh`), then
   `docker run -d --network host -v "$PWD/data:/app/data" homesdn ./start --ip4 127.0.0.1:8080`
   (or, without discovery, `-p 127.0.0.1:8080:8080` instead of `--network host`
   and no command).
