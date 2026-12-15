@@ -649,6 +649,37 @@ class Server:
         from defaults import DEFAULT_NETWORK
         return copy.deepcopy({k: DEFAULT_NETWORK[k] for k in ("firewall-zones", "firewall-forwardings")})
 
+    def import_from_router(self, user, address, username="root", password=None, port=22, config=None):
+        """Read the router (read only, network/router_import.py) and work out
+        the VLANs, firewall zones and forwardings from it, onto config (the
+        page's edits; None: network.json with the pending changes). Returns
+        {"router": what it has, "suggested": config with it put in, "changes",
+        "problems": what the suggested config still needs}. Saves nothing:
+        the page puts "suggested" into its edits, saved like any edit."""
+        self.need(user, "vlans")
+        import router_import
+        if config is None:
+            config = self._edited()[1]
+        elif not isinstance(config, dict):
+            raise Problem("config_not_object", "the config must be a JSON object")
+        check_shape(config)
+        client = router_import.connect(address, port, username, password)
+        try:
+            found = router_import.parse(router_import.read(client))
+        finally:
+            client.close()
+        print(f"network imported from the router at {address} for {_who(user)}: "
+              f"{len(found['vlans'])} VLAN(s), {len(found['zones'])} zone(s)", flush=True)
+        suggested, changes = router_import.merge(config, found)
+        problems = []
+        try:
+            validate_config(copy.deepcopy(suggested))
+        except Problem as e:
+            problems = [{"error": str(p), "code": p.code, "params": p.params} for p in (e.items or [e])]
+        except (TypeError, KeyError, AttributeError, ValueError) as e:
+            problems = [{"error": str(e), "code": None, "params": {}}]
+        return {"router": found, "suggested": suggested, "changes": changes, "problems": problems}
+
     def usteer_defaults(self, user):
         """usteer's default settings (in the code: network/usteer.py), on the control plane."""
         self.need(user, "roaming")

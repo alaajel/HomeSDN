@@ -40,7 +40,7 @@ LOGIN_CODES = {"locked": 429, "wrong": 401, "closed": 403}
 STATIC_DIR = Path(__file__).resolve().parent / "static"
 
 # the page's tabs: each has its own address (/overview, /history, ...)
-TABS = {"overview", "history", "wifi", "vlans", "firewall", "devices", "channels", "usteer", "pending", "apply",
+TABS = {"overview", "history", "wifi", "vlans", "firewall", "devices", "channels", "usteer", "import", "pending", "apply",
         "firmware", "users", "settings", "profile", "help"}
 # reachable without logging in (the login and setup pages)
 PUBLIC_GET = {"/login", "/setup", "/license", "/api/project", "/static/login.js", "/static/setup.js", "/static/style.css",
@@ -406,6 +406,10 @@ class Handler(BaseHTTPRequestHandler):
         if p == "/api/discovery/ignore":
             api.ignore_discovered(user, body.get("address"), bool(body.get("reset")))
             return self._ok()
+        if p == "/api/router/import":
+            return self._send(200, api.import_from_router(user, body.get("address"), body.get("username") or "root",
+                                                          body.get("password"), body.get("port") or 22,
+                                                          body.get("config")))
         if p == "/api/channels/plan":
             return self._send(200, api.plan_channels(
                 user, body.get("samples"), body.get("channels_2g"), body.get("channels_5g"),

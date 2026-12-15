@@ -15,6 +15,7 @@ you can do on it.
 | [Devices](#devices) | Network > Devices | `access-points` or `reboot` | the APs: addresses, type, status; new APs to adopt |
 | [Channels](#channels) | Network > Channels | `channels` | country, channels, widths, transmit power |
 | [Roaming](#roaming) | Network > Roaming | `roaming` | usteer's roaming and band steering settings |
+| [Import from router](#import-from-router) | Network > Import from router | `vlans` | VLANs, firewall zones and forwardings read from your router |
 | [Apply](#apply) | Apply | `apply` | pushing the saved settings to the APs |
 | [Firmware](#firmware) | Firmware | `firmware` | building images and flashing APs |
 | [Server settings](#server-settings) | Settings > Server | `admin` | the server's settings, its SSH key, backups |
@@ -356,7 +357,8 @@ coloured block (`lan` green, `wan` red, the others a colour of their own).
 
 A **forwarding** lets traffic go from one zone to another (one way; the answers
 come back), like OpenWrt's `lan ⇒ wan`. The APs don't use them (they bridge,
-they don't route): they're kept for a router HomeSDN may manage later.
+they don't route): they're copies of your router's, filled in by
+[Import from router](#import-from-router).
 
 ### What you can do
 
@@ -516,6 +518,53 @@ the default is marked.
 
 Which networks usteer steers is set on the [Wi-Fi networks](#wi-fi-networks)
 page (the *usteer* column).
+
+---
+
+## Import from router
+
+*Network > Import from router. Needs `vlans`.*
+
+Reads your router's settings and works out your network from them, so you don't
+type in what the router already knows. The router must run OpenWrt; HomeSDN
+logs in over SSH and only reads (`uci show network`, `firewall`, `dhcp`):
+nothing is changed on the router.
+
+### What you do
+
+1. Give the router's **address**, the **SSH user** (`root`) and **port** (22),
+   and its **password**, or leave the password empty when the router has
+   HomeSDN's SSH key (Settings > Server shows it). The password is used for this
+   one read and never stored. The router's SSH host key is recorded like an
+   AP's: a router that later shows another key is refused.
+2. **Read router**. You see what the router has, and what it would change in your
+   network.
+3. **Use these** puts it into your edits (unsaved). Check the [VLANs](#vlans) and
+   [Firewall](#firewall) pages, then **Save**; **Apply** puts it on the APs.
+
+### What it takes from the router
+
+- **A VLAN for each network the router has an address on** (its `lan`, `guest`,
+  `iot`, ... interfaces): its id from the interface's device (`br-lan.10`,
+  `eth0.10`, a switch VLAN's id; the plain LAN without VLANs is VLAN 1), its
+  name (the VLAN's description), its **network**, the router's address as its
+  **gateway**, and its **firewall zone**. Whether the router hands out addresses
+  there (DHCP) is shown.
+- **The firewall zones** with their input, output and forward policies.
+- **The forwardings** between them (*lan ⇒ wan*), as copies of the router's.
+
+Left out, and listed: interfaces where the router gets its address itself (the
+`wan`, by DHCP or PPPoE), and ones whose VLAN it can't tell.
+
+### Good to know
+
+- A VLAN you already have keeps how the **APs** take part in it: their mode,
+  tagging and addresses. Only its name, network, gateway and zone come from the
+  router.
+- A new VLAN is added for the APs to **only bridge** (mode *none*), **WAN
+  tagged**: set it up further on the VLANs page if the APs need an address on it.
+- VLANs and zones the router doesn't have are kept. The forwardings are replaced
+  by the router's.
 
 ---
 

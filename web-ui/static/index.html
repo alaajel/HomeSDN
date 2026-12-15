@@ -37,6 +37,7 @@
     <button data-tab="devices" data-group="network">Devices</button>
     <button data-tab="channels" data-group="network">Channels</button>
     <button data-tab="usteer" data-group="network">Roaming</button>
+    <button data-tab="import" data-group="network">Import from router</button>
     <button data-tab="pending" data-group="apply">Pending changes <span id="pending-n" class="tab-count"></span></button>
     <button data-tab="apply" data-group="apply">Apply</button>
     <button data-tab="firmware" data-group="firmware">Access points</button>
@@ -204,8 +205,8 @@
         <th title="the VLANs in this zone (their Firewall column on the VLANs tab)">VLANs</th><th></th></tr></thead>
       <tbody><tr class="loading-row"><td colspan="20">loading…</td></tr></tbody>
     </table></div>
-    <p class="muted small">Forwardings (⇒) are kept for a router HomeSDN may manage later: the APs don't use them
-      (they bridge, they don't route).</p>
+    <p class="muted small">Forwardings (⇒) are copies of your router's (Network &gt; Import from router fills them in):
+      the APs don't use them (they bridge, they don't route).</p>
   </section>
 
   <section id="tab-devices" class="tab">
@@ -299,6 +300,28 @@
       <thead><tr><th>Setting</th><th>Value</th><th>Default</th></tr></thead>
       <tbody><tr class="loading-row"><td colspan="20">loading…</td></tr></tbody>
     </table></div>
+  </section>
+
+  <!-- Import from router: the VLANs, firewall zones and forwardings, read from an OpenWrt router -->
+  <section id="tab-import" class="tab">
+    <div class="toolbar">
+      <p class="muted">Reads your router's settings (an OpenWrt router, over SSH; read only: nothing is changed on it) and
+        works out your network from them: a VLAN for every network the router has an address on, named like its interface
+        (lan, guest, iot), with its network, the router's address as its gateway and its firewall zone; the firewall zones;
+        and the forwardings, as copies of the router's. You see what would change, then <b>Use these</b> puts it into your
+        edits: check the VLANs and Firewall tabs, then Save and Apply as usual. The APs' own settings on a VLAN (mode,
+        tagging, addresses) are kept; a new VLAN is only bridged by the APs, and tagged.</p>
+    </div>
+    <form id="imp-form" class="panel imp-form" autocomplete="off">
+      <label class="field">Router address <input type="text" id="imp-address" placeholder="e.g. 192.168.1.1" required spellcheck="false"></label>
+      <label class="field">SSH user <input type="text" id="imp-user" value="root" required spellcheck="false" autocapitalize="none"></label>
+      <label class="field">Port <input type="number" id="imp-port" value="22" min="1" max="65535" style="width:90px"></label>
+      <label class="field">Password <input type="password" id="imp-password" autocomplete="off"
+        placeholder="empty: HomeSDN's SSH key" title="used for this one read only, never stored"></label>
+      <button type="submit" id="imp-run" class="primary">Read router</button>
+      <span id="imp-busy" class="muted"></span>
+    </form>
+    <div id="imp-result"></div>
   </section>
 
   <!-- Firmware -->

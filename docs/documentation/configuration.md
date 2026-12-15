@@ -95,7 +95,7 @@ empty (`access-points`, `wifi-networks`, more VLANs and zones).
 | `access-points` | yes | the APs |
 | `vlans` | yes | the VLANs |
 | `firewall-zones` | no | the APs' firewall zones |
-| `firewall-forwardings` | no (none) | traffic allowed from one zone to another (for a router: the APs don't use it) |
+| `firewall-forwardings` | no (none) | traffic allowed from one zone to another: copies of your router's (Network > Import from router); the APs don't use them |
 | `wifi-networks` | yes | the wifi networks |
 | `wifi-defaults` | no | the global wifi options |
 | `usteer` | yes | roaming and band steering |
@@ -270,7 +270,8 @@ answers come back). Traffic between zones that have none follows the `forward`
 policy of the zone it comes from.
 
 **The APs don't use them**: they bridge, they don't route, so Apply leaves
-forwardings out. They're kept for a router HomeSDN may manage later.
+forwardings out. They're copies of your router's: Network > Import from router
+fills them in.
 
 ```json
 "firewall-forwardings": [

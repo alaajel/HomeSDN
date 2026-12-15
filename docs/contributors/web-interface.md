@@ -240,6 +240,7 @@ status as `result_params.status`); a tracker that's down has `error` and
 | Request | Needs | Body | Answer |
 |---|---|---|---|
 | `GET /api/usteer/defaults` | `roaming` | | usteer's default settings |
+| `POST /api/router/import` | `vlans` | `{"address", "username": "root", "port": 22, "password" (optional, not stored), "config": the page's edits (optional)}` | `{"router": {"vlans", "zones", "forwardings", "skipped"}, "suggested", "changes", "problems"}`: the router read (read only), and the network with it put in; nothing is saved |
 | `GET /api/firewall/defaults` | `vlans` | | `{"firewall-zones", "firewall-forwardings"}` of a new install (OpenWrt's `lan`, `wan`, `lan → wan`) |
 | `POST /api/channels/plan` | `channels` | `{"samples": 10, "channels_2g": "1,6,11", "channels_5g": "all", "channels_6g": "all", "keep_width": false, "own_only": false, "ignore_radar": false}` | `{"bands": {band: {"rows", "conflicts", "width", "score", ...}}, "suggested": network.json with the plan, "changes": [what it fills in, in words], "change_codes": [...], "aps", "missing"}` |
 

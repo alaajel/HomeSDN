@@ -345,8 +345,8 @@ ZONE_NAME = re.compile(r"[A-Za-z][A-Za-z0-9_]{0,10}")   # OpenWrt allows up to 1
 
 def forwarding_problems(forwardings, zones):
     """What's wrong with "firewall-forwardings" ([{"src", "dest"}]: traffic
-    from zone src may go to zone dest). Kept for a router (the APs don't
-    route, Apply leaves it out)."""
+    from zone src may go to zone dest). Copies of the router's
+    (router_import.py): the APs don't route, Apply leaves it out."""
     if forwardings is None:
         return []
     if not isinstance(forwardings, list):

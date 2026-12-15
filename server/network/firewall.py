@@ -25,7 +25,7 @@ def apply(device, ssh, network, info=None):
     Other zones (OpenWrt's own lan / wan, removed ones) are deleted, with the
     forwardings, rules and redirects that use them. The firewall's defaults
     section is left alone. ("firewall-forwardings" isn't for the APs: they
-    bridge, they don't route; it's kept for a router.)"""
+    bridge, they don't route; it's copies of the router's, router_import.py.)"""
     name = device["name"]
     before = snapshot(ssh, "firewall")
     if not before.strip():

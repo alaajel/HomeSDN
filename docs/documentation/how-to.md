@@ -46,6 +46,15 @@ router in between, or Docker without host networking): Network > Devices >
 - **Remove**: ✕ on its row, **Save**. HomeSDN stops managing it; the AP keeps
   its settings until you reset or reflash it.
 
+## Take the VLANs from your router
+
+When your OpenWrt router already has your networks (lan, guest, iot):
+
+1. Network > **Import from router**: its address, `root`, its password (or none
+   when it has HomeSDN's SSH key), **Read router**.
+2. Check what it would change, then **Use these**.
+3. Look over the VLANs and Firewall pages, **Save**, **Apply changes**.
+
 ## Add a guest or IoT network
 
 1. Network > VLANs > **Add VLAN** (e.g. 20), Mode **none** (the APs only bridge

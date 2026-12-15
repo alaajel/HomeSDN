@@ -360,6 +360,20 @@ reached.
 The firewall of a new install (`network/defaults.py`): `{"firewall-zones",
 "firewall-forwardings"}`. **Needs** `vlans`. **HTTP** `GET /api/firewall/defaults`.
 
+#### `import_from_router(user, address, username="root", password=None, port=22, config=None)`
+
+Reads an OpenWrt router over SSH (read only: `uci show network`, `firewall`,
+`dhcp`; `network/router_import.py`) and works out the VLANs, firewall zones and
+forwardings from it, onto `config` (the page's edits; `None`: `network.json`
+with the pending changes). **Needs** `vlans`. The password is used for this
+connection only, never stored or logged; the router's host key is checked like
+an AP's. **Returns** `{"router": {"vlans", "zones", "forwardings", "skipped"},
+"suggested": config with it put in, "changes": [{"part", "key", "kind",
+"fields"}], "problems": what the suggested config still needs}`; saves nothing.
+**Raises** `Problem` (`router_unreachable`, `router_login_refused`,
+`router_host_key_changed`, `router_not_openwrt`, ...). **HTTP**
+`POST /api/router/import`.
+
 #### `usteer_defaults(user)`
 
 usteer's default settings, talking on the control plane. **Needs** `roaming`.
