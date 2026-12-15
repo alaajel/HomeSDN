@@ -100,10 +100,12 @@ Commit before packaging, or the package is marked *modified*.
 |---|---|
 | `version` | the version number, e.g. `0.2.0` |
 | `release_name` | the release's name, shown after it: *0.2.0 (Sigma)* |
+| `tagline` | what it is, in a line: *Access point management for small networks*, under the name on the login and setup pages and in the footer |
 | `development` | `true` while that version is being worked on: the footer says *development snapshot* and a package's name ends in `-dev` (`homesdn-0.2.0-dev-...`). `false` for the release |
+| `first_year`, `last_year` | the copyright's years, in the footer: *© 2026* while they're the same, *© 2026-2027* once `last_year` is bigger. Raise `last_year` for a release in a new year |
 | `openwrt_min`, `openwrt_min_why` | the oldest OpenWrt the APs may run and images are built for (`"25.12"`), and why: the footers and the start message say *built for OpenWrt 25.12* (it may change in future versions); the Firmware page greys out older versions and refuses to build them ([Firmware: OpenWrt versions](firmware.md#openwrt-versions)) |
 
-To release: set `development = false`, commit, tag the commit (`v0.2.0`),
+To release: set `development = false` (and `last_year` to this year), commit, tag the commit (`v0.2.0`),
 package it. Then start the next version: a new `version` (and
 `release_name`), `development = true` again.
 

@@ -2,6 +2,8 @@ name = "HomeSDN"
 version = "0.3.0"
 # the release's name (its own, apart from the version: 0.1.0 was "alpha")
 release_name = "Tamra"
+# what it is, in a line: shown under the name (login and setup pages, the footer)
+tagline = "Access point management for small networks"
 # true while this version is being worked on (a development snapshot, not the
 # release): shown in the footer; set to false when it's released and tagged
 development = true
@@ -10,8 +12,11 @@ development = true
 license = "AGPL-3.0-only"
 license_name = "GNU Affero General Public License v3.0 only"
 
-# the copyright: from this year to the current one, held by
+# the copyright: from first_year to last_year (raise last_year in a new year's
+# release; the footer shows "2026" while they're the same, "2026-2027" once it's
+# bigger), held by
 first_year = 2026
+last_year = 2026
 copyright_holder = "the HomeSDN contributors"
 
 # the oldest OpenWrt the APs may run and images are built for: what the newest

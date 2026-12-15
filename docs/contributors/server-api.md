@@ -552,7 +552,7 @@ itself with a fresh one, same command and options. **Needs** `admin`.
 
 #### `about(user)`
 
-**Needs** a login. **Returns** the name, version, release name, whether it's a
+**Needs** a login. **Returns** the name, tagline, version, release name, whether it's a
 development snapshot, the commit, branch, date,
 Python version, license, copyright (and its parts, `years` and
 `copyright_holder`), authors and source address. **HTTP**
@@ -560,8 +560,8 @@ Python version, license, copyright (and its parts, `years` and
 
 #### `project()`
 
-**Returns** `{"name", "license", "license_name"}`; anyone (the login page shows
-it). **HTTP** `GET /api/project`.
+**Returns** `{"name", "tagline", "license", "license_name", "openwrt_min",
+"openwrt_min_why"}`; anyone (the login page shows it). **HTTP** `GET /api/project`.
 
 #### `doc_file(rel)`
 

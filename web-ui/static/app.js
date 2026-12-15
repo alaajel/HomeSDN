@@ -4052,7 +4052,8 @@ async function loadAbout() {
   setProjectName(a.name);
   const source = a.source_url
     ? ` <span class="sep">·</span> <a href="${esc(a.source_url)}" target="_blank" rel="noopener">source code</a>` : "";
-  $("#about").innerHTML = `<b>${esc(a.name)}</b> <span>version ${esc(a.version)}${a.release_name ? ` (${esc(a.release_name)})` : ""}</span>${a.development
+  $("#about").innerHTML = `<b>${esc(a.name)}</b>${a.tagline ? ` <span class="sep">·</span> <span>${esc(a.tagline)}</span>` : ""}
+    <span class="sep">·</span> <span>version ${esc(a.version)}${a.release_name ? ` (${esc(a.release_name)})` : ""}</span>${a.development
     ? ' <span class="warn-text" title="a snapshot of this version while it is being worked on, not its release">development snapshot</span>' : ""}
 ${a.openwrt_min ? ` <span class="sep">·</span> <span title="${esc(`this version of ${a.name} is built for OpenWrt ${a.openwrt_min}, on the APs and for the images it builds${a.openwrt_min_why ? ` (${a.openwrt_min_why})` : ""}; it may change in future versions`)}">built for OpenWrt ${esc(a.openwrt_min)}</span>` : ""}
 ${commit ? ` <span class="sep">·</span> ${commit}` : ""}

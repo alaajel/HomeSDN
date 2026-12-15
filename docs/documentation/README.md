@@ -1,5 +1,7 @@
 # HomeSDN documentation
 
+**Access point management for small networks.**
+
 HomeSDN manages a home network of OpenWrt access points from one place: the
 wifi networks, VLANs, channels and roaming of every AP, their firmware, and a
 live view of who is connected where. You describe the network once in the web

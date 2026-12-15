@@ -293,8 +293,8 @@ class Server:
         """The name, license and the OpenWrt it's built for (anyone: the login page shows them)."""
         p = version.project()
         least, why = openwrt_support.minimum()
-        return {"name": p["name"], "license": p["license"], "license_name": p["license_name"],
-                "openwrt_min": least, "openwrt_min_why": why}
+        return {"name": p["name"], "tagline": str(p["tagline"] or ""), "license": p["license"],
+                "license_name": p["license_name"], "openwrt_min": least, "openwrt_min_why": why}
 
     # ---------- the manual (docs/) ----------
 

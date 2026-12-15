@@ -51,7 +51,7 @@ On the right of the navbar:
 | 👤 *your name* | who is logged in; opens your [Profile](#profile) (password, sessions) |
 | **Log out** | ends this login |
 
-The footer shows the version and its release name (e.g. *0.2.0 (Sigma)*), and
+The footer shows what HomeSDN is (*Access point management for small networks*), the version and its release name (e.g. *0.2.0 (Sigma)*), and
 *development snapshot* when it isn't the release itself but work on that
 version; then *built for OpenWrt 25.12* (the OpenWrt this version is built for,
 on the APs and in the images; it may change in future versions: hover it for

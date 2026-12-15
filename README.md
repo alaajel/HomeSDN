@@ -1,5 +1,7 @@
 # HomeSDN
 
+**Access point management for small networks.**
+
 Manage a home network of OpenWrt access points from one web UI: wifi networks,
 VLANs, firewall zones, channels and roaming on every AP, their firmware (built
 and flashed for you, set up again by itself), and a live view of every client

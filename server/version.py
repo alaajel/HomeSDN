@@ -8,11 +8,14 @@ project.toml:
     name              the project's name (page titles, footer, start message)
     version           its version
     release_name      the release's name (e.g. "Sigma"), shown after the version
+    tagline           what it is, in a line (under the name: login, setup, footer)
     development       true: a development snapshot of that version, not the
                       release (the footer says so, package names end in -dev)
     license           SPDX id of the license, e.g. AGPL-3.0-only
     license_name      its full name
-    first_year        the copyright starts this year (to the current one)
+    first_year        the copyright starts this year
+    last_year         ... and ends this one: "2026" while it's first_year, "2026-2027"
+                      once it's bigger (missing: first_year)
     copyright_holder  who holds it, e.g. "the HomeSDN contributors"
     source_url        where its source code is (shown when set; the AGPL asks
                       to offer the source to the users of a modified version)
@@ -35,8 +38,9 @@ PROJECT_FILE = paths.SERVER_DIR / "project.toml"
 LICENSE_FILE = paths.REPO / "LICENSE"
 AUTHORS_FILE = paths.REPO / "AUTHORS"
 DEFAULTS = {"name": "HomeSDN", "version": "0.0.0", "release_name": "", "development": False,
+            "tagline": "Access point management for small networks",
             "license": "AGPL-3.0-only",
-            "license_name": "GNU Affero General Public License v3.0 only", "first_year": 2026,
+            "license_name": "GNU Affero General Public License v3.0 only", "first_year": 2026, "last_year": 0,
             "copyright_holder": "", "source_url": "", "commit": "", "branch": "", "commit_date": "",
             "modified": False, "openwrt_min": "", "openwrt_min_why": ""}
 
@@ -76,10 +80,11 @@ def authors():
 
 def about():
     p = project()
-    year = time.localtime().tm_year
-    first = int(p["first_year"] or year)
-    years = f"{first}" if year <= first else f"{first}–{year}"
+    first = int(p["first_year"] or time.localtime().tm_year)
+    last = int(p["last_year"] or first)            # from project.toml, not the clock
+    years = f"{first}" if last <= first else f"{first}-{last}"
     return {"name": p["name"], "version": p["version"], "release_name": str(p["release_name"] or ""),
+            "tagline": str(p["tagline"] or ""),
             "development": p["development"] is True,
             **build(), "python": platform.python_version(),
             "license": p["license"], "license_name": p["license_name"],

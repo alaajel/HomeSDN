@@ -44,6 +44,7 @@ form.addEventListener("submit", async (ev) => {
 fetch("/api/project").then((r) => r.json()).then((p) => {
   if (!p.name) return;
   document.querySelector("h1").textContent = p.name;
+  if (p.tagline) document.querySelector(".tagline").textContent = p.tagline;
   document.title = p.name + " · First setup";
   const f = document.querySelector("footer.about");
   if (f) {
