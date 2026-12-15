@@ -67,7 +67,7 @@ from data_format import NETWORK
 from device_info import get_device_info
 from radios import channel_max_power, pick_htmode, radio_caps
 from uci_util import run
-from usteer_tune import sample
+from usteer_samples import sample
 from problem import Problem, coded
 
 BANDS = {"2_4G": "RADIO_2_4G", "5G": "RADIO_5G", "6G": "RADIO_6G"}
