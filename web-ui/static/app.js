@@ -1743,13 +1743,10 @@ function renderDevices() {
     <td><input type="text" data-i="${i}" data-k="name" value="${esc(d.name)}" data-prev="${esc(d.name)}"></td>
     <td>${devAddresses(d, i)}</td>
     <td class="dev-type"><div class="type-cell">${devType(d, i)}</div></td>
-    <td class="dev-st" data-st="status" data-i="${i}"></td>
-    <td class="dev-st" data-st="model" data-i="${i}"></td>
-    <td class="dev-st" data-st="uptime" data-i="${i}"></td>
-    <td class="dev-st" data-st="storage" data-i="${i}"></td>
-    <td class="dev-actions">${can("admin") ? `<button data-term="${i}" title="a shell on this AP (as root), like ssh">Terminal</button>
-      ` : ""}<button data-reboot="${i}" title="restart this AP">Reboot</button>
-      <button class="icon" data-del="${i}" title="stop managing this AP">✕</button></td></tr>`).join("");
+    <td class="dev-st" data-i="${i}"></td>
+    <td class="dev-actions"><div class="dev-buttons">${can("admin") ? `<button data-term="${i}" title="a shell on this AP (as root), like ssh">Terminal</button>` : ""}
+      <div><button data-reboot="${i}" title="restart this AP">Reboot</button>
+      <button class="icon" data-del="${i}" title="stop managing this AP">✕</button></div></div></td></tr>`).join("");
   // only "reboot": the list is read-only (also from the keyboard, not only the mouse: see body.no-ap-edit)
   if (!can("access-points")) document.querySelectorAll("#dev-table input, #dev-table select").forEach((el) => (el.disabled = true));
   updateDeviceStatus();
@@ -1768,9 +1765,8 @@ function savedType(d) {
 }
 function devType(d, i) {
   const detect = savedType(d) ? "" : `<button data-detect="${i}" title="read the type from the AP (it can't be changed after saving)">Detect</button>`;
-  return `<input type="text" value="${esc(d.type || "")}" readonly placeholder="not set" spellcheck="false"
-      title="read from the AP (Detect); can't be changed">
-    <span class="type-check" data-typecheck="${i}"></span>${detect}`;
+  return `<span class="type-box"><input type="text" value="${esc(d.type || "")}" readonly placeholder="not set" spellcheck="false"
+      title="read from the AP (Detect); can't be changed"><span class="type-check" data-typecheck="${i}"></span></span>${detect}`;
 }
 
 // ✓ / ✗ next to each AP type: is it a device in OpenWrt's list?
@@ -1794,6 +1790,31 @@ function typeProblems() {
   return draft["access-points"].map((d) => typeProblem(d.type) && `${d.name}: ${typeProblem(d.type)}`).filter(Boolean);
 }
 
+// An AP's Status cell: online or offline (and why), then its model, its
+// OpenWrt and build, and where it saves its settings.
+function devStatus(d, s) {
+  if (rebooting[d.host]) return `<span class="dot warn"></span> rebooting…`;
+  if (s && !s.online && s.reflashing) {
+    return `<span class="dot warn"></span> reflashing…<div class="muted small"
+      title="it was flashed: it comes back with a new SSH host key, which is accepted once">new SSH key will be accepted</div>`;
+  }
+  if (!s) return `<span class="muted">${d.host ? "not checked yet" : "no IP"}</span>`;
+  if (!s.online) {
+    let html = `<span class="dot"></span> offline<div class="muted small" title="${esc(s.error_detail || s.error || "")}">${esc(s.error || "")}</div>`;
+    if (s.host_key_changed && can("admin")) {
+      html += `<button class="small-btn" data-forgetkey="${esc(d.name)}" title="only if you reflashed or reset this AP">Forget key</button>`;
+    }
+    return html;
+  }
+  const storage = !s.storage ? ""
+    : s.storage === "ram" ? `<span class="bad-text" title="the settings partition can't be used (usually: the image is too big for the flash). Every reboot loses the settings.">✗ settings in RAM only</span>`
+    : `<span class="ok-text" title="its settings are saved in flash (filesystem: ${esc(s.storage)})">✓ flash</span>`;
+  return `<span class="dot on"></span> online <span class="muted">· up ${fmtDur(s.uptime)}</span>
+    <div class="small">${esc(s.model || "?")}</div>
+    ${s.release ? `<div class="muted small">${esc(s.release)}</div>` : ""}
+    <div class="muted small">${[buildTag(s), storage].filter(Boolean).join(" · ")}</div>`;
+}
+
 // live status cells (only these are redrawn, so typing in the name / IP isn't disturbed)
 const rebooting = {};   // host -> time the reboot was asked
 function updateDeviceStatus() {
@@ -1805,37 +1826,7 @@ function updateDeviceStatus() {
     const s = byHost.get(d.host);
     const since = rebooting[d.host];
     if (since && s && s.online && s.uptime != null && s.uptime < (Date.now() - since) / 1000 + 5) delete rebooting[d.host];
-    let html = "";
-    switch (td.dataset.st) {
-      case "status":
-        if (rebooting[d.host]) html = `<span class="dot warn"></span> rebooting…`;
-        else if (s && !s.online && s.reflashing) {
-          html = `<span class="dot warn"></span> reflashing…<br><span class="muted small"
-            title="it was flashed: it comes back with a new SSH host key, which is accepted once">new SSH key will be accepted</span>`;
-        }
-        else if (!s) html = `<span class="muted">${d.host ? "not checked yet" : "no IP"}</span>`;
-        else if (s.online) html = `<span class="dot on"></span> online`;
-        else {
-          html = `<span class="dot"></span> offline<br><span class="muted small" title="${esc(s.error_detail || s.error || "")}">${esc(s.error || "")}</span>`;
-          if (s.host_key_changed && can("admin")) {
-            html += `<br><button class="small-btn" data-forgetkey="${esc(d.name)}"
-              title="only if you reflashed or reset this AP">Forget key</button>`;
-          }
-        }
-        break;
-      case "model":
-        html = s && s.online ? `${esc(s.model || "?")}<br><span class="muted small">${esc(s.release || "")}</span>
-          <br>${buildTag(s)}` : "–";
-        break;
-      case "uptime":
-        html = s && s.online ? fmtDur(s.uptime) : "–";
-        break;
-      case "storage":
-        if (!s || !s.online || !s.storage) html = "–";
-        else if (s.storage === "ram") html = `<span class="bad-text" title="the settings partition can't be used (usually: the image is too big for the flash). Every reboot loses the settings.">✗ RAM only, lost on reboot</span>`;
-        else html = `<span class="ok-text" title="filesystem: ${esc(s.storage)}">✓ flash</span>`;
-        break;
-    }
+    const html = devStatus(d, s);
     if (td.innerHTML !== html) td.innerHTML = html;
   });
   document.querySelectorAll("#dev-table [data-reboot], #dev-table [data-term]").forEach((b) => {
@@ -2129,15 +2120,22 @@ async function loadDiscovery() {
 function renderDiscovery(d) {
   $("#disc-panel").hidden = false;
   const c = controlVlan();
-  $("#disc-note").innerHTML = !d.enabled
-    ? `Discovery is off (Settings &gt; Server &gt; <i>Find new APs on the network</i>).`
-    : `APs flashed with firmware built here announce themselves on the control plane (VLAN ${esc(c)}); ` +
-      `each one is checked over SSH with the server's key before it shows here. Adopting adds it on VLAN ${esc(c)} by DHCP ` +
-      `at the address it has now (reserve it in your router), and sets it up by itself.` +
-      (d.ignored ? ` <button class="link" id="disc-unignore">Show ${d.ignored} hidden</button>` : "") +
-      (d.foreign ? `<br>${d.foreign} AP${d.foreign > 1 ? "s" : ""} of another HomeSDN ${d.foreign > 1 ? "are" : "is"} ignored: ` +
-        `only APs flashed with firmware built here can be adopted.` : "") +
-      (d.listening ? `<br><span class="warn-text">⚠ ${esc(d.listening)}</span>` : "");
+  const n = d.pending.length;
+  $("#disc-summary").innerHTML = (!d.enabled
+    ? `Off (Settings &gt; Server &gt; <i>Find new APs on the network</i>).`
+    : n ? `${n} new AP${n > 1 ? "s" : ""} found.` : "No new APs found.") +
+    (d.ignored ? ` <button class="link" id="disc-unignore">Show ${d.ignored} hidden</button>` : "");
+  const alerts = [
+    d.listening && `<span class="warn-text">⚠ ${esc(d.listening)}</span>`,
+    d.foreign && `<span class="muted">${d.foreign} AP${d.foreign > 1 ? "s" : ""} of another HomeSDN ${d.foreign > 1 ? "are" : "is"} ` +
+      `ignored: only APs flashed with firmware built here can be adopted.</span>`,
+  ].filter(Boolean);
+  $("#disc-alerts").innerHTML = alerts.join("<br>");
+  $("#disc-alerts").hidden = !alerts.length;
+  $("#disc-found").hidden = !n;
+  $("#disc-note").innerHTML = `APs flashed with firmware built here announce themselves on the control plane (VLAN ${esc(c)}); ` +
+    `each one is checked over SSH with the server's key before it shows here. Adopting adds it on VLAN ${esc(c)} by DHCP ` +
+    `at the address it has now (reserve it in your router), and sets it up by itself.`;
   const edit = can("access-points");
   $("#disc-table tbody").innerHTML = d.pending.map((e) => {
     const a = esc(e.address);

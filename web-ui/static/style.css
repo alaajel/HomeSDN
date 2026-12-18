@@ -257,6 +257,8 @@ table.hist tr.new td { animation: hist-new 4s ease-out; }
 /* devices tab: live status */
 #dev-table td.dev-st { font-size: 13px; vertical-align: middle; }
 #dev-table td.dev-actions { white-space: nowrap; vertical-align: middle; }
+#dev-table .dev-buttons { display: flex; flex-direction: column; align-items: flex-start; gap: 6px; }
+#dev-table .dev-buttons > div { display: flex; align-items: center; gap: 6px; }
 .dot.warn { background: var(--warn); }
 .ok-text { color: var(--ok); }
 .bad-text { color: var(--bad); font-weight: 600; }
@@ -326,8 +328,9 @@ body.no-ap-edit #dev-table [data-del], body.no-ap-edit #dev-table [data-detect] 
 /* firmware tab and AP type */
 .fw-options { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 12px 24px; margin-bottom: 16px; }
 .fw-version-note { flex-basis: 100%; margin: 0; }
-.type-cell { display: flex; align-items: center; gap: 6px; }
-table.edit td.dev-type .type-cell input[type=text] { width: 210px; min-width: 0; flex: none; font-family: var(--mono); font-size: 12px; }
+.type-cell { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+.type-box { display: flex; align-items: center; gap: 6px; min-width: 0; flex: 1 1 auto; }
+table.edit td.dev-type .type-cell input[type=text] { width: 190px; min-width: 0; flex: none; font-family: var(--mono); font-size: 12px; }
 table.edit td.dev-type .type-cell input.bad { outline: 2px solid var(--bad); outline-offset: -1px; }
 .type-check { width: 1em; text-align: center; font-weight: 700; }
 button.danger { border-color: var(--bad); color: var(--bad); }
@@ -351,6 +354,11 @@ button.danger:hover { background: var(--bad); color: #fff; }
 .dev-section-head { margin-bottom: 4px; }
 .dev-section-head h2 { margin: 0; }
 .dev-section-note { margin: 0 0 12px; }
+.disc-panel { margin-bottom: 28px; }
+.disc-more { display: flex; flex-wrap: wrap; gap: 4px 24px; }
+.disc-more .disc-events { flex: 0 1 auto; }
+#dev-table td.dev-st { min-width: 170px; line-height: 1.45; }
+#dev-table td.dev-st .small-btn { margin-top: 4px; }
 
 /* firmware: package groups editor */
 #pkg-table textarea { width: 100%; min-width: 260px; font: 12px/1.4 var(--mono); resize: vertical; }
@@ -474,7 +482,7 @@ body.nav-hidden header, body.nav-hidden .subnav { display: none; }
 .addr-list label span { font-size: 11px; color: var(--muted); white-space: nowrap; min-width: 52px; }
 .addr-list label span.ctl { color: var(--accent); font-weight: 600; }
 /* the per-VLAN mode (static / dhcp): only as wide as its value */
-.addr-list select { width: 84px; flex: none; font-size: 12px; }
+.addr-list select { width: auto; flex: none; font-size: 12px; }
 .addr-list input.bad { outline: 2px solid var(--bad); outline-offset: -1px; }
 .used-by div { margin: 1px 0; }
 .used-by .kind { display: inline-block; font-size: 10px; font-weight: 600; text-transform: uppercase; letter-spacing: .03em;
@@ -640,6 +648,7 @@ a.button:hover { border-color: var(--accent); }
   table.edit td.dev-type .type-cell input[type=text] { width: auto; flex: 1 1 auto; font-size: 16px; }
   #srv-fp, #key-table td { overflow-wrap: anywhere; }
   table.stack td::before { text-align: left; }
+  #dev-table .dev-buttons { flex-direction: row; align-items: center; }
   #pkg-table textarea, #set-table textarea { min-width: 0; }
   #pkg-table input[data-pk="name"] { max-width: none; }
   /* Channels: a line between APs, not between the fields of an AP's first band */

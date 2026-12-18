@@ -397,9 +397,11 @@ The APs HomeSDN manages, and new ones it found on the network.
 
 ### What you see
 
-**Discovered** (with `access-points`): APs flashed with firmware built here that
-announce themselves on the control plane and aren't managed yet. Each one was
-checked with the server's SSH key first.
+**Discovered** (with `access-points`), above the APs: APs flashed with firmware
+built here that announce themselves on the control plane and aren't managed
+yet. Each one was checked with the server's SSH key first. When none are found
+it's one line, with **Search now**; *How discovery works* and *What discovery
+did* open for more. A found AP gets a row:
 
 | Column | |
 |---|---|
@@ -416,10 +418,9 @@ checked with the server's SSH key first.
 | Name | becomes its hostname: letters, digits, `-` and `_` (up to 63), unique |
 | Addresses | one line per VLAN with an address (see below). **VLAN n ★** is the control plane |
 | Type | its OpenWrt device id, read from the AP (Detect, or when adopted). ✓ / ✗ says whether OpenWrt knows it. Once saved, it can't be changed |
-| Status | online, offline (and why), rebooting, or reflashing |
-| Model / OpenWrt | its model, OpenWrt version and build marker |
-| Uptime | how long it has been up |
-| Settings saved | **flash**, or **RAM only**: then every reboot loses its settings |
+| Status | online (and for how long), offline (and why), rebooting, or reflashing; then its model, OpenWrt version, build marker, and where it saves its settings: **flash**, or **settings in RAM only** (every reboot loses them) |
+
+Its buttons (**Terminal**, **Reboot**, ✕) are at the end of the row.
 
 Each **Addresses** line has the AP's mode on that VLAN (*(default)* marks the
 VLAN's own) and its address:

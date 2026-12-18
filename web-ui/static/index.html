@@ -210,21 +210,25 @@
   </section>
 
   <section id="tab-devices" class="tab">
-    <div id="disc-panel" hidden>
+    <div id="disc-panel" class="disc-panel" hidden>
       <div class="toolbar dev-section-head">
         <h2>Discovered</h2>
+        <span id="disc-summary" class="muted small"></span>
         <div class="right"><button id="disc-scan" title="ask the network for APs now (they also announce themselves)">Search now</button></div>
       </div>
-      <p class="muted dev-section-note" id="disc-note"></p>
-      <div class="table-wrap"><table id="disc-table" class="edit stack">
+      <p id="disc-alerts" class="small dev-section-note" hidden></p>
+      <div id="disc-found" class="table-wrap" hidden><table id="disc-table" class="edit stack">
         <thead><tr><th>Address</th><th>Model / OpenWrt</th><th title="its own MAC address (the label's)">MAC</th><th>Uptime</th>
           <th title="heard on the network">Seen</th><th title="it becomes its hostname">Name</th><th></th></tr></thead>
         <tbody></tbody>
       </table></div>
-      <details id="disc-events" class="disc-events"><summary class="muted small">What discovery did</summary><ul class="small"></ul></details>
+      <div class="disc-more">
+        <details class="disc-events"><summary class="muted small">How discovery works</summary><p class="muted small" id="disc-note"></p></details>
+        <details id="disc-events" class="disc-events"><summary class="muted small">What discovery did</summary><ul class="small"></ul></details>
+      </div>
     </div>
 
-    <div class="toolbar dev-section-head" style="margin-top:20px">
+    <div class="toolbar dev-section-head">
       <h2>Access points</h2>
       <div class="right"><button id="dev-add">Add AP</button></div>
     </div>
@@ -232,8 +236,8 @@
     <p id="dev-problems" class="clash" hidden></p>
     <div class="table-wrap"><table id="dev-table" class="edit stack">
       <thead><tr><th>Name</th><th title="per VLAN: static (its own address) or dhcp (from the router), the VLAN's mode by default (★ = the control plane: the server manages it there)">Addresses</th>
-        <th title="the OpenWrt device (profile id), used to build its firmware">Type</th><th>Status</th><th>Model / OpenWrt</th><th>Uptime</th>
-        <th title="where the AP saves its settings: flash survives a reboot, RAM does not">Settings saved</th><th></th></tr></thead>
+        <th title="the OpenWrt device (profile id), used to build its firmware: read from the AP, can't be changed">Type</th>
+        <th title="online or offline, its model and OpenWrt, how long it's been up, and where it saves its settings (flash survives a reboot, RAM does not)">Status</th><th></th></tr></thead>
       <tbody><tr class="loading-row"><td colspan="20">loading…</td></tr></tbody>
     </table></div>
   </section>
