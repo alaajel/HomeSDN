@@ -190,26 +190,23 @@ The wifi networks. Each row is one network, on every band ticked.
 
 ### What you see
 
-**Global Wi-Fi settings** (the panel at the top): 802.11r fast roaming, FT over
-DS, generate FT keys locally, 802.11k neighbour reports, 802.11v BSS transition,
-time advertisement, time zone and mode. Every network set to **Global** uses
-them.
-
-**The table**, one row per network:
+**The table**, one row per network (*How Wi-Fi networks work*, under the
+title, sums it up):
 
 | Column | |
 |---|---|
-| Name | the internal name: letters, digits and `_`. Also the OpenWrt interface name |
-| SSID | the name devices see |
+| Network | **SSID**: the name devices see; **name**: the internal name (letters, digits and `_`), also the OpenWrt interface name |
 | Bands | 2.4, 5 and / or 6 GHz (see *One network on several bands* below) |
 | VLAN | the VLAN it's bridged to |
-| Security | the encryption, named as in OpenWrt (see below), and under it the cipher |
-| Password | 👁 shows it |
-| On | off: kept, but not broadcast |
-| usteer | usteer steers its clients between bands and APs |
-| Isolated | its clients can't reach each other through the AP |
+| Security | the encryption, named as in OpenWrt (see below), under it the cipher, and the password (👁 shows it) |
+| Switches | **on** (off: kept, but not broadcast); **usteer** (usteer steers its clients between bands and APs); **isolated** (its clients can't reach each other through the AP) |
 | APs | **All**, or only the ticked APs |
 | Options | **Global** or **Custom**. **More options** shows the network's own 802.11 options and its cron jobs |
+
+**Global Wi-Fi settings** (the panel under the table): 802.11r fast roaming, FT
+over DS, generate FT keys locally, 802.11k neighbour reports, 802.11v BSS
+transition, time advertisement, time zone and mode. Every network set to
+**Global** uses them.
 
 **Security** choices:
 

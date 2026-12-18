@@ -134,21 +134,36 @@
 
   <!-- Wi-Fi networks -->
   <section id="tab-wifi" class="tab">
-    <div class="toolbar">
-      <p class="muted">Each row is one network, on the bands ticked. On the APs each band is its own section: the network's name for its first band, name_2ghz, name_5ghz or name_6ghz for the others. Saved changes wait in Pending changes; Apply puts them on the APs.</p>
+    <div class="toolbar dev-section-head">
+      <h2>Wi-Fi networks</h2>
       <div class="right"><button id="wifi-add">Add network</button></div>
     </div>
-    <div class="panel defaults-panel">
+    <p class="muted dev-section-note">Each row is one network, on the bands ticked. Saved changes wait in Pending changes; Apply puts them on the APs.</p>
+    <details class="how">
+      <summary class="muted small">How Wi-Fi networks work</summary>
+      <ul class="muted small">
+        <li><b>SSID</b>: the name devices see. <b>name</b>: HomeSDN's name for it (letters, digits and _).</li>
+        <li>On the APs each band is its own section: the network's name for its first band, name_2ghz, name_5ghz or
+          name_6ghz for the others.</li>
+        <li><b>on</b>: broadcast; <b>usteer</b>: roaming and band steering for it; <b>isolated</b>: devices on it can't
+          reach each other through the AP.</li>
+        <li><b>APs</b>: every AP, or only the ones ticked. <b>Options</b>: <b>Global</b> uses the global Wi-Fi settings
+          (below the list), <b>Custom</b> its own; <b>More options</b> shows them, and its cron jobs.</li>
+      </ul>
+    </details>
+    <p id="wifi-clash" class="clash" hidden></p>
+    <p id="wifi-band-note" class="band-note" hidden></p>
+    <div class="table-wrap"><table id="wifi-table" class="edit stack">
+      <thead><tr><th>Network</th><th>Bands</th><th>VLAN</th><th title="the security, its cipher, and the password">Security</th>
+        <th title="on: broadcast · usteer: roaming and band steering · isolated: devices can't reach each other through the AP">Switches</th>
+        <th>APs</th><th>Options</th><th></th></tr></thead>
+      <tbody><tr class="loading-row"><td colspan="20">loading…</td></tr></tbody>
+    </table></div>
+    <div class="panel defaults-panel wifi-defaults-panel">
       <h2>Global Wi-Fi settings</h2>
       <p class="muted small">Used by every network whose Options is set to <b>Global</b>. Pick <b>Custom</b> on a network to give it its own values.</p>
       <div id="wifi-defaults" class="opts"></div>
     </div>
-    <p id="wifi-clash" class="clash" hidden></p>
-    <p id="wifi-band-note" class="band-note" hidden></p>
-    <div class="table-wrap"><table id="wifi-table" class="edit stack">
-      <thead><tr><th>Name</th><th>SSID</th><th>Bands</th><th>VLAN</th><th>Security</th><th>Password</th><th>On</th><th title="steered by usteer (roaming / band steering)">usteer</th><th title="AP isolation: devices on this network can't reach each other through the AP">Isolated</th><th>APs</th><th>Options</th><th></th></tr></thead>
-      <tbody><tr class="loading-row"><td colspan="20">loading…</td></tr></tbody>
-    </table></div>
   </section>
 
   <!-- VLANs -->

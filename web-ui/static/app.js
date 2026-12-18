@@ -1077,8 +1077,10 @@ function renderWifi() {
       + odd.map((b) => `<span class="muted small">${esc(b)} (custom)</span>`).join("");
     const sections = wifiSections(w);
     const row = `<tr${open ? ' class="has-details"' : ""}>
-      <td><input type="text" data-i="${i}" data-k="name" value="${esc(w.name)}" pattern="[A-Za-z0-9_]+" title="letters, digits and _"></td>
-      <td><input type="text" data-i="${i}" data-k="ssid" value="${esc(w.ssid)}"></td>
+      <td><div class="vlan-net wifi-net">
+        <label><span>SSID</span><input type="text" data-i="${i}" data-k="ssid" value="${esc(w.ssid)}" title="the name devices see"></label>
+        <label><span>name</span><input type="text" data-i="${i}" data-k="name" value="${esc(w.name)}" pattern="[A-Za-z0-9_]+"
+          title="HomeSDN's name for it, and its section on the APs: letters, digits and _"></label></div></td>
       <td><div class="devpick bands" data-i="${i}">${bands}</div></td>
       <td><select data-i="${i}" data-k="vlan">${options(vlans, w.vlan)}</select></td>
       <td><div class="sec">
@@ -1086,12 +1088,15 @@ function renderWifi() {
         <select data-i="${i}" data-cipher title="${NO_CIPHER.has(sec) ? "no cipher to pick for this security" : "cipher"}"
           ${NO_CIPHER.has(sec) ? "disabled" : ""}>${options(withCurrent(ciphers, cipher), cipher)}</select>
         ${sec === "owe" ? `<label class="check owe-tr" title="also an open network with the same SSID, for devices without OWE: devices that can do OWE connect encrypted (OpenWrt 25.12 or newer on the AP; not on 6 GHz, which allows no open network)">
-          <input type="checkbox" data-i="${i}" data-owe-tr${w["owe-transition"] === true ? " checked" : ""}> Transition mode</label>` : ""}</div></td>
-      <td><div class="pw"><input type="password" data-i="${i}" data-k="key" value="${esc(w.key)}" autocomplete="off">
-        <button class="icon" data-show="${i}" title="show / hide">👁</button></div></td>
-      <td><input type="checkbox" data-i="${i}" data-k="enabled" ${w.disabled === "1" ? "" : "checked"}></td>
-      <td><input type="checkbox" data-i="${i}" data-usteer ${w.usteer === true ? "checked" : ""} title="roam / band steer this network"></td>
-      <td><input type="checkbox" data-i="${i}" data-k="isolate" ${w.isolate === "1" ? "checked" : ""} title="AP isolation: devices on this network can't reach each other through the AP"></td>
+          <input type="checkbox" data-i="${i}" data-owe-tr${w["owe-transition"] === true ? " checked" : ""}> Transition mode</label>` : ""}
+        <div class="pw"><input type="password" data-i="${i}" data-k="key" value="${esc(w.key)}" autocomplete="off" aria-label="password"
+          placeholder="${NO_CIPHER.has(sec) ? "no password" : "password"}">
+          <button class="icon" data-show="${i}" title="show / hide">👁</button></div></div></td>
+      <td><div class="vlan-rules">
+        <label title="the network is broadcast"><input type="checkbox" data-i="${i}" data-k="enabled" ${w.disabled === "1" ? "" : "checked"}> on</label>
+        <label title="roam / band steer this network (usteer)"><input type="checkbox" data-i="${i}" data-usteer ${w.usteer === true ? "checked" : ""}> usteer</label>
+        <label title="AP isolation: devices on this network can't reach each other through the AP"><input type="checkbox" data-i="${i}" data-k="isolate" ${w.isolate === "1" ? "checked" : ""}> isolated</label>
+      </div></td>
       <td><div class="devpick"><label><b><input type="checkbox" data-i="${i}" data-all ${all ? "checked" : ""}> All</b></label>${picks}</div></td>
       <td><div class="optcell">
         <select data-i="${i}" data-use>${options([["1", "Global"], ["0", "Custom"]], global ? "1" : "0")}</select>
@@ -1099,7 +1104,7 @@ function renderWifi() {
       <td><button class="icon" data-del="${i}" title="delete">✕</button></td>
     </tr>`;
     if (!open) return row;
-    return row + `<tr class="details"><td colspan="12">
+    return row + `<tr class="details"><td colspan="8">
       <h4>${esc(w.name)}: ${global ? "using the global settings (pick Custom to change them here)" : "custom settings"}</h4>
       ${sections.length ? `<p class="muted small">On the APs: ${sections.map(([n, b]) => `${esc(bandLabel(b))} is wireless.${esc(n)}`).join(", ")}.</p>` : ""}
       <div class="opts">${optionFields(w, `data-i="${i}"`, global)}</div>

@@ -498,7 +498,8 @@ body.nav-hidden header, body.nav-hidden .subnav { display: none; }
 }
 #wifi-table select.bad, #wifi-table input.bad { outline: 2px solid var(--bad); outline-offset: -1px; }
 /* the Wi-Fi table fits the page: narrower cells, the band and AP lists only as wide as their names */
-#wifi-table th, #wifi-table td { padding-left: 5px; padding-right: 5px; }
+/* tight cells on a wide screen (on a phone the rows are cards: their labels need the room on the left) */
+@media (min-width: 701px) { #wifi-table th, #wifi-table td { padding-left: 5px; padding-right: 5px; } }
 #wifi-table .devpick { min-width: 0; }
 #wifi-table td .devpick label { white-space: nowrap; }
 #wifi-table [data-k=vlan] { max-width: 120px; }
@@ -525,6 +526,11 @@ body.nav-hidden header, body.nav-hidden .subnav { display: none; }
 .vlan-net label input { flex: 1 1 auto; min-width: 0; }
 .vlan-rules { display: flex; flex-direction: column; gap: 4px; }
 .vlan-rules label { display: inline-flex; align-items: center; gap: 6px; font-size: 13px; white-space: nowrap; }
+/* Wi-Fi: SSID and name in one cell, the password with the security, the global settings under the list */
+.wifi-net { min-width: 190px; }
+.wifi-net label span { min-width: 36px; }
+#wifi-table .sec .pw { margin-top: 6px; }
+.wifi-defaults-panel { margin-top: 16px; }
 #vlan-table td.vlan-del { text-align: center; vertical-align: middle; }
 details.how { margin: 0 0 12px; }
 details.how ul { margin: 6px 0 0; padding-left: 18px; }
