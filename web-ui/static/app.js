@@ -2551,24 +2551,26 @@ function txpowerSelect(at, r, caps, bad) {
   return `<select ${at} data-f="txpower" class="txpower${bad ? " bad" : ""}" title="${esc(title)}">${options(opts, value)}</select>`;
 }
 
-let show6gAuto = false;   // "show 6 GHz" was ticked by itself already
+// 6 GHz only when some AP has a 6 GHz radio (or 6 GHz settings, to fix): most have none
+const has6g = () => draft["access-points"].some((d) => (d.radios && d.radios["6G"]) || capsFor(d.name, "6G"));
+const radioBands = () => RADIO_BANDS.filter(([b]) => b !== "6G" || has6g());
+// an AP's rows: no 6 GHz row for one known to have no 6 GHz radio (and no 6 GHz settings)
+const radioRowBands = (d) => radioBands().filter(([b]) => b !== "6G" || capsFor(d.name, b) !== null || (d.radios && d.radios[b]));
+
 function renderRadios() {
   if (!draft) return;   // config not loaded yet
   renderCountry();
-  // an AP with 6 GHz: show those rows, once (after that the checkbox is the user's)
-  const has6 = draft["access-points"].some((d) => (d.radios && d.radios["6G"]) || capsFor(d.name, "6G"));
-  if (has6 && !show6gAuto) { $("#show-6g").checked = true; show6gAuto = true; }
-  const bands = RADIO_BANDS.filter(([b]) => b !== "6G" || $("#show-6g").checked);
-  $("#radio-table tbody").innerHTML = draft["access-points"].map((d, i) => bands.map(([b, label], j) => {
+  $("#radio-table tbody").innerHTML = draft["access-points"].map((d, i) => radioRowBands(d).map(([b, label], j) => {
     const r = (d.radios || {})[b] || {};
     const caps = capsFor(d.name, b);
     const at = `data-i="${i}" data-band="${b}"`;
     const head = `<tr${j === 0 ? ' class="first"' : ""}>
-      <td>${j === 0 ? `<b>${esc(d.name)}</b>` : ""}</td>
+      <td>${j === 0 ? `<label class="ap-tick" title="tick it for Set several at once"><input type="checkbox" data-rsel="${esc(d.name)}"${
+        radioSel.has(d.name) ? " checked" : ""}> <b>${esc(d.name)}</b></label>` : ""}</td>
       <td><span class="pill ${BAND_CLASS[label] || "unknown"}">${label}</span></td>`;
     if (caps === null) {
       const bad = Object.keys(r).length;
-      return `${head}<td class="muted" colspan="4">no ${label} radio</td>
+      return `${head}<td class="muted" colspan="3">no ${label} radio</td>
         <td class="chk">${bad ? `has settings for a radio it doesn't have <button class="icon" data-clear="${i}" data-band="${b}">clear</button>` : ""}</td></tr>`;
     }
     const probs = radioRowProblems(d, b, label);
@@ -2601,16 +2603,126 @@ function renderRadios() {
       pCell = txpowerSelect(at, r, null, false);
       now = radioCaps ? "AP not reachable, can't check" : "reading…";
     }
-    const chk = !caps ? "" : probs.length ? probs.map(esc).join("<br>") : Object.keys(r).length ? "✓" : "";
-    return `${head}<td class="muted small">${esc(now)}</td><td>${chCell}</td><td>${wCell}</td><td>${pCell}</td>
-      <td class="chk${probs.length ? "" : " ok"}">${chk}</td></tr>`;
+    const chk = !caps ? "" : probs.length ? probs.map(esc).join("<br>") : Object.keys(r).length ? "✓ fits the radio" : "";
+    return `${head}<td>${chCell}</td><td>${wCell}</td><td>${pCell}</td>
+      <td class="now"><span class="muted small">${esc(now)}</span>${chk ? `<div class="chk${probs.length ? "" : " ok"}">${chk}</div>` : ""}</td></tr>`;
   }).join("")).join("");
   const probs = radioProblems();
   $("#radio-problems").textContent = probs.length ? `Fix before saving: ${probs.join(" · ")}` : "";
+  const names = draft["access-points"].map((d) => d.name);
+  $("#radio-sel-all").checked = names.length > 0 && names.every((n) => radioSel.has(n));
+  $("#radio-sel-all").indeterminate = !$("#radio-sel-all").checked && names.some((n) => radioSel.has(n));
+  renderBulk();
 }
+
+// Set several at once: the ticked APs, one band, only the fields picked ("" = no change).
+// Offered: what every ticked AP that has the band can use (channels at the width, power up to the lowest max)
+const radioSel = new Set();   // AP names ticked
+const BULK_KEEP = "";         // no change
+const BULK_CLEAR = "-";       // back to "as is"
+const GENERIC_CHANNELS = {   // when no ticked AP could be read: the usual ones (each row checks them once read)
+  "2_4G": [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13],
+  "5G": [36, 40, 44, 48, 52, 56, 60, 64, 100, 104, 108, 112, 116, 120, 124, 128, 132, 136, 140, 144, 149, 153, 157, 161, 165],
+  "6G": Array.from({ length: 59 }, (_, k) => 1 + 4 * k),
+};
+const bulkAps = () => draft["access-points"].filter((d) => radioSel.has(d.name));
+
+function bulkChoices(band, width, channel) {
+  const aps = bulkAps();
+  const known = aps.map((d) => capsFor(d.name, band)).filter(Boolean);   // read, with that radio
+  const inter = (lists) => lists.reduce((a, l) => a.filter((x) => l.includes(x)));
+  const widths = known.length ? inter(known.map((c) => c.widths)) : [20, 40, 80, 160, 320].filter((w) => band !== "2_4G" || w <= 40);
+  // each AP's width: the one picked here, else its own setting, else what it runs at
+  const chans = known.length ? inter(aps.filter((d) => capsFor(d.name, band)).map((d) => {
+    const caps = capsFor(d.name, band), r = (d.radios || {})[band] || {};
+    return validChannels(caps, width && width !== BULK_CLEAR ? width : r.width).list;
+  })) : GENERIC_CHANNELS[band];
+  const dfs = new Set(known.flatMap((c) => c.dfs)), weather = new Set(known.flatMap((c) => c.weather));
+  const maxes = aps.filter((d) => capsFor(d.name, band)).map((d) => {
+    const caps = capsFor(d.name, band), r = (d.radios || {})[band] || {};
+    const ch = channel && ![BULK_CLEAR, "auto"].includes(channel) ? channel : r.channel;
+    return maxPower(caps, { ...r, channel: ch, width: width && width !== BULK_CLEAR ? width : r.width }).max;
+  }).filter((m) => m != null);
+  return { aps, known, widths, chans, dfs, weather, maxPower: maxes.length ? Math.min(...maxes) : null };
+}
+
+function renderBulk() {
+  if (!draft) return;
+  const bands = radioBands();
+  const band = bands.some(([b]) => b === $("#bulk-band").value) ? $("#bulk-band").value : bands[0][0];
+  $("#bulk-band").innerHTML = options(bands, band);
+  const keep = (id) => $(id).value;
+  const [w0, c0, p0] = [keep("#bulk-width"), keep("#bulk-channel"), keep("#bulk-power")];
+  const c = bulkChoices(band, w0, c0);
+  const wOpts = [[BULK_KEEP, "no change"], [BULK_CLEAR, "– as is"], ...c.widths.map((w) => [String(w), `${w} MHz`])];
+  const cOpts = [[BULK_KEEP, "no change"], [BULK_CLEAR, "– as is"], ["auto", "auto"], ...c.chans.map((x) => {
+    const note = c.weather.has(x) ? " (weather radar, 10 min wait)" : c.dfs.has(x) ? " (radar, 1 min wait)" : "";
+    return [String(x), `${x}${note}`];
+  })];
+  const top = c.maxPower ?? TXPOWER_UNKNOWN_MAX;
+  const pOpts = [[BULK_KEEP, "no change"], [BULK_CLEAR, "– as is"], ["auto", "auto"], ["max", "max"],
+    ...Array.from({ length: top + 1 }, (_, k) => [String(k), `${k} dBm`])];
+  // a value picked before that the new choices don't have goes back to "no change"
+  const pick = (opts, v) => (opts.some(([x]) => x === v) ? v : BULK_KEEP);
+  $("#bulk-width").innerHTML = options(wOpts, pick(wOpts, w0));
+  $("#bulk-channel").innerHTML = options(cOpts, pick(cOpts, c0));
+  $("#bulk-power").innerHTML = options(pOpts, pick(pOpts, p0));
+  const label = (RADIO_BANDS.find(([b]) => b === band) || [, band])[1];
+  const without = c.aps.filter((d) => capsFor(d.name, band) === null).map((d) => d.name);
+  const unread = c.aps.filter((d) => capsFor(d.name, band) === undefined).map((d) => d.name);
+  const all = draft["access-points"].length > 0 && draft["access-points"].every((d) => radioSel.has(d.name));
+  $("#bulk-all").textContent = all ? "No APs" : "All APs";
+  $("#bulk-who").textContent = !c.aps.length ? "tick the APs in the list below, or All APs"
+    : `${c.aps.length} AP${c.aps.length > 1 ? "s" : ""}: ${c.aps.map((d) => d.name).join(", ")}` +
+      (without.length ? ` · no ${label} radio, skipped: ${without.join(", ")}` : "") +
+      (unread.length ? ` · not read, not checked: ${unread.join(", ")}` : "") +
+      (c.maxPower != null ? ` · power up to ${c.maxPower} dBm (the lowest max)` : "");
+  const any = [$("#bulk-width"), $("#bulk-channel"), $("#bulk-power")].some((el) => el.value !== BULK_KEEP);
+  $("#bulk-set").disabled = !c.aps.length || !any || c.aps.length === without.length;
+  $("#bulk-bar").hidden = !can("channels");
+}
+["#bulk-band", "#bulk-width", "#bulk-channel", "#bulk-power"].forEach((id) => $(id).addEventListener("change", renderBulk));
+$("#bulk-set").onclick = () => {
+  const band = $("#bulk-band").value;
+  const label = (RADIO_BANDS.find(([b]) => b === band) || [, band])[1];
+  const set = { width: $("#bulk-width").value, channel: $("#bulk-channel").value, txpower: $("#bulk-power").value };
+  const done = [], skipped = [];
+  for (const d of bulkAps()) {
+    if (capsFor(d.name, band) === null) { skipped.push(d.name); continue; }
+    const radios = (d.radios = d.radios || {});
+    const r = (radios[band] = radios[band] || {});
+    for (const [f, v] of Object.entries(set)) {
+      if (v === BULK_KEEP) continue;
+      if (v === BULK_CLEAR) delete r[f]; else r[f] = v;
+    }
+    if (!Object.keys(r).length) delete radios[band];
+    if (!Object.keys(radios).length) delete d.radios;
+    done.push(d.name);
+  }
+  renderRadios();
+  updateDirty();
+  const what = Object.entries(set).filter(([, v]) => v !== BULK_KEEP)
+    .map(([f, v]) => `${{ width: "width", channel: "channel", txpower: "power" }[f]} ${v === BULK_CLEAR ? "as is" : v}`).join(", ");
+  toast(`${label}: ${what} on ${done.join(", ") || "no AP"}` + (skipped.length ? ` (no ${label} radio: ${skipped.join(", ")})` : "") +
+        ". Check the list, then Save.");
+};
+$("#bulk-all").onclick = () => {
+  const all = draft["access-points"].every((d) => radioSel.has(d.name));
+  for (const d of draft["access-points"]) all ? radioSel.delete(d.name) : radioSel.add(d.name);
+  renderRadios();
+};
+$("#radio-sel-all").addEventListener("change", (ev) => {
+  for (const d of draft["access-points"]) ev.target.checked ? radioSel.add(d.name) : radioSel.delete(d.name);
+  renderRadios();
+});
 
 function onRadioEdit(ev) {
   const el = ev.target;
+  if (el.dataset.rsel !== undefined) {
+    if (ev.type !== "change") return;
+    el.checked ? radioSel.add(el.dataset.rsel) : radioSel.delete(el.dataset.rsel);
+    return renderRadios();
+  }
   if (el.dataset.f === undefined) return;
   const d = draft["access-points"][el.dataset.i];
   const radios = (d.radios = d.radios || {});
@@ -2634,7 +2746,6 @@ $("#radio-table tbody").addEventListener("click", (ev) => {
   renderRadios();
   updateDirty();
 });
-$("#show-6g").onchange = renderRadios;
 $("#ch-country").addEventListener("change", (ev) => {
   const v = ev.target.value;
   if (v) draft["wireless-country"] = v; else delete draft["wireless-country"];

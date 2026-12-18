@@ -278,14 +278,52 @@
 
   <!-- Channels -->
   <section id="tab-channels" class="tab">
-    <div class="toolbar">
-      <p class="muted">Channel, width and transmit power of every AP's radios. Empty = leave it as it is on the AP.
-        Push with Apply &gt; "Channels and transmit power".</p>
+    <div class="toolbar dev-section-head">
+      <h2>Channels</h2>
       <div class="right">
         <label>Wireless country <select id="ch-country"></select></label>
       </div>
     </div>
-    <div class="panel tune-panel">
+    <p class="muted dev-section-note">Channel, width and transmit power of every AP's radios. Apply sends them
+      (Apply &gt; "Channels and transmit power").</p>
+    <details class="how">
+      <summary class="muted small">How channels work</summary>
+      <ul class="muted small">
+        <li><b>– as is</b>: left as it is on the AP.</li>
+        <li><b>Channel</b>: only the ones the radio can use at that width are listed, with notes: radar (the radio waits
+          a minute before it starts), weather radar (10 minutes), radar detected there, and the most power allowed.</li>
+        <li><b>Power</b>: <b>auto</b>, the radio picks (the most allowed); <b>max</b>, the most allowed on its channel,
+          worked out when it's applied; or a number of dBm up to that.</li>
+        <li><b>Set several at once</b>: tick the APs, pick a band and the values; only what you pick changes, and only
+          values every ticked AP can use are offered.</li>
+        <li><b>Plan channels</b> picks channels and widths so neighbouring APs don't share.</li>
+      </ul>
+    </details>
+    <div class="toolbar dev-section-head radios-head">
+      <h2>Radios</h2>
+      <span id="caps-status" class="muted small"></span>
+      <div class="right">
+        <button id="caps-refresh" title="read the radios' channels, widths and power limits again">Re-read radios</button>
+      </div>
+    </div>
+    <!-- the same channel / width / power on several APs: only what's picked changes -->
+    <div id="bulk-bar" class="bulk-bar">
+      <b>Set several at once</b>
+      <button id="bulk-all" title="tick every AP (or none, when they all are)">All APs</button>
+      <span id="bulk-who" class="muted small"></span>
+      <label>Band <select id="bulk-band"></select></label>
+      <label>Channel <select id="bulk-channel"></select></label>
+      <label>Width <select id="bulk-width"></select></label>
+      <label>Power <select id="bulk-power"></select></label>
+      <button id="bulk-set" class="primary">Set</button>
+    </div>
+    <div id="radio-problems" class="error" style="margin-bottom:8px"></div>
+    <div class="table-wrap"><table id="radio-table" class="edit stack radio-table">
+      <thead><tr><th><label class="ap-tick"><input type="checkbox" id="radio-sel-all" aria-label="tick every AP" title="tick every AP"> AP</label></th><th>Band</th>
+        <th>Channel</th><th>Width</th><th>Power (dBm)</th><th title="what it runs at now, and whether the settings fit the radio">On the AP</th></tr></thead>
+      <tbody><tr class="loading-row"><td colspan="20">loading…</td></tr></tbody>
+    </table></div>
+    <div class="panel tune-panel" id="plan-panel">
       <h2>Plan channels</h2>
       <p class="muted small">Finds which APs cover the same area (from the signal each AP hears from the same devices,
         nothing is scanned) and picks channels and width so neighbours don't share. Takes about as many seconds as samples.</p>
@@ -311,19 +349,6 @@
       </div>
       <div id="plan-result"></div>
     </div>
-    <div class="toolbar">
-      <h2 style="margin:0">Radios per AP</h2>
-      <div class="right">
-        <span id="caps-status" class="muted small"></span>
-        <button id="caps-refresh" title="read the radios' channels, widths and power limits again">Re-read radios</button>
-        <label class="check"><input type="checkbox" id="show-6g"> show 6 GHz</label>
-      </div>
-    </div>
-    <div id="radio-problems" class="error" style="margin-bottom:8px"></div>
-    <div class="table-wrap"><table id="radio-table" class="edit stack radio-table">
-      <thead><tr><th>AP</th><th>Band</th><th>Now on the AP</th><th>Channel</th><th>Width</th><th>Power (dBm)</th><th>Check</th></tr></thead>
-      <tbody><tr class="loading-row"><td colspan="20">loading…</td></tr></tbody>
-    </table></div>
   </section>
 
   <!-- usteer -->

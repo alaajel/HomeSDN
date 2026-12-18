@@ -134,7 +134,7 @@ table.edit tr.details td { background: var(--bg); padding: 12px 14px; }
 tr.details h4 { margin: 0 0 8px; font-size: 12px; font-weight: 600; color: var(--muted); }
 tr.details textarea { width: 100%; min-height: 60px; font: 12px/1.5 var(--mono); margin-top: 4px; }
 tr.details .cron { margin-top: 12px; }
-.tune-panel { margin-bottom: 16px; }
+.tune-panel { margin: 16px 0; }
 .tune-panel p { margin: 0 0 10px; }
 .tune-panel .toolbar { margin-bottom: 8px; }
 .changed { color: var(--accent); font-weight: 600; }
@@ -165,8 +165,17 @@ table.hist tr.req td { color: var(--muted); }
 .linkish { background: none; border: none; padding: 0; color: var(--accent); cursor: pointer; }
 .radio-table td { white-space: nowrap; }
 .radio-table .bad { outline: 2px solid var(--bad); outline-offset: -1px; }
-.radio-table td.chk { color: var(--bad); font-size: 12px; white-space: normal; min-width: 160px; }
-.radio-table td.chk.ok { color: var(--ok); }
+.radio-table td.chk, .radio-table .chk { color: var(--bad); font-size: 12px; white-space: normal; min-width: 160px; }
+.radio-table td.chk.ok, .radio-table .chk.ok { color: var(--ok); }
+.ap-tick { display: inline-flex; align-items: center; gap: 8px; cursor: pointer; }
+.radio-table select[data-f="channel"] { max-width: 220px; }
+.radio-table td.now { white-space: normal; min-width: 170px; }
+/* Channels: several APs at once */
+.bulk-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 14px; padding: 10px 12px; margin-bottom: 12px;
+  border: 1px solid var(--border); border-radius: 10px; background: var(--panel); }
+.bulk-bar[hidden] { display: none; }
+.bulk-bar label { display: inline-flex; align-items: center; gap: 6px; font-size: 13px; }
+#bulk-who { flex-basis: 100%; order: 1; }
 #radio-problems:empty { display: none; }
 .radio-table input[type=text], .radio-table input[type=number] { width: 90px; min-width: 0; }
 .radio-table tr.first td { border-top: 2px solid var(--border); }

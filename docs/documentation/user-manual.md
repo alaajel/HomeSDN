@@ -512,22 +512,33 @@ The country, and each AP's channels, widths and transmit power.
 
 ### What you see
 
-**Wireless country** (at the top): sets the channels and power allowed on every
-radio. A new setup has none: pick yours, it's the law where you are. It also
-goes into new firmware images.
+**Wireless country** (next to the title): sets the channels and power allowed
+on every radio. A new setup has none: pick yours, it's the law where you are.
+It also goes into new firmware images. *How channels work* (under the title)
+opens a summary.
 
-**Radios per AP**, one row per AP and band:
+**Radios**, one row per AP and band. 6 GHz shows only when some AP has a 6 GHz
+radio, and then only for the APs that have one (or have 6 GHz settings to fix):
 
 | Column | |
 |---|---|
-| Now on the AP | its channel, width and power right now |
-| Channel | a channel, or *auto*. Empty: left as it is |
-| Width | 20 to 320 MHz, as the radio allows. Empty: left as it is |
+| AP | its name, with a box to tick it for *Set several at once* |
+| Channel | a channel, or *auto*. *As is*: left as it is |
+| Width | 20 to 320 MHz, as the radio allows. *As is*: left as it is |
 | Power (dBm) | the transmit power, picked from a list: *auto* (no fixed power, the radio picks; shown with what it runs at, or will), *max* (the most allowed on that channel, set when it's applied; shown with that limit), or a number of dBm up to that limit. *As is*: left as it is |
-| Check | ✓, or what isn't allowed for that radio or country |
+| On the AP | its channel, width and power right now; under it ✓ *fits the radio*, or what isn't allowed for that radio or country |
+
+**Plan channels**, under the list (see below).
 
 ### What you can do
 
+- **Set several at once**: tick the APs (the box by *AP* at the top of the
+  list, or **All APs**, ticks them all), pick a band, and the channel, width
+  and power; each starts at *no change*, so only what you pick is set. Only
+  what every ticked AP can use is offered: the channels all of them have at that
+  width (with each one's own width when it's *no change*), and power up to the
+  lowest maximum. *– as is* clears that setting. **Set** fills in the list (APs
+  without that band's radio are skipped, and named); then **Save**.
 - **Plan channels**: finds which APs cover the same area, from the signal each
   AP hears from the same devices (nothing is scanned, clients aren't disturbed),
   and picks channels and widths so neighbours don't share one. Choose:
@@ -540,7 +551,6 @@ goes into new firmware images.
   Review the plan, then **Save plan** (saved, ready to apply) or **Only fill in
   the table** (to adjust it first).
 - **Re-read radios**: asks the APs again what their radios can do.
-- **Show 6 GHz**: shows the 6 GHz rows (on by itself when an AP has 6 GHz).
 
 ### Good to know
 
