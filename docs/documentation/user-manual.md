@@ -381,8 +381,10 @@ a zone with its Firewall column on the [VLANs](#vlans) page.
 
 ### What you see
 
-**Control plane zone** (the dropdown at the top): the zone of the control-plane
-VLAN, the one HomeSDN manages the APs on. A zone that would cut HomeSDN off
+**Control plane zone** (the dropdown next to the title, with **Add zone** and
+**Reset to defaults**): the zone of the control-plane VLAN, the one HomeSDN
+manages the APs on. *How the firewall works* (under the title) sums up the
+policies and forwardings. A zone that would cut HomeSDN off
 says so in the list, e.g. *lan (input REJECT)*.
 
 **The table**, one row per zone, laid out like OpenWrt's (LuCI): each zone is a

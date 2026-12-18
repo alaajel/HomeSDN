@@ -232,12 +232,8 @@
   <!-- Devices -->
   <!-- Firewall: the APs' firewall zones (network.json "firewall-zones"); a VLAN picks its zone on the VLANs tab -->
   <section id="tab-firewall" class="tab">
-    <div class="toolbar">
-      <p class="muted">The APs get exactly these zones (Apply removes any others, like OpenWrt's own, with their rules).
-        A VLAN goes in a zone with its Firewall column on the VLANs tab.
-        <b>Input</b>: traffic to the AP itself (SSH, ping, usteer). <b>Output</b>: traffic from the AP (discovery, DHCP).
-        <b>Forward</b>: traffic routed within the zone, and to zones it has no forwarding to.
-        <b>Control plane zone</b>: the zone of the VLAN the server manages the APs on; it must accept input and output.</p>
+    <div class="toolbar dev-section-head">
+      <h2>Firewall zones</h2>
       <div class="right">
         <label title="the zone of the control-plane VLAN: the server reaches the APs through it (new firmware images are built with it)">Control plane zone
           <select id="fw-control"></select></label>
@@ -246,6 +242,18 @@
         <button id="fw-reset" title="OpenWrt's own firewall: zones lan (open) and wan (closed), lan ⇒ wan">Reset to defaults</button>
       </div>
     </div>
+    <p class="muted dev-section-note">The APs get exactly these zones: Apply removes any others, like OpenWrt's own, with their rules.</p>
+    <details class="how">
+      <summary class="muted small">How the firewall works</summary>
+      <ul class="muted small">
+        <li>A VLAN goes in a zone with its Firewall column on the VLANs tab.</li>
+        <li><b>Input</b>: traffic to the AP itself (SSH, ping, usteer). <b>Output</b>: traffic from the AP (discovery, DHCP).
+          <b>Forward</b>: traffic routed within the zone, and to zones it has no forwarding to.</li>
+        <li><b>Control plane zone</b>: the zone of the VLAN the server manages the APs on; it must accept input and output.</li>
+        <li>Forwardings (⇒) are copies of your router's (Network &gt; Import from router fills them in): the APs don't use
+          them (they bridge, they don't route).</li>
+      </ul>
+    </details>
     <p id="fw-problems" class="clash" hidden></p>
     <div class="table-wrap"><table id="zone-table" class="edit stack">
       <thead><tr><th title="the zone, and the zones it may forward to (one way; the answers come back)">Zone ⇒ Forwardings</th>
@@ -254,8 +262,6 @@
         <th title="the VLANs in this zone (their Firewall column on the VLANs tab)">VLANs</th><th></th></tr></thead>
       <tbody><tr class="loading-row"><td colspan="20">loading…</td></tr></tbody>
     </table></div>
-    <p class="muted small">Forwardings (⇒) are copies of your router's (Network &gt; Import from router fills them in):
-      the APs don't use them (they bridge, they don't route).</p>
   </section>
 
   <section id="tab-devices" class="tab">
