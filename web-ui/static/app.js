@@ -2321,7 +2321,8 @@ let discLastEvent = 0;         // the newest event seen: a newer "moved" / "adop
 const AP_NAME = /^[A-Za-z0-9][A-Za-z0-9_-]{0,62}$/;
 
 async function loadDiscovery() {
-  if (!can("access-points")) return;
+  // (not before the config: it needs the control plane; init loads it once the config is there)
+  if (!can("access-points") || !draft) return;
   let d;
   try { d = await api("GET", "/api/discovery"); } catch (e) { return; }
   renderDiscovery(d);
@@ -4657,6 +4658,7 @@ async function init() {
     draft = clone(saved);
     if (can("roaming")) steerDefaults = await api("GET", "/api/usteer/defaults").catch(() => null);
     renderAll();
+    if ($("#tab-devices").classList.contains("active")) loadDiscovery();   // opened on Devices: it waited for the config
   } catch (e) {
     toast(`Could not load config: ${e.message}`, true);
   }
