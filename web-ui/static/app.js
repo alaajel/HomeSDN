@@ -2355,28 +2355,43 @@ function renderDiscovery(d) {
     `each one is checked over SSH with the server's key before it shows here. Adopting adds it on VLAN ${esc(c)} by DHCP ` +
     `at the address it has now (reserve it in your router), and sets it up by itself.`;
   const edit = can("access-points");
-  $("#disc-table tbody").innerHTML = d.pending.map((e) => {
+  const rows = d.pending.map((e) => {
     const a = esc(e.address);
     const seen = e.seen ? fmtAge(Date.now() - e.seen * 1000) : "–";
     const model = `${esc(e.model || "?")}<br><span class="muted small">${esc(e.release || "")}</span><br>${buildTag(e)}`;
     if (e.known) {
-      return `<tr><td>${a}</td><td>${model}</td><td>${e.mac ? `<code>${esc(e.mac)}</code>` : '<span class="muted">–</span>'}</td><td>${fmtDur(e.uptime)}</td><td>${seen}</td>
+      return `<tr data-disc="${a}"><td>${a}</td><td>${model}</td><td>${e.mac ? `<code>${esc(e.mac)}</code>` : '<span class="muted">–</span>'}</td><td>${fmtDur(e.uptime)}</td><td>${seen}</td>
         <td colspan="2" class="small warn-text" title="its address on the control plane is static, so it isn't changed by itself">
           this is <b>${esc(e.known)}</b> at another address, but its address on the control plane is static, so it isn't
           followed: set it to dhcp below, or fix the address on the AP</td></tr>`;
     }
     const name = discNames[e.address] ?? e.name;
     const bad = !AP_NAME.test(name) || deviceNames().includes(name);
-    return `<tr><td>${a}</td><td>${model}</td><td>${e.mac ? `<code>${esc(e.mac)}</code>` : '<span class="muted">–</span>'}</td><td>${fmtDur(e.uptime)}</td><td>${seen}</td>
+    return `<tr data-disc="${a}"><td>${a}</td><td>${model}</td><td>${e.mac ? `<code>${esc(e.mac)}</code>` : '<span class="muted">–</span>'}</td><td>${fmtDur(e.uptime)}</td><td>${seen}</td>
       <td><input type="text" data-discname="${a}" value="${esc(name)}" class="${bad ? "bad" : ""}" spellcheck="false"${edit ? "" : " disabled"}></td>
       <td class="dev-actions"><button data-adopt="${a}"${edit ? "" : " disabled"}>Adopt</button>
         <button class="icon" data-discignore="${a}" title="hide it (until the server restarts)"${edit ? "" : " disabled"}>✕</button></td></tr>`;
   }).join("") || `<tr><td colspan="7" class="muted">${d.enabled ? "no new APs found" : "–"}</td></tr>`;
+  discRows(rows);
   $("#disc-events ul").innerHTML = d.events.map((e) =>
     `<li><span class="muted">${esc(new Date(e.time * 1000).toLocaleString())}</span> ${esc(e.text)}</li>`).join("") ||
     `<li class="muted">nothing yet</li>`;
 }
 
+// the Discovered rows, every 5 s: while the cursor is in a row's box (typing its name) and the
+// same APs are listed, only the cells around the box are updated, so the box keeps the focus
+function discRows(html) {
+  const body = $("#disc-table tbody");
+  const focused = document.activeElement && body.contains(document.activeElement);
+  const tpl = document.createElement("tbody");
+  tpl.innerHTML = html;
+  const same = [...tpl.rows].map((r) => r.dataset.disc || "").join() === [...body.rows].map((r) => r.dataset.disc || "").join();
+  if (!focused || !same) { body.innerHTML = html; return; }
+  [...tpl.rows].forEach((r, i) => [...r.cells].forEach((cell, j) => {
+    const old = body.rows[i].cells[j];
+    if (old && !old.querySelector("input") && old.innerHTML !== cell.innerHTML) old.innerHTML = cell.innerHTML;
+  }));
+}
 $("#disc-table tbody").addEventListener("input", (ev) => {
   const el = ev.target;
   if (el.dataset.discname === undefined) return;
