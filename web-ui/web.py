@@ -329,6 +329,7 @@ class Handler(BaseHTTPRequestHandler):
             "/api/settings": lambda: api.settings(user),
             "/api/radios": lambda: api.radios(user, refresh="refresh" in parse_qs(urlparse(self.path).query)),
             "/api/ap-bands": lambda: api.ap_bands(user),
+            "/api/devices/ports": lambda: api.device_ports(user, q("name")),
             "/api/changes": lambda: api.pending_changes(user),
             "/api/pending": lambda: api.pending_edits(user),
             "/api/history": lambda: api.history(user, q("hours"), q("mac"), q("since"), q("by")),

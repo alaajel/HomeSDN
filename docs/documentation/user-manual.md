@@ -305,9 +305,13 @@ page.
 | Mode | the APs' mode on it, by default (each AP can pick its own on the Devices page): **static** (an address of its own), **dhcp** (an address from the router), or **none** (only bridged) |
 | Network, Gateway | the network with its prefix (`192.168.0.0/24`) and the router's address. Required on static, optional on dhcp. Under it: the APs' addresses on it |
 | Firewall | the firewall zone its interface is in on the APs ([Firewall](#firewall) page) |
-| LAN untagged | the LAN ports carry it without a tag (one VLAN at most) |
-| WAN tagged | the uplink carries it with a tag. Off: untagged (one VLAN at most) |
+| LAN untagged | the LAN ports carry it without a tag (one VLAN at most). A rule for every AP without a custom port config |
+| WAN tagged | the uplink carries it with a tag. Off: untagged (one VLAN at most). A rule for every AP without a custom port config |
 | Used by | the wifi networks, usteer, and the APs with an address on it |
+
+LAN untagged and WAN tagged are the **default** for every AP: the line under
+the table says which APs follow them and which have a custom port config of
+their own. New firmware uses them too, for how the control plane first comes up.
 
 ### What you can do
 
@@ -316,6 +320,44 @@ page.
 - **Change the control plane** with the dropdown. It asks first: every AP needs
   an address on the new one, and new firmware is built for it.
 - ✕ deletes a VLAN that nothing uses.
+
+### Custom port configs
+
+Below the table. LAN untagged and WAN tagged are rules for every AP and every
+port. To set one AP's LAN ports yourself, pick it and press **Add**: its ports
+are read from the AP (it must be online), with their role (wan, lan), link and
+speed, and the switch they're on (swconfig, DSA, or network ports without a
+switch). You get a grid, a row per VLAN and a column per port:
+
+- **U**: the port carries the VLAN untagged (at most one per port);
+- **T**: tagged;
+- **–**: not on that port.
+
+It starts as the rules set it, so you only change what's different; hover a
+cell to see what the rules would set there.
+
+Safeguards, so a custom config can't cut the server off an AP:
+
+- **The WAN port is locked** (🔒): every VLAN on it stays as the rules set it,
+  the way the firmware first brought the AP up. With the control plane
+  untagged there, all the other VLANs are tagged (a trunk). Only the LAN
+  ports can be changed, the control plane on them too.
+- **U where another VLAN is untagged** asks first, and says that one becomes
+  tagged (and warns when it's the control plane).
+- Taking the control plane off its last port asks first, and saving is refused
+  until it's on a port again (only on boards without a WAN port: the WAN port
+  always has it).
+- The grid can be edited only once the AP's ports are read (until then it
+  isn't known which port is WAN).
+- Apply checks the same on the AP itself, before changing anything.
+
+**Read ports again** reads the ports and links again (a new port is added on
+no VLAN); **Remove** puts the AP back on the rules. Save, then Apply: the VLANs
+step sets the ports up. New firmware still starts with only the control plane;
+the rest comes with Apply.
+
+On swconfig the columns are the switch's port numbers, which may not match the
+labels on the case; check the link column with one cable plugged in.
 
 ### Good to know
 

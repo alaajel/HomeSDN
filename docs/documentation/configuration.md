@@ -156,6 +156,7 @@ A list, one object per AP. The order is the order on the pages.
 | `radios` | no | channel, width and power per radio (see below) |
 | `macaddr` | no | fixed BSSIDs (see below) |
 | `mac` | no | the AP's own MAC address (lowercase), set when it's adopted: finds it again after a flash ([Discovery](firmware.md#discovery)) |
+| `ports` | no | a custom port config: this AP's own ports instead of the VLANs' rules (see below) |
 
 **`addresses`**: `{ "1": "192.168.0.6", "3": "10.0.3.6" }`
 
@@ -193,6 +194,27 @@ whose automatic addresses collide (e.g. the Archer C50's 2.4 GHz radio). The
 section must exist; the
 address must be `aa:bb:cc:dd:ee:ff` and not a multicast one (the first byte even).
 Remove it to go back to the automatic address.
+
+**`ports`**: `{ "lan1": { "1": "u", "10": "t" }, "lan2": { "10": "u" }, "lan3": {} }`.
+Without it, the AP's ports follow the VLANs' `lan-untagged` and `wan-is-tagged`.
+With it, each port carries only the VLANs listed under it: `"u"` untagged (at
+most one per port; on DSA it's also the port's PVID) or `"t"` tagged; a port
+with `{}` carries none of them. **The WAN port always follows the VLANs'
+rules**, every VLAN on it, whatever is there (Apply sets it: one untagged at
+most, the others tagged), so the server can always reach the AP the way the
+firmware first brought it up; a custom config is for the LAN ports. The ports are the AP's own: names on DSA and plain NIC
+boards (`lan1`, `wan`, `eth0`), the switch's port numbers on swconfig (`"1"`,
+`"2"`; the CPU port isn't listed, it always carries every VLAN tagged). The
+VLANs page reads them from the AP (Custom port configs). Rules:
+
+- the VLANs exist, and each is `"u"` or `"t"`; port names are letters, digits,
+  `.`, `_`, `-` (up to 15); at most one untagged per port;
+- Apply stops on the AP, before changing anything, when a port isn't one it
+  has, or the control plane would be on no port (a board without a WAN port).
+
+A VLAN on no port still exists on the AP (for its wifi). New firmware images
+don't use it: an AP starts with only the control plane, on its ports by the
+VLANs' rules, and gets its custom ports when it's applied.
 
 The AP's `host` (the address HomeSDN connects to) isn't stored: it's always its
 control-plane address.
@@ -233,7 +255,9 @@ For each VLAN id (`"1"` to `"4094"`, as strings), its settings.
 | `wan-is-tagged` | yes | `false`: the uplink (WAN) port carries it untagged; `true`: tagged. At most one VLAN untagged on the uplink |
 
 How the ports carry each VLAN must match your switch or router: a VLAN your
-switch sends tagged must be `wan-is-tagged: true` here.
+switch sends tagged must be `wan-is-tagged: true` here. These are the rules for
+every AP; an AP with its own `ports` (see [access-points](#access-points))
+follows those instead.
 
 On the APs, each VLAN becomes a bridge with an interface named `vlan<id>`
 (that's what wifi networks, usteer and the firewall zones refer to).
@@ -390,6 +414,8 @@ say which:
   ones that have one) have a valid network (with its prefix) and a gateway inside
   it; an AP's own `proto` is static or dhcp, on an existing VLAN that isn't none; at most one VLAN is LAN
   untagged and at most one WAN untagged;
+- an AP's custom `ports`: existing VLANs, `u` or `t`, at most one untagged per
+  port;
 - the control plane exists, isn't `none`, is in a firewall zone, and
   every AP has an address on it; addresses are inside their VLAN, not its gateway,
   not shared;

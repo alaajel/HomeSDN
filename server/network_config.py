@@ -68,7 +68,7 @@ NAME = "name"          # text that must be there (not null)
 SHAPE = {
     "wireless-country": str, "control-vlan": str,
     "access-points": [{"name": str, "type": str, "addresses": {"*": str}, "proto": {"*": str},
-                       "radios": {"*": {"*": SCALAR}}, "macaddr": {"*": str}}],
+                       "radios": {"*": {"*": SCALAR}}, "macaddr": {"*": str}, "ports": {"*": {"*": str}}}],
     "vlans": {"*": {"description": str, "proto": str, "network": str, "gateway": str, "firewall": str,
                     "lan-untagged": bool, "wan-is-tagged": bool}},
     "firewall-zones": {"*": {"*": str}},
@@ -249,6 +249,7 @@ def write_config(network):
 REDACTED = "********"   # wifi passwords, for users without the "wifi" permission
 
 AP_KEYS_CHANNELS = ("radios",)
+AP_KEYS_VLANS = ("ports",)      # an AP's custom port config: a VLAN matter, like the VLANs' own port rules
 
 
 def redact(network):
@@ -287,13 +288,16 @@ def required_permissions(old, new):
         need.add("roaming")
 
     old_aps, new_aps = old.get("access-points", []), new.get("access-points", [])
-    strip = lambda ap: {k: v for k, v in ap.items() if k not in AP_KEYS_CHANNELS}  # noqa: E731
+    strip = lambda ap: {k: v for k, v in ap.items() if k not in AP_KEYS_CHANNELS + AP_KEYS_VLANS}  # noqa: E731
     if not same([strip(a) for a in old_aps], [strip(a) for a in new_aps]):
         need.add("access-points")
     old_radios = {a.get("host"): a.get("radios") for a in old_aps}
+    old_ports = {a.get("host"): a.get("ports") for a in old_aps}
     for a in new_aps:
         if not same(old_radios.get(a.get("host")), a.get("radios")) and (a.get("host") in old_radios or a.get("radios")):
             need.add("channels")
+        if not same(old_ports.get(a.get("host")), a.get("ports")) and (a.get("host") in old_ports or a.get("ports")):
+            need.add("vlans")
 
     # a renamed / removed AP is also renamed / removed in the wifi networks'
     # AP lists: that alone isn't a wifi change

@@ -56,6 +56,9 @@ def step_inputs(step, device, network):
         if device.get("proto"):
             # its own static / dhcp per VLAN (only when set: the APs without one keep their fingerprint)
             out["proto"] = device["proto"]
+        if device.get("ports") is not None:
+            # its custom port config (likewise only when it has one)
+            out["ports"] = device["ports"]
         return out
     if step == "firewall":
         return {"zones": network.get("firewall-zones"),

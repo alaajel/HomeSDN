@@ -307,6 +307,17 @@ Reboots an AP (in the background, so the answer comes first). **Needs**
 apply runs, or when the AP can't be reached (`ap_unreachable`, with the offline
 code as `reason`). **HTTP** `POST /api/devices/reboot`.
 
+#### `device_ports(user, name)`
+
+An AP's ports, read from it now (its `/etc/board.json`, and each port's link:
+`swconfig ... get link`, or `/sys/class/net/<port>/carrier` and `speed`), for a
+custom port config. **Needs** `vlans`. **Returns** `{"name", "switch"` (`swconfig`,
+`dsa` or `nic`), `"device"` (the swconfig switch, or `""`), `"ports": [{"name",
+"role"` (`wan` or `lan`), `"link"` (true, false or null), `"speed"` (Mbit/s or
+null)`}]}`, wan first; a swconfig CPU port isn't listed. **Raises** `Problem`
+for an unknown AP, one that can't be reached (`ap_unreachable`), or one whose
+ports can't be read (`ap_ports_unreadable`). **HTTP** `GET /api/devices/ports?name=`.
+
 #### `forget_host_key(user, name)`
 
 Forgets an AP's SSH host key, so its next one is accepted (after replacing or

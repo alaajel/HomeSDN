@@ -68,6 +68,51 @@ def detect_ports(board):
     }
 
 
+def port_layout(board):
+    """The AP's ports as a page shows them, from /etc/board.json:
+    {"switch": "swconfig", "dsa" or "nic", "device": the swconfig switch
+    (switch0) or "", "ports": [{"name", "role": "wan" or "lan"}]}, wan first.
+    A swconfig port is its number; its CPU port isn't listed (it always
+    carries every VLAN, tagged)."""
+    info = detect_ports(board)
+    return {"switch": info["SWITCH_TYPE"].lower(), "device": info.get("SWITCH_DEV", ""),
+            "ports": [{"name": p, "role": "wan"} for p in info["WAN_PORT"].split()] +
+                     [{"name": p, "role": "lan"} for p in info["LAN_PORTS"].split()]}
+
+
+def port_links(ssh, layout):
+    """Each port's link now, into layout["ports"]: "link" True / False (None:
+    not known) and "speed" in Mbit/s (None: not known)."""
+    names = [p["name"] for p in layout["ports"]]
+    if not names:
+        return layout
+    if layout["switch"] == "swconfig":
+        # "port:1 link:up speed:1000baseT full-duplex auto"
+        script = "; ".join(f"echo \"{n} $(swconfig dev {layout['device']} port {n} get link 2>/dev/null)\"" for n in names)
+    else:
+        script = "; ".join(f"echo \"{n} $(cat /sys/class/net/{n}/carrier 2>/dev/null) $(cat /sys/class/net/{n}/speed 2>/dev/null)\""
+                           for n in names)
+    found = {}
+    for line in run(ssh, script).splitlines():
+        name, _, rest = line.partition(" ")
+        found[name] = rest.split()
+    for p in layout["ports"]:
+        words = found.get(p["name"], [])
+        link = speed = None
+        if layout["switch"] == "swconfig":
+            for w in words:
+                if w.startswith("link:"):
+                    link = w == "link:up"
+                elif w.startswith("speed:") and w[6:].split("base")[0].isdigit():
+                    speed = int(w[6:].split("base")[0])
+        elif words:
+            link = words[0] == "1"
+            if link and len(words) > 1 and words[1].isdigit() and int(words[1]) > 0:
+                speed = int(words[1])
+        p["link"], p["speed"] = link, (speed if link else None)
+    return layout
+
+
 def detect_radios(ssh):
     # wireless.radio0=wifi-device / wireless.radio0.band='5g'
     radios = {}

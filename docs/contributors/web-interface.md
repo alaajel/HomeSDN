@@ -224,6 +224,7 @@ status as `result_params.status`); a tracker that's down has `error` and
 | `GET /api/ap-bands` | `wifi` | | `{AP: ["2_4G", "5G"] or null}` (`null`: not known, offline) |
 | `POST /api/devices/reboot` | `reboot` | `{"name"}` | `{"ok": true}`; not during an apply |
 | `POST /api/devices/forget-key` | `admin` | `{"name"}` | `{"ok": true}`: its next SSH host key is accepted |
+| `GET /api/devices/ports` | `vlans` | `?name=` (a saved AP) | `{"name", "switch", "device", "ports": [{"name", "role", "link", "speed"}]}`: its ports, read from it now |
 | `POST /api/terminals` | `admin` | `{"name", "cols", "rows"}` | `{"id", "name", "host"}`: a shell on that AP |
 | `GET /api/terminals/<id>` | `admin` | `?offset=` (bytes already read) | `{"data"` (base64), `"offset", "closed", "exit_status"}`; waits up to 20 s for output |
 | `POST /api/terminals/<id>/input` | `admin` | `{"data", "binary"}` | `{"ok": true}`; send one at a time, so keys stay in order |

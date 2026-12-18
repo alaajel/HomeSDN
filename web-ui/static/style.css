@@ -355,6 +355,24 @@ button.danger:hover { background: var(--bad); color: #fff; }
 .dev-section-head h2 { margin: 0; }
 .dev-section-note { margin: 0 0 12px; }
 .disc-panel { margin-bottom: 28px; }
+/* VLANs: custom port configs (an AP's own ports) */
+.port-section-head { margin-top: 28px; }
+#port-add-box[hidden] { display: none; }
+.port-card { border: 1px solid var(--border); border-radius: 10px; background: var(--panel); padding: 10px 12px; margin-bottom: 14px; }
+.port-card-head { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 12px; margin-bottom: 8px; }
+.port-card-head .right { gap: 8px; }
+table.port-grid { border-collapse: collapse; font-size: 13px; }
+table.port-grid th, table.port-grid td { padding: 4px 8px; text-align: center; border-top: 1px solid var(--border); vertical-align: middle; }
+table.port-grid thead th { border-top: none; font-weight: 600; white-space: nowrap; }
+table.port-grid tbody th { text-align: left; font-weight: 600; white-space: nowrap; }
+.port-link { white-space: nowrap; color: var(--muted); }
+select.port-mode { width: auto; min-width: 52px; font-family: var(--mono); font-weight: 700; }
+select.port-mode.mode-u { color: var(--ok); border-color: var(--ok); }
+select.port-mode.mode-t { color: var(--accent); border-color: var(--accent); }
+.port-mode-fixed { display: inline-block; min-width: 52px; padding: 4px 0; border-radius: 6px; font-family: var(--mono); font-weight: 700;
+  border: 1px dashed var(--border); color: var(--muted); }
+.port-mode-fixed.mode-u { color: var(--ok); }
+.port-mode-fixed.mode-t { color: var(--accent); }
 .disc-more { display: flex; flex-wrap: wrap; gap: 4px 24px; }
 .disc-more .disc-events { flex: 0 1 auto; }
 #dev-table td.dev-st { min-width: 170px; line-height: 1.45; }

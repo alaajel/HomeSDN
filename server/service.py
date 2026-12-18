@@ -21,6 +21,7 @@ user: who asks: a user name, "" when login is off (--no-login and no users),
 None when not logged in (only login / setup / me work then).
 """
 import copy
+import json
 import os
 import re
 import sys
@@ -45,7 +46,7 @@ import tracker as tracker_module
 import version
 from auth import load_users
 from channel_plan import plan_channels, radio_capabilities, result_to_json
-from device_info import detect_radios
+from device_info import detect_radios, port_layout, port_links
 from jobs import STEPS
 from network_config import (apply_wifi_defaults, check_ap_types, check_shape, match_by, read_config, redact,
                             required_permissions, unredact, validate_config, write_config)
@@ -619,6 +620,25 @@ class Server:
         self.monitor.manager.close_session(device["host"])
         print(f"rebooting {device['name']} ({device['host']}) for {_who(user)}")
         self.monitor.poke()
+
+    def device_ports(self, user, name):
+        """An AP's ports, read from it now, for its custom port config (VLANs
+        page): {"name", "switch", "device", "ports": [{"name", "role", "link",
+        "speed"}]} (see device_info.port_layout)."""
+        self.need(user, "vlans")
+        ap = self._ap(name)
+        try:
+            ssh = self.monitor.manager.get_session(ap["host"])
+            layout = port_layout(json.loads(run(ssh, "cat /etc/board.json")))
+            port_links(ssh, layout)
+        except (ValueError, KeyError) as e:
+            raise Problem("ap_ports_unreadable", f"can't read the ports of {ap['name']}: {e}", name=ap["name"],
+                          detail=str(e)) from None
+        except Exception as e:
+            why, _, code = offline_reason(e)
+            raise Problem("ap_unreachable", f"can't reach {ap['name']}: {why}", name=ap["name"],
+                          detail=why, reason=code) from None
+        return {"name": ap["name"], **layout}
 
     def forget_host_key(self, user, name):
         # accepting a new host key: admins only (it could be an impostor)

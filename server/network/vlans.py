@@ -169,8 +169,61 @@ def validate_vlans(network):
 
     if not errors:
         errors += prefix_problems(network)
+        errors += port_problems(network)
     if errors:
         raise Problem.several(errors, "Invalid VLAN configuration:")
+
+
+PORT_NAME = re.compile(r"[A-Za-z0-9._-]{1,15}")     # a switch port number, or a network device name
+PORT_MODES = {"u": "untagged", "t": "tagged"}
+
+
+def custom_ports(device):
+    """The AP's custom port config ({port: {VLAN id: "u" or "t"}}), or None
+    when it has none (its ports then follow the VLANs' rules: lan-untagged,
+    wan-is-tagged). A VLAN missing from a port isn't on that port. The WAN
+    port (the uplink) always follows the rules, every VLAN on it (see
+    merged_ports): a custom config is for the LAN ports, so it can't cut the
+    server off the AP through its uplink."""
+    ports = device.get("ports")
+    return ports if isinstance(ports, dict) else None
+
+
+def rule_mode(vlan_config, role):
+    """How the VLANs' rules put a VLAN on a port of this role: "u" or "t"."""
+    if role == "wan":
+        return "t" if vlan_config.get("wan-is-tagged") else "u"
+    return "u" if vlan_config.get("lan-untagged") else "t"
+
+
+def port_problems(network):
+    """An AP's custom port config: known VLANs, u or t, and at most one VLAN
+    untagged on a port. (What needs the ports' roles, the control plane on
+    the WAN port, is checked by Apply: merged_ports.)"""
+    out = []
+    vlans = {str(v) for v in network.get("vlans", {})}
+    for d in network.get("access-points", []):
+        ports = custom_ports(d)
+        if ports is None:
+            continue
+        name = d.get("name")
+        for port, modes in ports.items():
+            if not PORT_NAME.fullmatch(str(port)):
+                out.append(Problem("ap_port_name_invalid", f"AP {name}: {port!r} is not a port name", ap=name, port=port))
+                continue
+            if not isinstance(modes, dict):
+                out.append(Problem("ap_port_not_object", f"AP {name}: port {port} must be an object (VLAN id -> u or t)", ap=name, port=port))
+                continue
+            for vid, mode in modes.items():
+                if vid not in vlans:
+                    out.append(Problem("ap_port_vlan_unknown", f"AP {name}: port {port} has VLAN {vid}, which doesn't exist", ap=name, port=port, vlan=vid))
+                elif mode not in PORT_MODES:
+                    out.append(Problem("ap_port_mode_invalid", f"AP {name}: port {port}, VLAN {vid}: {mode!r} must be u (untagged) or t (tagged)", ap=name, port=port, vlan=vid, mode=mode))
+            untagged = sorted(v for v, m in modes.items() if m == "u")
+            if len(untagged) > 1:
+                out.append(Problem("ap_port_untagged_many", f"AP {name}: port {port} has {len(untagged)} untagged VLANs ({', '.join(untagged)}): at most one", ap=name, port=port, vlans=', '.join(untagged)))
+    return out
+
 
 
 def prefix_problems(network):
@@ -265,6 +318,33 @@ def prefix_problems(network):
     return out
 
 
+def merged_ports(network, info, custom):
+    """The AP's ports as Apply sets them: its custom port config on the LAN
+    ports, and the WAN port (the uplink) as the VLANs' rules put it, every
+    VLAN, whatever the config says there (one untagged at most, the others
+    tagged: a trunk). Raises Problem, before anything is changed, for a port
+    the AP doesn't have, or the control plane on no port at all (a board
+    without a WAN port)."""
+    name = info.get("NAME", "")
+    lan, wan = info.get("LAN_PORTS", "").split(), info.get("WAN_PORT", "").split()
+    unknown = sorted(set(custom) - set(lan + wan))
+    if unknown:
+        raise Problem("ap_port_unknown", f"{name}: its custom port config has {', '.join(unknown)}, which it doesn't "
+                      f"have (its ports: {' '.join(lan + wan) or 'none'}): read its ports again on the VLANs page",
+                      ap=name, ports=', '.join(unknown), have=' '.join(lan + wan))
+    control = control_vlan(network)
+    out = {}
+    for port in lan + wan:
+        if port in wan:
+            out[port] = {str(v): rule_mode(c, "wan") for v, c in network["vlans"].items()}
+        else:
+            out[port] = dict(custom.get(port) or {})
+    if not any(control in m for m in out.values()):
+        raise Problem("ap_port_control_missing", f"{name}: VLAN {control} (the control plane) is on none of its ports, "
+                      f"so the server couldn't reach it", ap=name, vlan=control)
+    return out
+
+
 def restart_network(device, ssh):
     print(f"[{device['name']}]: Restarting network service...")
     run(ssh, "/etc/init.d/network reload")
@@ -278,14 +358,19 @@ def apply(device, ssh, network, info=None):
     before = run(ssh, "uci show network")
 
     control = control_vlan(network)
+    custom = custom_ports(device)
+    if custom is not None:
+        custom = merged_ports(network, {**info, "NAME": device["name"]}, custom)
+        print(f"[{device['name']}]: custom port config on {', '.join(custom) or 'no ports'} "
+              f"(the WAN port as the VLANs' rules set it)")
     if info["SWITCH_TYPE"] == "SWCONFIG":
         for vlan_id, vlan_config in vlans.items():
             apply_swconfig_vlan(device, info, vlan_id, ap_vlan_config(network, device, vlan_id), ssh,
-                                ap_address(network, device, vlan_id))
+                                ap_address(network, device, vlan_id), custom)
         delete_removed_swconfig_vlans(device, vlans, ssh, control)
     else:
         apply_bridge_vlans(device, info, {v: ap_vlan_config(network, device, v) for v in vlans}, ssh, control,
-                           {str(v): ap_address(network, device, v) for v in vlans})
+                           {str(v): ap_address(network, device, v) for v in vlans}, custom)
     # (the firewall zones are a step of their own: firewall.py, after this one)
 
     # both paths commit their own changes, so compare the committed config
@@ -382,7 +467,14 @@ def find_switch_vlan(vlan_id, ssh):
     return found[0] if found else ""
 
 
-def swconfig_ports(info, vlan_config):
+def swconfig_ports(info, vlan_config, vlan_id=None, custom=None):
+    """The switch_vlan's ports: the CPU port always tagged (the AP's own
+    interfaces and wifi), the others by the VLAN's rules, or by the AP's
+    custom port config (a port without this VLAN isn't in it)."""
+    if custom is not None:
+        mine = sorted(((p, m[str(vlan_id)]) for p, m in custom.items() if str(vlan_id) in m),
+                      key=lambda x: (not x[0].isdigit(), int(x[0]) if x[0].isdigit() else 0, x[0]))
+        return " ".join([f"{info['CPU_PORT']}t"] + [p if m == "u" else f"{p}t" for p, m in mine])
     wan_port = info["WAN_PORT"]
     lan_ports = info["LAN_PORTS"]
     wan_part = f"{wan_port}t" if vlan_config["wan-is-tagged"] else wan_port
@@ -390,7 +482,7 @@ def swconfig_ports(info, vlan_config):
     return f"{info['CPU_PORT']}t {lan_part} {wan_part}"
 
 
-def apply_swconfig_vlan(device, info, vlan_id, vlan_config, ssh, ipaddr=None):
+def apply_swconfig_vlan(device, info, vlan_id, vlan_config, ssh, ipaddr=None, custom=None):
     device_name = device["name"]
     description = vlan_config.get("description", "")
     vlan_proto = vlan_config["proto"]
@@ -399,7 +491,7 @@ def apply_swconfig_vlan(device, info, vlan_id, vlan_config, ssh, ipaddr=None):
     ipaddr = (ipaddr or device["host"]) if static else ""
     mask = netmask(vlan_config) if static else ""
     gateway = str(vlan_config.get("gateway", "")) if static else ""
-    ports = swconfig_ports(info, vlan_config)
+    ports = swconfig_ports(info, vlan_config, vlan_id, custom)
     iface = f"vlan{vlan_id}"
 
     interface_cmds = [
@@ -490,7 +582,7 @@ def delete_removed_swconfig_vlans(device, vlans, ssh, control="1"):
 # keep using network='vlan<id>' like on swconfig.
 # ---------------------------------------------------------------------------
 
-def apply_bridge_vlans(device, info, vlans, ssh, control="1", addresses=None):
+def apply_bridge_vlans(device, info, vlans, ssh, control="1", addresses=None, custom=None):
     device_name = device["name"]
     lan_ports = info.get("LAN_PORTS", "").split()
     wan_ports = info.get("WAN_PORT", "").split()
@@ -528,8 +620,15 @@ def apply_bridge_vlans(device, info, vlans, ssh, control="1", addresses=None):
             f"uci set network.{section}.description={q(vlan_config.get('description', ''))}",
             f"uci -q delete network.{section}.ports",
         ]
-        cmds += [f"uci add_list network.{section}.ports={q(f'{p}:{lan_flag}')}" for p in lan_ports]
-        cmds += [f"uci add_list network.{section}.ports={q(f'{p}:{wan_flag}')}" for p in wan_ports]
+        if custom is not None:
+            # the AP's own: each port with this VLAN, untagged (and its PVID) or tagged
+            for p in all_ports:
+                mode = (custom.get(p) or {}).get(str(vlan_id))
+                if mode:
+                    cmds.append(f"uci add_list network.{section}.ports={q(f'{p}:' + ('u*' if mode == 'u' else 't'))}")
+        else:
+            cmds += [f"uci add_list network.{section}.ports={q(f'{p}:{lan_flag}')}" for p in lan_ports]
+            cmds += [f"uci add_list network.{section}.ports={q(f'{p}:{wan_flag}')}" for p in wan_ports]
 
         cmds += [
             f"uci set network.{iface}='interface'",

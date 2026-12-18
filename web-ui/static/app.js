@@ -1393,7 +1393,7 @@ function vlanProblems() {
     }
     if (/\n/.test(v.description || "")) out.push(`VLAN ${id}: the description must be one line`);
   }
-  return out;
+  return [...out, ...portProblems()];
 }
 
 function apAddressList(id) {
@@ -1594,7 +1594,16 @@ function renderVlans() {
       <td>${del}</td>
     </tr>`;
   }).join("");
+  // who the LAN untagged / WAN tagged columns are for
+  const own = draft["access-points"].filter((d) => d.ports).map((d) => d.name);
+  const rest = draft["access-points"].length - own.length;
+  $("#vlan-rules-note").textContent = !draft["access-points"].length ? "LAN untagged and WAN tagged: the port rules every AP will follow."
+    : !own.length ? `LAN untagged and WAN tagged: the port rules for all ${rest} AP${rest === 1 ? "" : "s"} (none has a custom port config).`
+    : `LAN untagged and WAN tagged: the port rules for ${rest} AP${rest === 1 ? "" : "s"}. ` +
+      `${own.join(", ")} ${own.length === 1 ? "has its own" : "have their own"} (custom port configs below; ` +
+      `their WAN port still follows these).`;
   renderZones();
+  renderPorts();
   showVlanProblems();
 }
 function showVlanProblems() {
@@ -1692,6 +1701,7 @@ $("#vlan-table tbody").addEventListener("click", (ev) => {
   for (const d of draft["access-points"]) {
     if (d.addresses) delete d.addresses[id];
     if (d.proto) { delete d.proto[id]; if (!Object.keys(d.proto).length) delete d.proto; }
+    for (const modes of Object.values(d.ports || {})) delete modes[id];
   }
   renderVlans(); renderWifi(); renderSteer(); renderDevices(); updateDirty();
 });
@@ -1699,6 +1709,194 @@ $("#vlan-table tbody").addEventListener("click", (ev) => {
 for (const [box, btn] of [["#vlan-new-id", "#vlan-add"], ["#zone-new", "#zone-add"]]) {
   $(box).addEventListener("keydown", (ev) => { if (ev.key === "Enter") { ev.preventDefault(); $(btn).click(); } });
 }
+// Custom port configs: an AP's own ports ("ports" in network.json: {port: {VLAN id: "u" or "t"}}),
+// instead of the VLANs' rules (lan-untagged, wan-is-tagged). Its ports are read from the AP
+// (GET /api/devices/ports); the server checks the same as portProblems (vlans.port_problems).
+const portLayouts = {};    // AP name -> {switch, device, ports: [{name, role, link, speed}], time} or {error}
+const portLoading = {};    // AP name -> a read is on its way
+
+// how the VLANs' rules put a VLAN on a port of this role (vlans.rule_mode)
+const ruleMode = (v, role) => (role === "wan" ? (v["wan-is-tagged"] ? "t" : "u") : (v["lan-untagged"] ? "u" : "t"));
+// a port's role on this AP ("wan" / "lan"), from its ports as read (null: not read yet)
+function portRole(name, port) {
+  const lay = portLayouts[name];
+  const p = lay && lay.ports && lay.ports.find((x) => x.name === port);
+  return p ? p.role : null;
+}
+
+function portProblems() {
+  const out = [];
+  const c = controlVlan();
+  for (const d of draft["access-points"]) {
+    if (!d.ports) continue;
+    for (const [port, modes] of Object.entries(d.ports)) {
+      // the WAN port follows the rules (what's stored there doesn't count)
+      if (portRole(d.name, port) === "wan") continue;
+      const untagged = Object.keys(modes).filter((v) => modes[v] === "u");
+      if (untagged.length > 1) out.push(`${d.name}: port ${port} has ${untagged.length} untagged VLANs (${untagged.join(", ")}): at most one`);
+      for (const v of Object.keys(modes)) if (!draft.vlans[v]) out.push(`${d.name}: port ${port} has VLAN ${v}, which doesn't exist`);
+    }
+    // the control plane must be on some port (the WAN port always has it, as the rules set it)
+    const lay = portLayouts[d.name];
+    if (lay && lay.ports && !lay.ports.some((p) => p.role === "wan") &&
+        !Object.values(d.ports).some((m) => m[c])) {
+      out.push(`${d.name}: VLAN ${c} (the control plane) is on none of its ports, so the server couldn't reach it`);
+    }
+  }
+  return out;
+}
+
+// what the rules would set on the LAN ports: the start of a new custom config (the WAN port
+// isn't in it: it always follows the rules)
+function rulePorts(layout) {
+  const out = {};
+  for (const p of layout.ports) {
+    if (p.role === "wan") continue;
+    out[p.name] = {};
+    for (const id of vlanIds()) out[p.name][id] = ruleMode(draft.vlans[id], p.role);
+  }
+  return out;
+}
+
+async function readPorts(name) {
+  portLoading[name] = true;
+  renderPorts();
+  try {
+    portLayouts[name] = { ...(await api("GET", `/api/devices/ports?name=${encodeURIComponent(name)}`)), time: Date.now() };
+  } catch (e) {
+    portLayouts[name] = { error: e.message };
+  }
+  delete portLoading[name];
+  renderPorts();
+  return portLayouts[name];
+}
+
+const SWITCH_NAMES = { swconfig: "swconfig switch", dsa: "DSA switch", nic: "network ports (no switch)" };
+const fmtSpeed = (mb) => (mb >= 1000 ? `${mb / 1000}G` : `${mb}M`);
+
+function renderPorts() {
+  const edit = can("vlans");
+  const custom = draft["access-points"].filter((d) => d.ports);
+  const others = draft["access-points"].filter((d) => !d.ports && saved["access-points"].some((x) => x.name === d.name));
+  $("#port-add-box").hidden = !edit || !others.length;
+  $("#port-add-ap").innerHTML = others.map((d) => `<option value="${esc(d.name)}">${esc(d.name)}</option>`).join("");
+  // read each one's ports once (the layout and the links), when the page is drawn
+  for (const d of custom) if (!portLayouts[d.name] && !portLoading[d.name]) readPorts(d.name);
+  $("#port-configs").innerHTML = custom.map((d) => {
+    const lay = portLayouts[d.name];
+    const known = lay && lay.ports ? lay.ports : [];
+    // the AP's ports, then any in the config that the AP doesn't have (any more)
+    const ports = [...known, ...Object.keys(d.ports).filter((p) => !known.some((k) => k.name === p))
+      .map((p) => ({ name: p, role: "", missing: !!(lay && lay.ports) }))];
+    const where = portLoading[d.name] ? "reading its ports…"
+      : !lay ? "" : lay.error ? `<span class="bad-text">ports not read: ${esc(lay.error)}</span> <span class="muted small">(read-only until they are: which port is WAN isn't known)</span>`
+      : `${esc(SWITCH_NAMES[lay.switch] || lay.switch)}${lay.device ? ` (${esc(lay.device)})` : ""} · read ${fmtAge(Date.now() - lay.time)}`;
+    // editable only once its ports are read: until then it isn't known which one is WAN
+    // (where the control plane is locked)
+    const ready = !!(lay && lay.ports);
+    const head = ports.map((p) => {
+      const link = p.link === true ? `<span class="dot on"></span>${p.speed ? fmtSpeed(p.speed) : "up"}`
+        : p.link === false ? `<span class="dot"></span>down` : "";
+      return `<th class="${p.missing ? "bad-text" : ""}" title="${p.missing ? "not on this AP: set it to – everywhere to remove it" : esc(p.role ? `${p.role} port` : "")}">
+        ${esc(p.name)}${p.role && p.role !== p.name ? `<div class="muted small">${esc(p.role)}</div>` : ""}<div class="small port-link">${link}</div></th>`;
+    }).join("");
+    const rows = vlanIds().map((id) => {
+      const v = draft.vlans[id];
+      const ctl = id === controlVlan();
+      return `<tr><th scope="row">VLAN ${id}${ctl ? " ★" : ""}${
+        v.description ? `<div class="muted small">${esc(v.description)}</div>` : ""}</th>${
+        ports.map((p) => {
+          const rule = p.role ? ruleMode(v, p.role) : "";
+          if (p.role === "wan") {
+            // locked: the uplink, every VLAN as the rules set it (Apply ignores anything else)
+            return `<td><span class="port-mode-fixed mode-${rule}" title="the WAN port (the uplink) follows the rules above: ${
+              rule === "u" ? "untagged" : "tagged (a trunk)"}. The server reaches the AP through it, so it can't be changed here.">🔒 ${rule.toUpperCase()}</span></td>`;
+          }
+          const m = (d.ports[p.name] || {})[id] || "";
+          const diff = rule && m !== rule;     // (not highlighted: the rule is in its tooltip)
+          return `<td><select class="port-mode${m ? ` mode-${m}` : ""}${diff ? " differs" : ""}" data-pap="${esc(d.name)}" data-pport="${esc(p.name)}" data-pvlan="${id}"
+            aria-label="VLAN ${id} on port ${esc(p.name)}"${diff ? ` title="the rules: ${rule === "u" ? "untagged" : "tagged"}"` : ""}${edit && ready ? "" : " disabled"}>${
+            options([["", "–"], ["u", "U"], ["t", "T"]], m)}</select></td>`;
+        }).join("")}</tr>`;
+    }).join("");
+    return `<div class="port-card">
+      <div class="port-card-head"><b>${esc(d.name)}</b><span class="muted small">${where}</span>
+        <div class="right">${edit ? `<button data-pread="${esc(d.name)}" title="read its ports and their links again">Read ports again</button>
+          <button data-pdel="${esc(d.name)}" title="back to the rules above">Remove</button>` : ""}</div></div>
+      <div class="table-wrap"><table class="port-grid"><thead><tr><th></th>${head}</tr></thead><tbody>${rows}</tbody></table></div>
+    </div>`;
+  }).join("") || `<p class="muted small">None: every AP follows the rules above.</p>`;
+  const probs = portProblems();
+  $("#port-problems").hidden = !probs.length;
+  $("#port-problems").textContent = probs.join("; ");
+}
+
+$("#port-add").onclick = async () => {
+  const name = $("#port-add-ap").value;
+  const d = draft["access-points"].find((x) => x.name === name);
+  if (!d || d.ports) return;
+  $("#port-add").disabled = true;
+  const lay = await readPorts(name);
+  $("#port-add").disabled = false;
+  if (lay.error) return toast(`${name}: can't read its ports: ${lay.error}`, true);
+  if (!lay.ports.length) return toast(`${name}: no ports found on it`, true);
+  d.ports = rulePorts(lay);
+  renderVlans(); updateDirty();
+  toast(`${name} has its own port config now, as the rules set it: change what you need, then Save.`);
+};
+$("#port-configs").addEventListener("change", (ev) => {
+  const el = ev.target;
+  if (el.dataset.pap === undefined) return;
+  const d = draft["access-points"].find((x) => x.name === el.dataset.pap);
+  if (!d || !d.ports) return;
+  const port = el.dataset.pport, id = el.dataset.pvlan;
+  const modes = d.ports[port] || (d.ports[port] = {});
+  const c = controlVlan(), role = portRole(d.name, port);
+  if (el.value === "u") {
+    // one untagged VLAN per port (the WAN port has no choices: it follows the rules)
+    const other = Object.keys(modes).find((o) => o !== id && modes[o] === "u");
+    if (other && !confirm(`VLAN ${other}${other === c ? " (the control plane)" : ""} is untagged on port ${port}.\n\n` +
+        `Make VLAN ${id} untagged there instead? VLAN ${other} becomes tagged.` +
+        (other === c ? `\n\nA computer plugged in there then reaches the control plane only with a tag.` : ""))) {
+      el.value = modes[id] || "";
+      return;
+    }
+    if (other) modes[other] = "t";
+  }
+  // the control plane taken off its last port (an AP without a WAN port): ask first
+  if (id === c && !el.value && role !== "wan" && !(portLayouts[d.name] || { ports: [] }).ports.some((p) => p.role === "wan") &&
+      !Object.entries(d.ports).some(([p, m]) => p !== port && m[c]) &&
+      !confirm(`This is the last port with VLAN ${c}, the control plane.\n\nWithout it the server can't reach ${d.name}: saving is refused until it's on a port again.`)) {
+    el.value = modes[id] || "";
+    return;
+  }
+  if (el.value) modes[id] = el.value;
+  else delete modes[id];
+  // a port the AP doesn't have, now on no VLAN: gone from the config
+  const lay = portLayouts[d.name];
+  if (!Object.keys(modes).length && lay && lay.ports && !lay.ports.some((p) => p.name === port)) delete d.ports[port];
+  renderPorts(); showVlanProblems(); updateDirty();
+});
+$("#port-configs").addEventListener("click", async (ev) => {
+  const rd = ev.target.closest("[data-pread]");
+  if (rd) {
+    const lay = await readPorts(rd.dataset.pread);
+    const d = draft["access-points"].find((x) => x.name === rd.dataset.pread);
+    // a port it has now that the config doesn't: on no VLAN until set
+    if (d && d.ports && lay.ports) {
+      for (const p of lay.ports) if (!d.ports[p.name]) d.ports[p.name] = {};
+      renderPorts(); updateDirty();
+    }
+    return;
+  }
+  const del = ev.target.closest("[data-pdel]");
+  if (!del) return;
+  const d = draft["access-points"].find((x) => x.name === del.dataset.pdel);
+  if (!d || !confirm(`Remove the custom port config of ${d.name}?\n\nIts ports then follow the rules above again (when applied).`)) return;
+  delete d.ports;
+  renderVlans(); updateDirty();
+});
+
 $("#vlan-add").onclick = () => {
   const id = String(Number($("#vlan-new-id").value));
   if (!/^\d+$/.test(id) || id < 1 || id > 4094) return toast("VLAN id must be a number from 1 to 4094", true);
