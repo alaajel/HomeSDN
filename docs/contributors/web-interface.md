@@ -414,3 +414,6 @@ the server.
   messages are already written for the user.
 - Check the page at a phone's width (390 px): the tables turn into cards there
   (`table.stack`, `data-label` on each cell).
+- How a page is laid out and behaves (its header and "How … works", tables
+  that fit 1000 px, settings in cards, defaults, updates that don't take the
+  focus away): `.agents/rules.md`, "The page", which every page follows.

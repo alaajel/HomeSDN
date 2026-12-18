@@ -82,7 +82,47 @@ The OpenWrt HomeSDN is built for is `openwrt_min` in `server/project.toml`
 which is what the newest feature used needs. A feature that needs a newer
 OpenWrt raises it. SNAPSHOT (an unstable release) isn't supported.
 
-## 4. Commits
+## 4. The page: how it looks and behaves
+
+Every page of the web interface (`web-ui/static/`) is built the same way; a new
+page, or a change to one, keeps to it. Devices, VLANs, Roaming, Channels,
+Settings, Wi-Fi, Firewall and Import are the examples to copy.
+
+- **The top of a page**: a header (`.toolbar.dev-section-head`) with the page's
+  `<h2>` and its actions on the right (`.right`); one short line under it
+  (`.dev-section-note`); the details in a closed `<details class="how">`, "How …
+  works", as a short list. No paragraphs of explanation above a table.
+- **Tables fit a 1000 px window** (no sideways scrolling). Put fields that
+  belong together in one cell, stacked and labelled (network and gateway; SSID
+  and name; on / usteer / isolated), rather than adding columns. On a phone
+  they're cards (`table.stack`): don't take their left padding away with a
+  rule outside a media query (the labels go there).
+- **Settings in cards**: groups as `.steer-card`s in `.steer-groups` (columns,
+  each card under the one before it, no gaps), one line per setting with its
+  box on the right; long boxes (addresses, URLs) under their name. A setting
+  that belongs to another one is indented, and greyed while that one is off.
+  What's used now and then (a planner, global settings) goes under the list.
+- **Defaults**: show a value's default only when the value differs, plainly
+  (muted "default: x" with ↺ to put it back). No highlight, outline or count
+  of what's changed: it reads as "not saved" or "not applied".
+- **Nothing changes by itself**: a choice that would change another value
+  (making a VLAN untagged where another one is) asks first and says what else
+  changes. What could cut the server off an AP is locked (🔒) on the page and
+  refused by the server too.
+- **Updates don't get in the way**: a refresh (status every second, discovery
+  every 5 s, ...) never replaces a box someone is typing in, or a button about
+  to be clicked; update the rest in place, or wait while it has the focus. A
+  box losing the focus doesn't redraw its table either (the click that made it
+  lose it would be lost).
+- **No work while nothing changes**: no animation and no rewriting of the page
+  on a timer when the data is the same (the Overview's tree).
+- **The same words on every page** for the same thing, plain ones; help text
+  says what the code does (read it: don't guess).
+- **Check it in a browser** at 1300, 1000 and 390 px wide, with realistic data
+  (several APs, clients, networks, an AP offline), and how it reads next to the
+  other pages. The user manual describes what users see.
+
+## 5. Commits
 
 - **Commit only when asked**, and **push only when asked**.
 - **New commits only**: no amend, rebase, force push, new branches or merges
