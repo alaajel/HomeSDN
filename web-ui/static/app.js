@@ -4293,10 +4293,24 @@ function treeBlock(cls) {
   $("#tree-stage").appendChild(el);
   return el;
 }
+// a block's place and size; only set when it changed, and then noted (tree.moved): the links
+// follow moving blocks for a moment, and nothing runs while nothing moves (every status reading
+// draws the tree again, mostly the same)
 function place(el, x, y, w, h) {
-  el.style.left = `${x}px`; el.style.top = `${y}px`;
-  if (w != null) el.style.width = `${w}px`;
-  if (h != null) el.style.height = `${h}px`;
+  const st = el.style, v = [`${x}px`, `${y}px`, w != null ? `${w}px` : st.width, h != null ? `${h}px` : st.height];
+  if (st.left === v[0] && st.top === v[1] && st.width === v[2] && st.height === v[3]) return;
+  st.left = v[0]; st.top = v[1]; st.width = v[2]; st.height = v[3];
+  tree.moved = true;
+}
+// a block's text, title or class: only touched when it's different (innerHTML is compared with
+// what was last set: the browser hands it back in its own form, which would always differ)
+const treeSet = new WeakMap();      // el -> {prop: the last value set}
+function setIf(el, prop, value) {
+  const last = treeSet.get(el) || {};
+  if ((prop === "innerHTML" ? last[prop] : el[prop]) === value) return;
+  el[prop] = value;
+  last[prop] = value;
+  treeSet.set(el, last);
 }
 
 // links: SVG curves from the bottom of a block to the top of another,
@@ -4309,8 +4323,9 @@ function link(key, from, to, cls, route = null) {
     l = { path };
     tree.links.set(key, l);
   }
+  if (l.from !== from || l.to !== to) tree.moved = true;      // (it hangs from another block now)
   Object.assign(l, { from, to, route });
-  l.path.setAttribute("class", cls);
+  if (l.path.getAttribute("class") !== cls) l.path.setAttribute("class", cls);
   return l;
 }
 function dropLink(key) {
@@ -4324,8 +4339,8 @@ function drawLinks() {
     const x1 = a.left + a.width / 2 - base.left, y1 = a.bottom - base.top;
     const x2 = b.left + b.width / 2 - base.left, y2 = b.top - base.top;
     const my = (y1 + y2) / 2;
-    l.path.setAttribute("d", l.route ? l.route(x1, y1, x2, y2)
-      : `M${x1},${y1} C${x1},${my} ${x2},${my} ${x2},${y2}`);
+    const path = l.route ? l.route(x1, y1, x2, y2) : `M${x1},${y1} C${x1},${my} ${x2},${my} ${x2},${y2}`;
+    if (l.path.getAttribute("d") !== path) l.path.setAttribute("d", path);
   }
 }
 function animateLinks(ms = 1400) {
@@ -4340,6 +4355,7 @@ function animateLinks(ms = 1400) {
 
 function renderTree(st) {
   tree.last = st;
+  tree.moved = false;          // (set by place and link when something moves)
   const stage = $("#tree-stage");
   if (!$("#tree-links")) stage.innerHTML = '<svg id="tree-links" class="tree-links"></svg>';
   const devs = st.devices || [];
@@ -4497,7 +4513,7 @@ function renderTree(st) {
   // the network block
   if (!tree.root) tree.root = treeBlock("t-node t-root");
   const total = here.size, online = devs.filter((d) => d.online).length;
-  tree.root.innerHTML = `<b>Network</b><span>${online}/${devs.length} APs · ${total} device${total === 1 ? "" : "s"}</span>`;
+  setIf(tree.root, "innerHTML", `<b>Network</b><span>${online}/${devs.length} APs · ${total} device${total === 1 ? "" : "s"}</span>`);
   place(tree.root, widest / 2 - 90 * k, 16, 180 * k, RH);
 
   // the APs
@@ -4511,9 +4527,9 @@ function renderTree(st) {
     const n = [...groups].filter(([key]) => key.startsWith(`${d.host}|`)).flatMap(([, m]) => m).filter((m) => here.has(m)).length;
     place(el, p.cx - APW / 2, p.top, APW, APH);
     el.classList.toggle("off", !d.online);
-    el.title = `${d.name} (${d.host})`;
-    el.innerHTML = `<b>${esc(d.name)}</b><span>${d.online ? `${n} device${n === 1 ? "" : "s"}`
-      : d.reflashing ? "reflashing…" : "offline"}</span>`;
+    setIf(el, "title", `${d.name} (${d.host})`);
+    setIf(el, "innerHTML", `<b>${esc(d.name)}</b><span>${d.online ? `${n} device${n === 1 ? "" : "s"}`
+      : d.reflashing ? "reflashing…" : "offline"}</span>`);
     // first row: a curve straight down; lower rows: down the left gutter and along the gap
     // above their row, so the link doesn't cross the devices of the rows above
     const bus = (x1, y1, x2, y2) => {
@@ -4543,8 +4559,8 @@ function renderTree(st) {
     const bands = [...new Set((d?.radios || []).filter((r) => (r.ssid || "?") === ssid).map((r) => r.band))]
       .sort((a, b) => BANDS.indexOf(a) - BANDS.indexOf(b));
     const n = macs.filter((m) => here.has(m)).length;
-    el.title = `${ssid} on ${d?.name || host}: ${bands.join(", ") || "not broadcast now"}`;
-    el.innerHTML = `<b>${esc(ssid)}</b><span>${bands.map((b) => `<i class="band-dot ${bandClass(b)}"></i>`).join("")} ${n}</span>`;
+    setIf(el, "title", `${ssid} on ${d?.name || host}: ${bands.join(", ") || "not broadcast now"}`);
+    setIf(el, "innerHTML", `<b>${esc(ssid)}</b><span>${bands.map((b) => `<i class="band-dot ${bandClass(b)}"></i>`).join("")} ${n}</span>`);
     el.classList.toggle("off", !bands.length);
     link(`ssid|${key}`, tree.aps.get(host), el, `t-link ssid${d?.online ? "" : " off"}`);
   }
@@ -4578,15 +4594,15 @@ function renderTree(st) {
         place(b.el, x, y, DW, DH);
       }
       if (c) { b.band = c.band; b.goneSince = null; }
-      b.el.className = `t-node t-dev ${bandClass(b.band)}` + (c ? "" : " gone") +
-        (q ? (macKey(mac).includes(q) ? " hit" : " dim") : "");
+      setIf(b.el, "className", `t-node t-dev ${bandClass(b.band)}` + (c ? "" : " gone") +
+        (q ? (macKey(mac).includes(q) ? " hit" : " dim") : ""));
       // the same signal bars as the Overview: how the AP hears the device, and (with the
       // device icon) what the device reports hearing, when it supports 802.11k
-      if (c) b.el.innerHTML = `<div class="t-dev-top"><b>${esc(mac.slice(-8))}</b>` +
+      if (c) setIf(b.el, "innerHTML", `<div class="t-dev-top"><b>${esc(mac.slice(-8))}</b>` +
         `<span class="pill band-pill ${BAND_CLASS[c.band] || "unknown"}">${BAND_SHORT[c.band] || "?"}</span>${wifiGenIcon(c)}</div>` +
-        `<div class="t-dev-sig">${signal(c.signal, c)}${clientSignal(c)}</div>`;
-      b.el.title = c ? `${mac}\n${c.ap} · ${c.ssid} · ${c.band}${c.signal != null ? ` · ${c.signal} dBm` : ""}\nclick: its details`
-        : `${mac}\nnot connected right now…`;
+        `<div class="t-dev-sig">${signal(c.signal, c)}${clientSignal(c)}</div>`);
+      setIf(b.el, "title", c ? `${mac}\n${c.ap} · ${c.ssid} · ${c.band}${c.signal != null ? ` · ${c.signal} dBm` : ""}\nclick: its details`
+        : `${mac}\nnot connected right now…`);
       // the SSID links to the first row; each block below to the one above it (a column), so
       // the lines don't run through the gaps between the blocks
       const above = i >= pos.get(key).c ? tree.devs.get(macs[i - pos.get(key).c]) : null;
@@ -4607,8 +4623,12 @@ function renderTree(st) {
       { duration: 900, easing: "ease-in" }).onfinish = () => { b.el.remove(); l?.path.remove(); };
   }
   tree.first = false;
-  drawLinks();
-  animateLinks(animate ? 1400 : 1000);     // also after a size change: the blocks glide to their new places
+  // the links follow the blocks while they glide to new places (a device moved, came or went, a
+  // size change); nothing moved: they're where they were, nothing to do
+  if (tree.moved || resized) {
+    drawLinks();
+    animateLinks(animate ? 1400 : 1000);
+  }
 }
 
 let treeResize;
