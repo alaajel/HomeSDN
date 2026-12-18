@@ -560,13 +560,22 @@ to 5 GHz, the intervals, the VLAN usteer talks on, and logging.
 
 ### What you see
 
-One row per setting, with its value and the default. A value that differs from
-the default is marked.
+The settings in groups: **Moving clients to a better AP** (when a client is
+asked to look for a better AP, when it's moved, how much better the other AP
+must be, how often that's checked), **Band steering to 5 GHz**, **Between the
+APs** (the VLAN usteer talks on, how often clients are asked how well they hear
+the AP, local mode, IPv6) and **Logging**. Each has its unit next to it (dBm,
+dB, ms, with the ms values in seconds too). Options usteer has that the page
+doesn't know (set by hand in `network.json`) are under **Other options**.
+
+A value that isn't its default shows the default under it, with ↺ to put it
+back.
 
 ### What you can do
 
-- Edit the values, then **Save** and apply. **Reset to defaults** puts the
-  defaults back.
+- Edit the values, then **Save** and apply.
+- **↺** (under a changed value) puts that one's default back; **Reset to
+  defaults** puts them all back.
 
 Which networks usteer steers is set on the [Wi-Fi networks](#wi-fi-networks)
 page (the *usteer* column).

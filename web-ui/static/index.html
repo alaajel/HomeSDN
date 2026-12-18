@@ -328,16 +328,20 @@
 
   <!-- usteer -->
   <section id="tab-usteer" class="tab">
-    <div class="toolbar">
-      <p class="muted">usteer settings for band steering and roaming. These are global: the same values go to every AP. Which networks are steered is set with the usteer checkbox on the Wi-Fi networks tab. Signals are in dBm.</p>
-      <div class="right">
-        <button id="steer-reset" title="replace the values with the defaults">Reset to defaults</button>
-      </div>
+    <div class="toolbar dev-section-head">
+      <h2>Roaming</h2>
+      <div class="right"><button id="steer-reset" title="replace every value with its default">Reset to defaults</button></div>
     </div>
-    <div class="table-wrap"><table id="steer-table" class="edit stack">
-      <thead><tr><th>Setting</th><th>Value</th><th>Default</th></tr></thead>
-      <tbody><tr class="loading-row"><td colspan="20">loading…</td></tr></tbody>
-    </table></div>
+    <p class="muted dev-section-note">usteer's roaming and band steering, the same on every AP.</p>
+    <details class="how">
+      <summary class="muted small">How roaming works</summary>
+      <ul class="muted small">
+        <li>Which networks usteer steers: the usteer column on the Wi-Fi networks tab.</li>
+        <li>A value that isn't its default shows the default under it, with ↺ to put it back.</li>
+        <li>Save, then Apply sends them to every AP.</li>
+      </ul>
+    </details>
+    <div id="steer-groups" class="steer-groups"><p class="muted">loading…</p></div>
   </section>
 
   <!-- Import from router: the VLANs, firewall zones and forwardings, read from an OpenWrt router -->
