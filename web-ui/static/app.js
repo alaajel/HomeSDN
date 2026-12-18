@@ -1558,15 +1558,20 @@ $("#zone-add").onclick = () => {
   renderVlans(); updateDirty();
 };
 
+// the control-plane dropdown (its labels have the descriptions)
+function renderVlanControl() {
+  $("#vlan-control").innerHTML = vlanIds().map((id) => {
+    const v = draft.vlans[id];
+    return `<option value="${id}"${id === controlVlan() ? " selected" : ""}>VLAN ${id}${v.description ? ` · ${esc(v.description)}` : ""}</option>`;
+  }).join("");
+}
+
 function renderVlans() {
   const edit = can("vlans");
   const dis = edit ? "" : " disabled";
   $("#vlan-add").hidden = $("#vlan-new-id").hidden = !edit;
   $("#vlan-control").disabled = !edit;
-  $("#vlan-control").innerHTML = vlanIds().map((id) => {
-    const v = draft.vlans[id];
-    return `<option value="${id}"${id === controlVlan() ? " selected" : ""}>VLAN ${id}${v.description ? ` · ${esc(v.description)}` : ""}</option>`;
-  }).join("");
+  renderVlanControl();
   $("#vlan-table tbody").innerHTML = vlanIds().map((id) => {
     const v = draft.vlans[id];
     const users = vlanUsers(id);
@@ -1574,24 +1579,28 @@ function renderVlans() {
     const chk = hasPrefix(v);
     const opt = v.proto === "dhcp" ? "optional: for APs set to static · " : "";
     const ctl = id === controlVlan();
-    const del = ctl ? `<span class="muted small" title="the control plane: pick another one to remove this">locked</span>`
+    const del = ctl ? `<span class="muted" title="the control plane: pick another one to remove this">🔒</span>`
       : blockers(id).length ? `<button class="icon" disabled title="used by ${esc(usersByKind(blockers(id), false))}: move them to another VLAN first">✕</button>`
       : `<button class="icon" data-vdel="${id}" title="delete"${dis}>✕</button>`;
     return `<tr>
       <td><b>${id}</b>${ctl ? ' <span class="ctl-tag" title="the control plane">control</span>' : ""}</td>
       <td><input type="text" data-v="${id}" data-k="description" value="${esc(v.description || "")}"${dis}></td>
       <td><select data-v="${id}" data-k="proto"${dis}>${options(PROTO_OPTS.filter(([p]) => !ctl || p !== "none"), v.proto)}</select></td>
-      <td><input type="text" data-v="${id}" data-k="network" value="${esc(v.network || "")}" placeholder="${opt ? "optional" : "192.168.x.0/24"}"
-        title="${opt}the network with its prefix, e.g. 192.168.x.0/24"${ip ? "" : " disabled"}${dis}
-        class="${chk && typeof vlanPrefix(v) === "string" ? "bad" : ""}">${ip ? apAddressList(id) : ""}</td>
-      <td><input type="text" data-v="${id}" data-k="gateway" value="${esc(v.gateway || "")}" placeholder="${opt ? "optional" : "192.168.x.1"}"
-        title="${opt}the router's address on it"${ip ? "" : " disabled"}${dis}
-        class="${chk && !IPV4.test(v.gateway || "") ? "bad" : ""}"></td>
+      <td><div class="vlan-net">
+        <label><span>network</span><input type="text" data-v="${id}" data-k="network" value="${esc(v.network || "")}" placeholder="${opt ? "optional" : "192.168.x.0/24"}"
+          title="${opt}the network with its prefix, e.g. 192.168.x.0/24"${ip ? "" : " disabled"}${dis}
+          class="${chk && typeof vlanPrefix(v) === "string" ? "bad" : ""}"></label>
+        <label><span>gateway</span><input type="text" data-v="${id}" data-k="gateway" value="${esc(v.gateway || "")}" placeholder="${opt ? "optional" : "192.168.x.1"}"
+          title="${opt}the router's address on it"${ip ? "" : " disabled"}${dis}
+          class="${chk && !IPV4.test(v.gateway || "") ? "bad" : ""}"></label>
+        ${ip ? apAddressList(id) : ""}</div></td>
       <td>${zoneSelect(id, v, ctl, dis)}</td>
-      <td><input type="checkbox" data-v="${id}" data-k="lan-untagged" ${v["lan-untagged"] ? "checked" : ""}${dis}></td>
-      <td><input type="checkbox" data-v="${id}" data-k="wan-is-tagged" ${v["wan-is-tagged"] ? "checked" : ""}${dis}></td>
+      <td><div class="vlan-rules">
+        <label title="the LAN ports carry it without a tag (at most one VLAN)"><input type="checkbox" data-v="${id}" data-k="lan-untagged" ${v["lan-untagged"] ? "checked" : ""}${dis}> LAN untagged</label>
+        <label title="the uplink carries it with a tag (off: untagged, at most one VLAN)"><input type="checkbox" data-v="${id}" data-k="wan-is-tagged" ${v["wan-is-tagged"] ? "checked" : ""}${dis}> WAN tagged</label>
+      </div></td>
       <td class="small used-by">${users.length ? usersByKind(users) : '<span class="muted">nothing</span>'}</td>
-      <td>${del}</td>
+      <td class="vlan-del">${del}</td>
     </tr>`;
   }).join("");
   // who the LAN untagged / WAN tagged columns are for
@@ -1684,8 +1693,18 @@ function onVlanEdit(ev) {
       if (n) n.value = v.network;
     }
   }
-  // re-render on change only (typing keeps the focus); the wifi VLAN lists use the descriptions
-  if (ev.type === "change") { renderVlans(); renderWifi(); renderSteer(); renderDevices(); }
+  // re-render on change only (typing keeps the focus); the wifi VLAN lists use the descriptions.
+  // A text box leaving focus doesn't redraw this table: a click that made it leave (e.g. on ✕)
+  // would land on a button that's gone; only its row's checks are updated
+  if (ev.type === "change" && el.type === "text") {
+    const net = $(`#vlan-table input[data-v="${id}"][data-k="network"]`), gw = $(`#vlan-table input[data-v="${id}"][data-k="gateway"]`);
+    if (draft.vlans[id] && net && gw) {
+      const chk = hasPrefix(draft.vlans[id]);
+      net.classList.toggle("bad", chk && typeof vlanPrefix(draft.vlans[id]) === "string");
+      gw.classList.toggle("bad", chk && !IPV4.test(draft.vlans[id].gateway || ""));
+    }
+    renderVlanControl(); renderZones(); renderPorts(); showVlanProblems(); renderWifi(); renderSteer(); renderDevices();
+  } else if (ev.type === "change") { renderVlans(); renderWifi(); renderSteer(); renderDevices(); }
   else showVlanProblems();
   updateDirty();
 }

@@ -153,19 +153,8 @@
 
   <!-- VLANs -->
   <section id="tab-vlans" class="tab">
-    <div class="toolbar">
-      <p class="muted">The VLANs on every AP. A wifi network joins one of them (its VLAN on the Wi-Fi tab).
-        <b>LAN untagged</b> and <b>WAN tagged</b> are the port rules for every AP, the default: an AP with a custom port
-        config (below) uses its own instead, and new firmware uses them for the control plane.
-        <b>LAN untagged</b>: the VLAN the LAN ports carry without a tag (at most one). <b>WAN tagged</b>: off means
-        the uplink port carries it untagged (at most one). <b>Mode</b>, the APs' default (each AP can pick its own on the Devices tab):
-        <b>static</b>, an address of its own (set on the Devices tab; without one the AP only bridges the VLAN); <b>dhcp</b>, from your router;
-        <b>none</b>, every AP only bridges it. A dhcp VLAN may have a network and gateway too, for APs set to static on it.
-        <b>Control plane</b> (the dropdown): the VLAN where the APs' addresses (Devices tab) are and the server manages them;
-        it must be static or dhcp, in a firewall zone that allows SSH, and can't be removed.
-        <b>Firewall</b>: the zone (the Firewall tab) the VLAN's interface is put in on the APs. Changing the control plane, its tagging or its zone also changes the
-        first-boot setup of new firmware images (Firmware tab): rebuild before flashing.
-        Changing VLANs restarts the network on the APs when applied.</p>
+    <div class="toolbar dev-section-head">
+      <h2>VLANs</h2>
       <div class="right">
         <label title="the APs' addresses on this VLAN are the ones the server manages them by">Control plane
           <select id="vlan-control"></select></label>
@@ -173,16 +162,36 @@
         <button id="vlan-add">Add VLAN</button>
       </div>
     </div>
+    <p class="muted dev-section-note">The VLANs on every AP. A wifi network joins one of them (its VLAN on the Wi-Fi tab).
+      Changing VLANs restarts the network on the APs when applied.</p>
+    <details class="how">
+      <summary class="muted small">How VLANs work</summary>
+      <ul class="muted small">
+        <li><b>Mode</b>, the APs' default (each AP can pick its own on the Devices tab): <b>static</b>, an address of its own
+          (set on the Devices tab; without one the AP only bridges the VLAN); <b>dhcp</b>, from your router; <b>none</b>,
+          every AP only bridges it. A dhcp VLAN may have a network and gateway too, for APs set to static on it.</li>
+        <li><b>Control plane</b> (the dropdown): the VLAN where the APs' addresses (Devices tab) are and the server manages
+          them. It must be static or dhcp, in a firewall zone that allows SSH, and can't be removed.</li>
+        <li><b>Firewall</b>: the zone (the Firewall tab) the VLAN's interface is put in on the APs.</li>
+        <li><b>Port rules</b>: <b>LAN untagged</b>, the LAN ports carry it without a tag (at most one VLAN);
+          <b>WAN tagged</b>, the uplink carries it with a tag (off: untagged, at most one VLAN). They're the default for
+          every AP: an AP with a custom port config (below) uses its own instead.</li>
+        <li>Changing the control plane, its port rules or its zone also changes the first-boot setup of new firmware images
+          (Firmware tab): rebuild before flashing.</li>
+      </ul>
+    </details>
     <p id="vlan-problems" class="clash" hidden></p>
     <div class="table-wrap"><table id="vlan-table" class="edit stack">
-      <thead><tr><th>ID</th><th>Description</th><th title="the APs' default: each AP can pick static or dhcp for itself on the Devices tab">Mode</th><th title="the network with its prefix length, e.g. 192.168.0.0/24">Network</th><th>Gateway</th>
-        <th title="the firewall zone of its interface on the APs (Apply sets it; the control plane needs one that allows SSH)">Firewall</th><th title="the default for every AP without a custom port config (below): the LAN ports carry it without a tag">LAN untagged</th><th title="the default for every AP without a custom port config (below): the uplink port carries it with a tag">WAN tagged</th>
+      <thead><tr><th>ID</th><th>Description</th><th title="the APs' default: each AP can pick static or dhcp for itself on the Devices tab">Mode</th>
+        <th title="the network with its prefix length (e.g. 192.168.0.0/24) and the router's address on it">Network</th>
+        <th title="the firewall zone of its interface on the APs (Apply sets it; the control plane needs one that allows SSH)">Firewall</th>
+        <th title="the default for every AP without a custom port config (below): LAN untagged, the LAN ports carry it without a tag; WAN tagged, the uplink carries it with a tag">Port rules</th>
         <th>Used by</th><th></th></tr></thead>
       <tbody><tr class="loading-row"><td colspan="20">loading…</td></tr></tbody>
     </table></div>
     <p id="vlan-rules-note" class="muted small"></p>
 
-    <!-- an AP's own ports (its "ports" in network.json), instead of the rules above -->
+    <!-- an AP's own ports ("ports" in network.json), instead of the rules above -->
     <div class="toolbar dev-section-head port-section-head">
       <h2>Custom port configs</h2>
       <div class="right" id="port-add-box">
@@ -190,12 +199,17 @@
         <button id="port-add">Add</button>
       </div>
     </div>
-    <p class="muted dev-section-note">APs not listed here follow the rules above on every port (LAN untagged, WAN tagged).
-      An AP added here gets its own: its ports are read from it, and for each port you pick the VLANs it carries,
-      <b>U</b> untagged (at most one per port) or <b>T</b> tagged; <b>–</b> not on that port. It starts as the rules
-      would set it; what differs is outlined. <b>The WAN port is locked</b> (🔒): every VLAN on it as the rules set it
-      (the control plane untagged there makes the others trunks), so the server can always reach the AP; the LAN ports can
-      all be changed. Apply sets it up; new firmware still starts with only the control plane, the rest comes with Apply.</p>
+    <p class="muted dev-section-note">An AP's own LAN ports, instead of the port rules above: per port, the VLANs it carries.</p>
+    <details class="how">
+      <summary class="muted small">How custom port configs work</summary>
+      <ul class="muted small">
+        <li>Its ports are read from the AP. For each port and VLAN: <b>U</b> untagged (at most one per port), <b>T</b> tagged,
+          <b>–</b> not on that port. It starts as the port rules would set it; hover a cell for what the rules say.</li>
+        <li><b>The WAN port is locked</b> (🔒): every VLAN on it as the port rules set it (the control plane untagged there
+          makes the others trunks), so the server can always reach the AP. The LAN ports can all be changed.</li>
+        <li>It can be edited once its ports are read. Apply sets it up; new firmware still starts with only the control plane.</li>
+      </ul>
+    </details>
     <p id="port-problems" class="clash" hidden></p>
     <div id="port-configs"></div>
   </section>

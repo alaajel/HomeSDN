@@ -494,6 +494,17 @@ body.nav-hidden header, body.nav-hidden .subnav { display: none; }
 #wifi-table .bands label.band-missing { color: var(--warn); }
 #wifi-table .bands label.band-missing::after { content: " ⚠"; }
 #vlan-table input.bad { outline: 2px solid var(--bad); outline-offset: -1px; }
+/* VLANs: network and gateway in one cell, the two port rules in another */
+.vlan-net { display: flex; flex-direction: column; gap: 4px; min-width: 170px; }
+.vlan-net label { display: flex; align-items: center; gap: 6px; }
+.vlan-net label span { font-size: 11px; color: var(--muted); min-width: 48px; }
+.vlan-net label input { flex: 1 1 auto; min-width: 0; }
+.vlan-rules { display: flex; flex-direction: column; gap: 4px; }
+.vlan-rules label { display: inline-flex; align-items: center; gap: 6px; font-size: 13px; white-space: nowrap; }
+#vlan-table td.vlan-del { text-align: center; vertical-align: middle; }
+details.how { margin: 0 0 12px; }
+details.how ul { margin: 6px 0 0; padding-left: 18px; }
+details.how li { margin: 3px 0; }
 #dev-table input.bad { outline: 2px solid var(--bad); outline-offset: -1px; }
 .addr-list { display: flex; flex-direction: column; gap: 4px; }
 .addr-list label { display: flex; align-items: center; gap: 6px; }

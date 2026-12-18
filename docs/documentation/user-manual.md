@@ -294,7 +294,9 @@ page.
 
 ### What you see
 
-**Control plane** (the dropdown at the top): the VLAN the APs are managed on.
+**Control plane** (the dropdown next to the title, with **Add VLAN**): the VLAN
+the APs are managed on. *How VLANs work* (under the title) opens the details of
+each setting.
 
 **The table**, one row per VLAN:
 
@@ -303,15 +305,15 @@ page.
 | ID | 1-4094. *control* marks the control plane |
 | Description | shown in the Wi-Fi page's VLAN lists |
 | Mode | the APs' mode on it, by default (each AP can pick its own on the Devices page): **static** (an address of its own), **dhcp** (an address from the router), or **none** (only bridged) |
-| Network, Gateway | the network with its prefix (`192.168.0.0/24`) and the router's address. Required on static, optional on dhcp. Under it: the APs' addresses on it |
+| Network | **network**: the network with its prefix (`192.168.0.0/24`); **gateway**: the router's address. Required on static, optional on dhcp. Under them: the APs' addresses on it |
 | Firewall | the firewall zone its interface is in on the APs ([Firewall](#firewall) page) |
-| LAN untagged | the LAN ports carry it without a tag (one VLAN at most). A rule for every AP without a custom port config |
-| WAN tagged | the uplink carries it with a tag. Off: untagged (one VLAN at most). A rule for every AP without a custom port config |
+| Port rules | **LAN untagged**: the LAN ports carry it without a tag (one VLAN at most). **WAN tagged**: the uplink carries it with a tag; off: untagged (one VLAN at most) |
 | Used by | the wifi networks, usteer, and the APs with an address on it |
+| 🔒 / ✕ | 🔒: the control plane, which can't be deleted; ✕ deletes a VLAN that nothing uses |
 
-LAN untagged and WAN tagged are the **default** for every AP: the line under
-the table says which APs follow them and which have a custom port config of
-their own. New firmware uses them too, for how the control plane first comes up.
+The port rules are the **default** for every AP: the line under the table says
+which APs follow them and which have a custom port config of their own. New
+firmware uses them too, for how the control plane first comes up.
 
 ### What you can do
 
@@ -323,11 +325,11 @@ their own. New firmware uses them too, for how the control plane first comes up.
 
 ### Custom port configs
 
-Below the table. LAN untagged and WAN tagged are rules for every AP and every
-port. To set one AP's LAN ports yourself, pick it and press **Add**: its ports
-are read from the AP (it must be online), with their role (wan, lan), link and
-speed, and the switch they're on (swconfig, DSA, or network ports without a
-switch). You get a grid, a row per VLAN and a column per port:
+Below the table (*How custom port configs work* opens a summary). The port
+rules apply to every AP and every port. To set one AP's LAN ports yourself,
+pick it and press **Add**: its ports are read from the AP (it must be online),
+with their role (wan, lan), link and speed, and the switch they're on
+(swconfig, DSA, or network ports without a switch). You get a grid, a row per VLAN and a column per port:
 
 - **U**: the port carries the VLAN untagged (at most one per port);
 - **T**: tagged;
