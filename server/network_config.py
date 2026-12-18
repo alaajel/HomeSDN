@@ -314,9 +314,22 @@ def required_permissions(old, new):
 
 
 def check_ap_types(new, old):
-    """A changed AP type must be a device in OpenWrt's list (current stable).
-    Not checked when OpenWrt's servers can't be reached."""
-    before = {a.get("name"): a.get("type") for a in old.get("access-points", [])}
+    """An AP's type can be set once (Detect, or adopting it) and then not
+    changed or cleared: it says which firmware is built for it. The AP is
+    found by its name, or by its address when it was renamed. A new type
+    must be a device in OpenWrt's list (current stable); that part isn't
+    checked when OpenWrt's servers can't be reached."""
+    old_aps = [a for a in old.get("access-points", []) if isinstance(a, dict)]
+    by_name = {a.get("name"): a.get("type") or "" for a in old_aps}
+    by_host = {a.get("host"): a.get("type") or "" for a in old_aps if a.get("host")}
+    for a in new.get("access-points") or []:
+        if not isinstance(a, dict):
+            continue
+        was = by_name.get(a.get("name"), by_host.get(a.get("host"), ""))
+        if was and (a.get("type") or "") != was:
+            raise Problem("ap_type_locked", f"{a.get('name')}: its type is {was} and can't be changed",
+                          name=a.get("name"), type=was)
+    before = {a.get("name"): a.get("type") for a in old_aps}
     changed = [a for a in (new.get("access-points") or []) if isinstance(a, dict)
                and a.get("type") and a.get("type") != before.get(a.get("name"))]
     if not changed:

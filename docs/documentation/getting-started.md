@@ -54,7 +54,7 @@ logins, and otherwise only HomeSDN's own key (always included) can.
 - **Addresses > VLAN 1 ★**: its address on the control plane (the one HomeSDN
   connects to).
 - **Type**: its OpenWrt device (e.g. `tplink_archer-c6-v2`). Press **Detect** to
-  read it from the AP (save first), or pick it from the list. Needed for firmware.
+  read it from the AP. Needed for firmware. Once saved, it can't be changed.
 
 Press **Save**. The Overview shows the APs coming online within seconds.
 

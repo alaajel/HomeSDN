@@ -415,7 +415,7 @@ checked with the server's SSH key first.
 |---|---|
 | Name | becomes its hostname: letters, digits, `-` and `_` (up to 63), unique |
 | Addresses | one line per VLAN with an address (see below). **VLAN n ★** is the control plane |
-| Type | its OpenWrt device id. ✓ / ✗ says whether OpenWrt knows it |
+| Type | its OpenWrt device id, read from the AP (Detect, or when adopted). ✓ / ✗ says whether OpenWrt knows it. Once saved, it can't be changed |
 | Status | online, offline (and why), rebooting, or reflashing |
 | Model / OpenWrt | its model, OpenWrt version and build marker |
 | Uptime | how long it has been up |
@@ -438,7 +438,9 @@ VLAN's own) and its address:
   **Search now** asks the network at once; *What discovery did* lists what was
   found, adopted, and followed to a new address.
 - **Add AP**: a new row to fill in by hand.
-- **Detect**: reads the AP's type from the AP itself.
+- **Detect**: reads the AP's type from the AP itself, on an AP that has none
+  yet. The type can't be typed in or changed after it's saved: for an AP
+  replaced by another model, remove it and add the new one.
 - **Reboot** an AP, or ✕ to stop managing it.
 - **Terminal** (admins): a shell on the AP, as root, like `ssh root@<AP>`, in a
   window over the page. Full-screen programs work (`vi`, `top`,

@@ -1742,11 +1742,7 @@ function renderDevices() {
   $("#dev-table tbody").innerHTML = draft["access-points"].map((d, i) => `<tr>
     <td><input type="text" data-i="${i}" data-k="name" value="${esc(d.name)}" data-prev="${esc(d.name)}"></td>
     <td>${devAddresses(d, i)}</td>
-    <td class="dev-type"><div class="type-cell">
-      <input type="text" data-i="${i}" data-k="type" value="${esc(d.type || "")}" list="profile-list"
-        placeholder="e.g. tplink_archer-c6-v2" spellcheck="false">
-      <span class="type-check" data-typecheck="${i}"></span>
-      <button data-detect="${i}" title="read the model from the AP">Detect</button></div></td>
+    <td class="dev-type"><div class="type-cell">${devType(d, i)}</div></td>
     <td class="dev-st" data-st="status" data-i="${i}"></td>
     <td class="dev-st" data-st="model" data-i="${i}"></td>
     <td class="dev-st" data-st="uptime" data-i="${i}"></td>
@@ -1759,6 +1755,22 @@ function renderDevices() {
   updateDeviceStatus();
   updateTypeChecks();
   markHosts();
+}
+
+// The AP's type (its OpenWrt device, which firmware is built for it): shown,
+// never typed in. Detect reads it from the AP, only while it has none: once
+// set (also by a save still pending) it can't be changed, and the server
+// refuses that too (network_config.check_ap_types).
+function savedType(d) {
+  const old = saved["access-points"].find((x) => x.name === d.name) ||
+              saved["access-points"].find((x) => d.host && x.host === d.host);
+  return (old && old.type) || "";
+}
+function devType(d, i) {
+  const detect = savedType(d) ? "" : `<button data-detect="${i}" title="read the type from the AP (it can't be changed after saving)">Detect</button>`;
+  return `<input type="text" value="${esc(d.type || "")}" readonly placeholder="not set" spellcheck="false"
+      title="read from the AP (Detect); can't be changed">
+    <span class="type-check" data-typecheck="${i}"></span>${detect}`;
 }
 
 // ✓ / ✗ next to each AP type: is it a device in OpenWrt's list?
@@ -1774,7 +1786,7 @@ function updateTypeChecks() {
     const bad = typeProblem(t);
     s.textContent = !t || !knownProfiles ? "" : bad ? "✗" : "✓";
     s.className = `type-check ${bad ? "bad-text" : "ok-text"}`;
-    s.title = bad ? `${bad}: pick one from the list, or use Detect` : t && knownProfiles ? "an OpenWrt device" : "";
+    s.title = bad ? `${bad} (in the current stable release)` : t && knownProfiles ? "an OpenWrt device" : "";
     s.previousElementSibling.classList.toggle("bad", !!bad);
   });
 }
@@ -1846,7 +1858,6 @@ $("#dev-table tbody").addEventListener("input", (ev) => {
     return;
   }
   draft["access-points"][el.dataset.i][el.dataset.k] = el.value.trim();
-  if (el.dataset.k === "type") updateTypeChecks();
   if (el.dataset.k === "host" || el.dataset.k === "name") showVlanProblems();
   updateDirty();
 });
@@ -1896,7 +1907,7 @@ $("#dev-table tbody").addEventListener("click", async (ev) => {
       d.type = r.type;
       renderDevices();
       updateDirty();
-      toast(`${d.name}: ${r.model} (${r.type}). Save to keep it.`);
+      toast(`${d.name}: ${r.model} (${r.type}). Save to keep it: it can't be changed after that.`);
     } catch (e) { toast(e.message, true); }
     det.disabled = false;
     return;

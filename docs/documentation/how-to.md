@@ -34,7 +34,9 @@ router in between, or Docker without host networking): Network > Devices >
 ## Replace a broken AP
 
 1. Give the new AP the old one's address (DHCP reservation, or set it on the AP).
-2. Network > Devices: set the **Type** if the model differs (**Detect**), **Save**.
+2. A different model: its type can't be changed, so remove the old AP in
+   Network > Devices (✕, **Save**), then add the new one (**Add AP** or adopt
+   it), **Detect** its type, **Save**. The same model: nothing to change.
 3. Its SSH host key is new: Devices > **Forget key** on that AP (admins).
 4. Apply > **Or choose yourself**: all steps, that AP, **Apply selected**
    (or flash it from the Firmware page: it's then set up by itself).

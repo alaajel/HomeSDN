@@ -98,7 +98,7 @@ Settings page (`SETTINGS_GROUPS` in `app.js`), and document it in the
 | `write_config(network)` | checks, copies the wifi defaults into the networks that use them, keeps the old file as `network.json.bak`, writes |
 | `required_permissions(old, new)` | which permissions a change needs (`vlans`, `wifi`, `channels`, ...); cron jobs need `admin` |
 | `redact(network)`, `unredact(new, old)` | hides the wifi passwords (for users without `wifi`), and puts them back on save |
-| `check_ap_types(new, old)` | a changed AP type must be an OpenWrt device (when OpenWrt's servers answer) |
+| `check_ap_types(new, old)` | an AP's type, once set, can't be changed or cleared (`ap_type_locked`; the AP found by name, or by address when renamed); a new one must be an OpenWrt device (when OpenWrt's servers answer) |
 | `same_ssid_same_band(wifis)` | two enabled networks with the same SSID on one band of one AP |
 | `validate_usteer(steer)` | usteer's option names and values |
 
