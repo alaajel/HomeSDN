@@ -49,9 +49,11 @@ language.
 | Beacon requests | `server/beacon.py` (`BeaconRequester`) | asks devices without 802.11k link measurement for signal reports |
 | Image cleaner | `server/firmware_api.py` (`ImageCleaner`) | deletes old built images |
 | Logins | `server/auth.py` (`Auth`) | users, sessions, lockouts |
+| Terminals | `server/terminal.py` (`Terminals`) | shells on the APs (Devices > Terminal), each its own SSH connection and a thread reading it; closes the ones nobody reads |
 
 They share one SSH connection per AP (`network/ssh_manager.py`,
-`SSHSessionManager`, owned by the status monitor).
+`SSHSessionManager`, owned by the status monitor); only a terminal opens one
+of its own (`SSHSessionManager.connect`), which it closes when it ends.
 
 ## The ways in
 

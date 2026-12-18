@@ -224,6 +224,11 @@ status as `result_params.status`); a tracker that's down has `error` and
 | `GET /api/ap-bands` | `wifi` | | `{AP: ["2_4G", "5G"] or null}` (`null`: not known, offline) |
 | `POST /api/devices/reboot` | `reboot` | `{"name"}` | `{"ok": true}`; not during an apply |
 | `POST /api/devices/forget-key` | `admin` | `{"name"}` | `{"ok": true}`: its next SSH host key is accepted |
+| `POST /api/terminals` | `admin` | `{"name", "cols", "rows"}` | `{"id", "name", "host"}`: a shell on that AP |
+| `GET /api/terminals/<id>` | `admin` | `?offset=` (bytes already read) | `{"data"` (base64), `"offset", "closed", "exit_status"}`; waits up to 20 s for output |
+| `POST /api/terminals/<id>/input` | `admin` | `{"data", "binary"}` | `{"ok": true}`; send one at a time, so keys stay in order |
+| `POST /api/terminals/<id>/resize` | `admin` | `{"cols", "rows"}` | `{"ok": true}` |
+| `DELETE /api/terminals/<id>` | `admin` | | `{"ok": true}`: ends the shell (also when not read for 60 s) |
 | `POST /api/firmware/detect` | `firmware` or `access-points` | `{"name"}` (a saved AP) or `{"host"}` (any address) | `{"type", "model"}` |
 
 #### Discovery
@@ -368,6 +373,7 @@ session lasts. On each request the token goes back to the server
 | `style.css` | the look, light and dark, and the phone layout |
 | `theme.js` | the light / dark switch, run before the page is drawn |
 | `login.html`, `login.js`, `setup.html`, `setup.js` | the login and first-run pages |
+| `dependencies/xterm/` | [xterm.js](https://xtermjs.org/) (MIT, not ours: see `web-ui/UI-DEPENDENCIES.md`), the terminal in Devices > Terminal; loaded only when one is opened |
 
 No framework and no build step: edit, reload.
 

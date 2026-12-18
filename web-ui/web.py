@@ -309,6 +309,8 @@ class Handler(BaseHTTPRequestHandler):
         q = self._query()
         if p.startswith("/api/jobs/"):
             return self._send(200, api.job(user, p.rsplit("/", 1)[1], q("offset")))
+        if p.startswith("/api/terminals/"):       # waits a while for the shell's output
+            return self._send(200, api.terminal_read(user, unquote(p[len("/api/terminals/"):]), q("offset")))
         if p == "/api/firmware/download":
             return self._send_file(api.firmware_file(user, q("profile"), q("id"), q("file")))
         if p == "/api/data/export":
@@ -383,6 +385,16 @@ class Handler(BaseHTTPRequestHandler):
         if p == "/api/devices/forget-key":
             api.forget_host_key(user, body.get("name"))
             return self._ok()
+        if p == "/api/terminals":
+            return self._send(200, api.terminal_open(user, body.get("name"), body.get("cols"), body.get("rows")))
+        if p.startswith("/api/terminals/") and p.endswith("/input"):
+            api.terminal_write(user, unquote(p[len("/api/terminals/"):-len("/input")]), body.get("data"),
+                               body.get("binary"))
+            return self._ok()
+        if p.startswith("/api/terminals/") and p.endswith("/resize"):
+            api.terminal_resize(user, unquote(p[len("/api/terminals/"):-len("/resize")]), body.get("cols"),
+                                body.get("rows"))
+            return self._ok()
         if p == "/api/devices/reboot":
             api.reboot(user, body.get("name"))
             return self._ok()
@@ -446,6 +458,9 @@ class Handler(BaseHTTPRequestHandler):
             return self._ok()
         if p.startswith("/api/ssh-keys/"):
             api.delete_ssh_key(user, unquote(p[len("/api/ssh-keys/"):]))
+            return self._ok()
+        if p.startswith("/api/terminals/"):
+            api.terminal_close(user, unquote(p[len("/api/terminals/"):]))
             return self._ok()
         if p.startswith("/api/sessions/"):
             return self._send(200, api.end_session(user, self._token(), unquote(p[len("/api/sessions/"):])))

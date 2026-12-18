@@ -105,6 +105,12 @@ class SSHSessionManager:
                     self._sessions[host] = client
         return failed
 
+    def connect(self, host):
+        """A new connection of its own (not shared, not kept here), with the
+        same login and host key checks: for a terminal, which the caller
+        closes (closing the shared one would cut everything else off)."""
+        return self._connect(host)
+
     def get_session_by_device(self, device):
         return self.get_session(device["host"])
 

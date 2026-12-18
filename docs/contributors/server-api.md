@@ -313,6 +313,33 @@ Forgets an AP's SSH host key, so its next one is accepted (after replacing or
 reflashing it by hand). **Needs** `admin`: a new key could be an impostor's.
 **Raises** `ValueError` for an unknown AP. **HTTP** `POST /api/devices/forget-key`.
 
+#### Terminals: `terminal_open`, `terminal_read`, `terminal_write`, `terminal_resize`, `terminal_close`
+
+A shell on an AP, for Devices > Terminal (`server/terminal.py`). Each terminal
+is its own SSH connection (`SSHSessionManager.connect`, not the shared one, so
+it and the status monitor never cut each other off) with a pseudo-terminal and
+root's shell. **Needs** `admin` (it's root on the AP), on every call. A
+terminal is its opener's: anyone else gets `NotFound` (`terminal_unknown`), as
+for one that was closed.
+
+- `terminal_open(user, name, cols=80, rows=24)` → `{"id", "name", "host"}`.
+  **Raises** `Problem` for an unknown AP (`ap_unknown`), a bad size
+  (`terminal_size_invalid`), too many open (`terminal_limit`: 4 per user,
+  `terminal_limit_all`: 16 in all), or an AP that can't be reached
+  (`ap_unreachable`, with the offline code as `reason`).
+- `terminal_read(user, id, offset=0)`: what the shell printed after byte
+  `offset`, waiting up to 20 s for something new → `{"data"` (base64),
+  `"offset"` (ask from there next), `"closed"`, `"exit_status"}`. The last
+  1 MB is kept; a read further behind starts where that does.
+- `terminal_write(user, id, data, binary=False)`: what's typed (text, up to
+  64 K characters: `terminal_input_too_long`); `binary`: bytes as characters
+  0-255 (xterm.js's `onBinary`).
+- `terminal_resize(user, id, cols, rows)`, `terminal_close(user, id)`.
+
+A terminal nobody has read for 60 s is closed (the tab was closed, the
+computer slept), and a restart closes them all. Opening and closing is printed
+(who, which AP, how long). **HTTP** `/api/terminals` ([Web interface](web-interface.md#the-aps)).
+
 #### `detect(user, name=None, host=None)`
 
 An AP's model and OpenWrt device type, over SSH: a saved AP by `name`, or any

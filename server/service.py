@@ -40,6 +40,7 @@ import pending
 import rollback
 import settings
 import ssh_identity
+import terminal
 import tracker as tracker_module
 import version
 from auth import load_users
@@ -136,6 +137,8 @@ class Server:
         self._bands = {}                # host -> (time, [bands it has radios for])
         self._bands_lock = threading.Lock()
         self._countries = []            # [[code, name]] from `iwinfo countrylist`
+        # shells on the APs (Devices > Terminal): each its own SSH connection
+        self.terminals = terminal.Terminals(lambda host: self.monitor.manager.connect(host))
 
     # ---------- permissions ----------
 
@@ -627,6 +630,49 @@ class Server:
         self.monitor.poke()
         print(f"SSH host key of {ap['name']} ({ap['host']}) forgotten by {_who(user)}", flush=True)
 
+    # Terminals: a shell on an AP (admins only, since it is root).
+
+    def _terminal(self, user, term_id):
+        self.need(user, "admin")
+        try:
+            return self.terminals.get(user, term_id)
+        except terminal.NoTerminal:
+            raise NotFound(f"no terminal {term_id!r} (it was closed)", "terminal_unknown") from None
+
+    def terminal_open(self, user, name, cols=80, rows=24):
+        """A shell on the AP -> {"id"}; read it with terminal_read."""
+        self.need(user, "admin")
+        ap = self._ap(name)
+        if not ap.get("host"):
+            raise Problem("ap_no_host", f"{name} has no address to connect to", name=name)
+        try:
+            t = self.terminals.open(user, ap["name"], ap["host"], cols, rows)
+        except Problem:
+            raise
+        except Exception as e:
+            why, _, code = offline_reason(e)
+            raise Problem("ap_unreachable", f"can't reach {ap['name']}: {why}", name=ap["name"],
+                          detail=why, reason=code) from None
+        return {"id": t.id, "name": t.name, "host": t.host}
+
+    def terminal_read(self, user, term_id, offset=0):
+        """What the shell printed after offset (waits a while for something):
+        {"data" (base64), "offset", "closed", "exit_status"}."""
+        self._terminal(user, term_id)
+        return self.terminals.read(user, term_id, offset)
+
+    def terminal_write(self, user, term_id, data, binary=False):
+        self._terminal(user, term_id)
+        self.terminals.write(user, term_id, data, bool(binary))
+
+    def terminal_resize(self, user, term_id, cols, rows):
+        self._terminal(user, term_id)
+        self.terminals.resize(user, term_id, cols, rows)
+
+    def terminal_close(self, user, term_id):
+        self._terminal(user, term_id)
+        self.terminals.close(user, term_id)
+
     def detect(self, user, name=None, host=None):
         """The model / OpenWrt type of an AP (a saved one by name, or any by IP)."""
         self.need(user, "firmware", "access-points")
@@ -978,7 +1024,10 @@ class Server:
         if job and job.status == "running":
             raise Busy("restart_during_job", "a job is running (apply, build or flash): restart when it's done")
         print(f"restarting the server for {who}...", flush=True)
-        threading.Timer(0.5, _reexec).start()
+        def restart():
+            self.terminals.close_all()             # the APs see their shells end, not a dropped line
+            _reexec()
+        threading.Timer(0.5, restart).start()
         return {"restarting": True}
 
     # ---------- server settings ----------

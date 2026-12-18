@@ -440,6 +440,11 @@ VLAN's own) and its address:
 - **Add AP**: a new row to fill in by hand.
 - **Detect**: reads the AP's type from the AP itself.
 - **Reboot** an AP, or ✕ to stop managing it.
+- **Terminal** (admins): a shell on the AP, as root, like `ssh root@<AP>`, in a
+  window over the page. Full-screen programs work (`vi`, `top`,
+  `logread -f`, Ctrl+C). **Close** ends the shell; closing the tab does too,
+  within a minute. Changes made there aren't in HomeSDN's settings: the next
+  Apply can undo them.
 - **Forget key** (admins, on an AP whose SSH host key changed): only after you
   reflashed or reset that AP.
 
