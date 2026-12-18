@@ -490,45 +490,54 @@
 
   <!-- Server settings (admin) -->
   <section id="tab-settings" class="tab">
-    <div class="toolbar">
-      <p class="muted">The server's settings (data/settings.json). Most take effect as soon as you save. The listen
-        addresses only change when the server restarts: until then they're marked
-        <span class="tag restart-pending">Restart required</span>.</p>
+    <div class="toolbar dev-section-head">
+      <h2>Server settings</h2>
       <div class="right">
-        <button id="set-reset">Reset to defaults</button>
-        <button id="set-save" class="primary" disabled>Save</button>
+        <button id="set-reset" title="put every setting back to its default (saved at once)">Reset to defaults</button>
         <button id="srv-restart" title="start the server again (applies a waiting import, and settings that need a restart)">Restart server</button>
+        <button id="set-save" class="primary" disabled>Save</button>
       </div>
     </div>
-    <div class="table-wrap"><table id="set-table" class="edit">
-      <thead><tr><th>Setting</th><th>Value</th><th>Default</th><th></th></tr></thead>
-      <tbody><tr class="loading-row"><td colspan="20">loading…</td></tr></tbody>
-    </table></div>
-    <div class="panel" style="margin-top:16px">
-      <h2>The server's SSH key</h2>
-      <p class="muted small">The server logs in to the APs with this key (Ed25519, in data/ssh/id_ed25519); with
-        "Also use this PC's SSH keys" on, it tries the keys on this PC after it. It is always installed: it goes into every image, and the server makes sure every AP
-        it can reach has it. The button checks all APs right now.</p>
-      <p><b>Fingerprint:</b> <span id="srv-fp" class="mac"></span></p>
-      <textarea id="srv-pub" aria-label="the server's public key" class="srv-pub" rows="2" readonly spellcheck="false"></textarea>
-      <div class="toolbar" style="margin-top:8px">
-        <button id="srv-install">Check all APs now</button>
-        <span id="srv-status" class="badge"></span>
+    <p class="muted dev-section-note">The server's own settings (data/settings.json).</p>
+    <details class="how">
+      <summary class="muted small">How settings work</summary>
+      <ul class="muted small">
+        <li>A value that isn't its default shows the default under it, with ↺ to put it back (then Save).</li>
+        <li>Most take effect as soon as you save.</li>
+        <li>The listen addresses only change when the server restarts: until then they're marked
+          <span class="tag restart-pending">Restart required</span>.</li>
+        <li>An indented setting belongs to the one above it: it's greyed out while that one is off (or 0), and kept.</li>
+      </ul>
+    </details>
+    <div id="set-groups" class="steer-groups"><p class="muted">loading…</p></div>
+    <!-- placed into the cards by renderSettings: the key in the SSH card, the backup as the last card -->
+    <div hidden>
+      <div id="srv-key-box" class="srv-key-box">
+        <div class="srv-key-head">The server's key</div>
+        <p class="muted small">The server logs in to the APs with this key (Ed25519, in data/ssh/id_ed25519); with the setting
+          above on, it tries the keys on this PC after it. It's always installed: it goes into every image, and the server
+          makes sure every AP it can reach has it.</p>
+        <p class="small"><b>Fingerprint:</b> <span id="srv-fp" class="mac"></span></p>
+        <textarea id="srv-pub" aria-label="the server's public key" class="srv-pub" rows="3" readonly spellcheck="false"></textarea>
+        <div class="toolbar" style="margin:8px 0 0">
+          <button id="srv-install" title="add the key to every AP that can be reached and lacks it">Check all APs now</button>
+          <span id="srv-status" class="badge"></span>
+        </div>
+        <pre id="srv-log" class="srv-log" hidden></pre>
       </div>
-      <pre id="srv-log" class="srv-log" hidden></pre>
-    </div>
-    <div class="panel" style="margin-top:16px">
-      <h2>Backup and restore</h2>
-      <p class="muted small"><b>Export</b> downloads everything in data/ as a .tar.gz: your network (with the wifi
-        passwords), settings, users, the SSH keys (the server's private key too), the history, the built firmware
-        (that makes it bigger). Keep the file private.<br>
-        <b>Import</b> takes such a file: its files replace the ones in data/ (the rest stays), and the server
-        restarts with them by itself.</p>
-      <p id="import-pending" class="clash" hidden></p>
-      <div class="toolbar">
-        <a id="data-export" class="button" href="/api/data/export" download>Export</a>
-        <input type="file" id="data-file" aria-label="backup file to import" accept=".tar.gz,.tgz,application/gzip">
-        <button id="data-import" class="danger" disabled>Import…</button>
+      <div id="backup-card" class="steer-card">
+        <h3>Backup and restore <span class="set-note">everything in data/</span></h3>
+        <p class="muted small"><b>Export</b> downloads everything in data/ as a .tar.gz: your network (with the wifi
+          passwords), settings, users, the SSH keys (the server's private key too), the history, the built firmware
+          (that makes it bigger). Keep the file private.<br>
+          <b>Import</b> takes such a file: its files replace the ones in data/ (the rest stays), and the server
+          restarts with them by itself.</p>
+        <p id="import-pending" class="clash" hidden></p>
+        <div class="toolbar" style="margin-bottom:4px">
+          <a id="data-export" class="button" href="/api/data/export" download>Export</a>
+          <input type="file" id="data-file" aria-label="backup file to import" accept=".tar.gz,.tgz,application/gzip">
+          <button id="data-import" class="danger" disabled>Import…</button>
+        </div>
       </div>
     </div>
   </section>

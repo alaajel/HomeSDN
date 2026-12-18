@@ -409,8 +409,9 @@ select.port-mode.mode-t { color: var(--accent); border-color: var(--accent); }
 .warn-text { color: var(--warn); font-weight: 600; }
 
 /* server settings */
-#set-table textarea { width: 100%; min-width: 220px; font: 12px/1.4 var(--mono); }
-#set-table input[type=number] { width: 130px; }
+#set-groups textarea { width: 100%; min-width: 0; font: 12px/1.4 var(--mono); }
+#set-groups input[type=number] { width: 120px; }
+#set-groups input[type=text] { width: 100%; }
 .srv-pub { width: 100%; font: 12px/1.4 var(--mono); }
 .srv-log { background: var(--bg); border-radius: 6px; padding: 10px; font: 12px/1.5 var(--mono); max-height: 240px; overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere; }
 .srv-log[hidden] { display: none; }
@@ -601,36 +602,25 @@ a.button { display: inline-block; font: inherit; padding: 6px 12px; border-radiu
 a.button:hover { border-color: var(--accent); }
 .disc-events { margin: 8px 0 0; }
 .disc-events ul { margin: 6px 0 0; padding-left: 18px; }
-/* Settings page: a heading row per group */
-#set-table tr.set-group th { padding: 22px 8px 8px; font-size: 14px; font-weight: 600; color: var(--text);
-  border-bottom: 1px solid var(--border); }
-#set-table tr.set-group:first-child th { padding-top: 10px; }
-#set-table tr.set-group th .muted { font-weight: 400; margin-left: 6px; }
-/* a setting that belongs to the one above it (e.g. the setup timers under "Set up flashed APs") */
-#set-table tr.set-child td:first-child { padding-left: 30px; position: relative; }
-#set-table tr.set-child td:first-child::before { content: ""; position: absolute; left: 14px; top: 0; bottom: 0;
-  border-left: 2px solid var(--border); }
-#set-table tr.set-child.off td { opacity: .45; }
 /* settings saved but not in use until the server restarts */
 .tag.restart-pending { background: var(--bad); color: #fff; border-color: var(--bad); white-space: nowrap; }
-/* Settings: the default next to the value it's the default of; URLs on one line */
-#set-table td.set-def { padding-top: 13px; white-space: nowrap; }
+/* Settings: in cards like Roaming's; addresses and URLs take the whole width under their name */
+.steer-card h3 .set-note { text-transform: none; letter-spacing: 0; font-weight: 400; margin-left: 4px; }
+.set-row.wide { grid-template-columns: 1fr; }
+.set-row.wide .steer-input { justify-content: stretch; justify-self: stretch; }   /* also on a phone */
+.set-row.wide .steer-input > :first-child { flex: 1; }
+.set-row .set-restart:empty { display: none; }
+/* a setting that belongs to the one above it (e.g. the setup timers under "Set up flashed APs") */
+.set-row.set-child { padding-left: 14px; border-left: 2px solid var(--border); margin-left: 4px; }
+.set-row.set-child.off > :not(.steer-def) { opacity: .45; }
+/* the server's key, in the SSH card under its setting */
+.srv-key-box { border-top: 1px solid var(--border); padding: 8px 0 4px; }
+.srv-key-head { font-size: 14px; margin-bottom: 2px; }
+.srv-key-box p { margin: 4px 0; }
+#backup-card p { margin: 6px 0 10px; }
 /* Firmware: the output panel only as tall as what it shows (it's mid-page) */
 #fw-output { min-height: 0; }
 #fw-output #fw-log:not(:empty) { min-height: 240px; }
-/* Settings on a phone: each setting stacked (name, then value and default) instead of a squeezed name column */
-@media (max-width: 640px) {
-  #set-table thead { display: none; }
-  #set-table tr:not(.set-group) { display: grid; grid-template-columns: minmax(0, 1fr) auto; column-gap: 10px;
-    border-bottom: 1px solid var(--border); padding: 4px 0; }
-  #set-table tr:not(.set-group) td { border-bottom: none; }
-  #set-table tr:not(.set-group) td:first-child { grid-column: 1 / -1; }
-  #set-table td.set-def::before { content: "default "; }
-  #set-table td.set-def { white-space: normal; }
-  #set-table td:last-child:empty { display: none; }
-  #set-table textarea, #set-table input[type=text] { min-width: 0 !important; width: 100%; }
-  #set-table tr.set-group th { display: block; }
-}
 /* Wi-Fi: "More options" on one line */
 .optcell button { white-space: nowrap; }
 /* Devices → Discovered: short values on one line ("12 s ago", "0m 59s") */
@@ -701,7 +691,7 @@ a.button:hover { border-color: var(--accent); }
   #srv-fp, #key-table td { overflow-wrap: anywhere; }
   table.stack td::before { text-align: left; }
   #dev-table .dev-buttons { flex-direction: row; align-items: center; }
-  #pkg-table textarea, #set-table textarea { min-width: 0; }
+  #pkg-table textarea { min-width: 0; }
   #pkg-table input[data-pk="name"] { max-width: none; }
   /* Channels: a line between APs, not between the fields of an AP's first band */
   table.stack.radio-table tr.first td { border-top: none; }
@@ -771,9 +761,6 @@ a.button:hover { border-color: var(--accent); }
   #hist-summary .tile { padding: 5px 8px; }
   #hist-summary .tile b { font-size: 16px; }
   #hist-summary .tile span { font-size: 11px; line-height: 1.2; display: block; }
-  /* Settings: a text field gets the whole width, its default goes under it */
-  #set-table tr:not(.set-group):has(input[type=text], textarea) { grid-template-columns: minmax(0, 1fr); }
-  #set-table tr:has(input[type=text], textarea) td.set-def { padding-top: 2px; }
   /* stacked cards: everything starts on the left (some cells are centred on wide screens) */
   table.stack td { text-align: left !important; }
   /* login and first setup: 16px fields, or iPhones zoom in on tap */

@@ -3552,75 +3552,101 @@ async function loadSettings() {
     renderSettings();
   } catch (e) { toast(e.message, true); }
 }
+// a setting's value as shown in its box (what Save would send)
+function setShown(el) {
+  const t = el.dataset.type;
+  return t === "bool" ? el.checked : t === "list" ? el.value.split(/\s+/).filter(Boolean) : t === "text" ? el.value.trim() : Number(el.value);
+}
+const setShow = (x) => (Array.isArray(x) ? x.join(", ") || "–" : typeof x === "boolean" ? (x ? "on" : "off") : x ?? "–");
+
 function renderSettings() {
   const s = srvSettings;
   const row = ([path, label, type, help, parent]) => {
-    const v = getPath(s.settings, path), d = getPath(s.defaults, path);
+    const v = getPath(s.settings, path);
     const lim = s.limits[path];
-    // a restart-only setting: its status cell says "Restart required" once it differs from what runs
+    // a restart-only setting: says "Restart required" once it differs from what runs
     const restartKey = (s.restart_needed || []).find((r) => path === r || path.startsWith(r + "."));
     let input;
     if (type === "readonly") input = `<code class="set-readonly">${esc(v ?? "–")}</code>`;   // not sent back as a setting
-    else if (type === "bool") input = `<input type="checkbox" data-set="${path}" data-type="bool" ${v ? "checked" : ""}>`;
-    else if (type === "list") input = `<textarea data-set="${path}" data-type="list" rows="2" spellcheck="false">${esc((v || []).join("\n"))}</textarea>`;
-    else if (type === "text") input = `<input type="text" data-set="${path}" data-type="text" value="${esc(v ?? "")}" spellcheck="false" style="min-width:280px">`;
-    else input = `<input type="number" data-set="${path}" data-type="${type}" value="${esc(v)}" step="${type === "int" ? 1 : "any"}"
+    else if (type === "bool") input = `<input type="checkbox" id="set-${path}" data-set="${path}" data-type="bool" ${v ? "checked" : ""}>`;
+    else if (type === "list") input = `<textarea id="set-${path}" data-set="${path}" data-type="list" rows="2" spellcheck="false">${esc((v || []).join("\n"))}</textarea>`;
+    else if (type === "text") input = `<input type="text" id="set-${path}" data-set="${path}" data-type="text" value="${esc(v ?? "")}" spellcheck="false">`;
+    else input = `<input type="number" id="set-${path}" data-set="${path}" data-type="${type}" value="${esc(v)}" step="${type === "int" ? 1 : "any"}"
       ${lim ? `min="${lim[0]}" max="${lim[1]}"` : ""}>`;
-    const show = (x) => (Array.isArray(x) ? x.join(", ") || "–" : typeof x === "boolean" ? (x ? "on" : "off") : x);
-    return `<tr${parent ? ` class="set-child" data-parent="${esc(parent)}"` : ""}><td>${esc(label)}<br><span class="muted small">${esc(help)}${lim ? ` · ${lim[0]}–${lim[1]}` : ""}</span></td>
-      <td>${input}</td><td class="muted small set-def" title="the default">${esc(show(d))}</td>
-      <td${restartKey ? ` data-restart="${esc(path)}"` : ""}></td></tr>`;
+    const wide = type === "list" || type === "text";      // addresses and URLs: the whole width, under the name
+    return `<div class="steer-row set-row${wide ? " wide" : ""}${parent ? " set-child" : ""}" data-row="${path}"${parent ? ` data-parent="${esc(parent)}"` : ""}>
+      <label for="set-${path}">${esc(label)}<small>${esc(help)}${lim ? ` · ${lim[0]}–${lim[1]}` : ""}</small></label>
+      <div class="steer-input">${input}${restartKey ? `<span class="set-restart" data-restart="${esc(path)}"></span>` : ""}</div>
+      <div class="steer-def"></div>
+    </div>`;
   };
-  $("#set-table tbody").innerHTML = SETTINGS_GROUPS.map(([title, note, fields]) =>
-    `<tr class="set-group"><th colspan="4">${esc(title)} <span class="muted small">${esc(note)}</span></th></tr>` +
-    fields.map(row).join("")).join("");
-  syncSettingChildren();
+  // (the key and the backup are kept as they are, with their handlers: taken out before the redraw, put back after)
+  const keyBox = $("#srv-key-box"), backup = $("#backup-card");
+  $("#set-groups").innerHTML = SETTINGS_GROUPS.map(([title, note, fields]) =>
+    `<div class="steer-card" data-group="${esc(title)}"><h3>${esc(title)} <span class="set-note">${esc(note)}</span></h3>${fields.map(row).join("")}</div>`).join("");
+  // the server's key with the SSH setting it goes with, the backup as the last card
+  $('#set-groups [data-group="SSH"]').append(keyBox);
+  $("#set-groups").append(backup);
   $("#set-save").disabled = true;
-  syncRestartStatus();
+  syncSettingMarks();
   $("#srv-fp").textContent = s.server_key.fingerprint || "– (created when the server starts)";
   $("#srv-pub").value = s.server_key.public || "";
   $("#srv-install").disabled = !s.server_key.public;
   showImportPending(s.import_pending || []);
 }
-// the settings that belong to another one: greyed out while it's off / 0 (their values are kept and saved)
-function syncSettingChildren() {
-  document.querySelectorAll("#set-table tr.set-child").forEach((tr) => {
-    const p = $(`#set-table [data-set="${CSS.escape(tr.dataset.parent)}"]`);
-    const on = !p || (p.dataset.type === "bool" ? p.checked : Number(p.value) !== 0);
-    tr.classList.toggle("off", !on);
-  });
-}
-// the restart-only settings (listen addresses): "Restart required" while the value shown (typed or
-// saved) isn't the one the running server uses
-function syncRestartStatus() {
+
+// what depends on the values shown: the settings that differ from their default (their default
+// under them, with ↺), the ones that belong to an off / 0 setting (greyed out), "Restart required".
+// Updated in place, not redrawn: a click that made a box lose the focus (on its ↺) isn't lost
+function syncSettingMarks() {
   if (!srvSettings) return;
-  document.querySelectorAll("#set-table [data-restart]").forEach((td) => {
-    const path = td.dataset.restart;
-    const el = $(`#set-table [data-set="${CSS.escape(path)}"]`);
-    const shown = el.dataset.type === "bool" ? el.checked : el.dataset.type === "list" ? el.value.split(/\s+/).filter(Boolean)
-      : el.dataset.type === "text" ? el.value.trim() : Number(el.value);
+  document.querySelectorAll("#set-groups [data-row]").forEach((row) => {
+    const path = row.dataset.row;
+    const el = row.querySelector("[data-set]");
+    if (!el) return;                                // the server's id: nothing to set
+    const d = getPath(srvSettings.defaults, path);
+    const off = d !== undefined && JSON.stringify(setShown(el)) !== JSON.stringify(d);
+    if (row.classList.contains("differs") !== off) {
+      row.classList.toggle("differs", off);
+      row.querySelector(".steer-def").innerHTML = off ? `default: ${esc(setShow(d))}
+        <button class="icon steer-undo" data-setreset="${esc(path)}" title="put the default back (then Save)">↺</button>` : "";
+    }
+    if (row.dataset.parent) {
+      const p = $(`#set-groups [data-set="${CSS.escape(row.dataset.parent)}"]`);
+      row.classList.toggle("off", !!p && !(p.dataset.type === "bool" ? p.checked : Number(p.value) !== 0));
+    }
+  });
+  document.querySelectorAll("#set-groups [data-restart]").forEach((span) => {
+    const path = span.dataset.restart;
     const running = getPath(srvSettings.running || {}, path);      // running: {"listen": {...}}
-    const differs = JSON.stringify(shown) !== JSON.stringify(running);
-    td.innerHTML = differs ? `<span class="tag restart-pending" title="the server uses ${esc(JSON.stringify(running))} until it restarts${
-      $("#set-save").disabled ? "" : " (save first)"}">Restart required</span>` : "";
+    const shown = setShown($(`#set-groups [data-set="${CSS.escape(path)}"]`));
+    span.innerHTML = JSON.stringify(shown) !== JSON.stringify(running) ? `<span class="tag restart-pending" title="the server uses ${
+      esc(JSON.stringify(running))} until it restarts${$("#set-save").disabled ? "" : " (save first)"}">Restart required</span>` : "";
   });
 }
-$("#set-table").addEventListener("input", () => { $("#set-save").disabled = false; syncSettingChildren(); syncRestartStatus(); });
-$("#set-table").addEventListener("change", () => { $("#set-save").disabled = false; syncSettingChildren(); syncRestartStatus(); });
+$("#set-groups").addEventListener("input", () => { $("#set-save").disabled = false; syncSettingMarks(); });
+$("#set-groups").addEventListener("change", () => { $("#set-save").disabled = false; syncSettingMarks(); });
+$("#set-groups").addEventListener("click", (ev) => {
+  const b = ev.target.closest("[data-setreset]");
+  if (!b) return;
+  const path = b.dataset.setreset, d = getPath(srvSettings.defaults, path);
+  const el = $(`#set-groups [data-set="${CSS.escape(path)}"]`);
+  if (el.dataset.type === "bool") el.checked = !!d;
+  else if (el.dataset.type === "list") el.value = (d || []).join("\n");
+  else el.value = d ?? "";
+  $("#set-save").disabled = false;
+  syncSettingMarks();
+  el.focus();
+});
 $("#set-save").onclick = async () => {
   // an emptied number would be saved as 0, which means something else (e.g. idle logout 0 = never)
-  const empty = [...document.querySelectorAll('#set-table input[type="number"][data-set]')].filter((el) => el.value.trim() === "");
+  const empty = [...document.querySelectorAll('#set-groups input[type="number"][data-set]')].filter((el) => el.value.trim() === "");
   if (empty.length) {
     empty[0].focus();
-    return toast(`Fill in: ${empty.map((el) => el.closest("tr").cells[0].firstChild.textContent.trim()).join(", ")}`, true);
+    return toast(`Fill in: ${empty.map((el) => el.closest("[data-row]").querySelector("label").firstChild.textContent.trim()).join(", ")}`, true);
   }
   const out = JSON.parse(JSON.stringify(srvSettings.settings));
-  document.querySelectorAll("#set-table [data-set]").forEach((el) => {
-    const t = el.dataset.type;
-    const v = t === "bool" ? el.checked : t === "list" ? el.value.split(/\s+/).filter(Boolean)
-      : t === "text" ? el.value.trim() : Number(el.value);
-    setPath(out, el.dataset.set, v);
-  });
+  document.querySelectorAll("#set-groups [data-set]").forEach((el) => setPath(out, el.dataset.set, setShown(el)));
   try {
     const r = await api("PUT", "/api/settings", { settings: out });
     loadSettings();

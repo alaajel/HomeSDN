@@ -767,7 +767,8 @@ The server's own settings (`data/settings.json`), its SSH key, and backups.
 
 ### What you see
 
-The settings with their defaults, in groups:
+The settings in groups, as cards in two columns when there's room; the
+server's SSH key is in the SSH card, and **Backup and restore** is the last card:
 
 | Group | What's in it |
 |---|---|
@@ -778,17 +779,22 @@ The settings with their defaults, in groups:
 | Firmware builds | how long built images are kept, the OpenWrt servers |
 | After flashing | setting flashed APs up by themselves, and its timers |
 | Discovery | finding new APs on the network; this server's id |
-| SSH | also using this machine's SSH keys |
+| Applying | rolling back an AP the server can't reach after an apply |
+| SSH | also using this machine's SSH keys; the server's own key |
 
-A setting that only matters for another one is shown indented under it, and
-greyed out while that one is off. Every setting is described in the
+A value that isn't its default shows the default under it, with ↺ to put it
+back (then Save). A setting
+that only matters for another one is shown indented under it, and greyed out
+while that one is off. Every setting is described in the
 [Configuration reference](configuration.md#datasettingsjson).
 
 ### What you can do
 
 - **Save**: most settings work at once. The listen addresses only change after
   a restart: until then they're marked **Restart required**.
-- **Reset to defaults**.
+- **↺** (under a changed value): puts that one's default back in the box;
+  **Save** keeps it.
+- **Reset to defaults**: all of them, saved at once.
 - **Restart server**: starts it again with the same options; the page waits and
   comes back (you stay logged in). Not while a job runs.
 - **The server's SSH key**: shows its fingerprint and public key. **Check all
