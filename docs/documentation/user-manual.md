@@ -658,9 +658,12 @@ The edits that were saved but aren't applied yet (the tab shows how many).
 
 ### What you see
 
+- **Apply** and **Discard pending changes** next to the title; *How pending
+  changes work* (under it) sums up the all-or-nothing rule.
 - Every change, by section (VLANs, Wi-Fi networks, Devices, ...): the old value
-  struck out, the new one, or *added* / *removed*. Passwords only say *password
-  changed*. Who saved them last, and when.
+  struck out, the new one, or *added* / *removed*, as `name: value` lines (an
+  added VLAN or network shows each of its settings on a line). Passwords only
+  say *password changed*. Who saved them last, and when.
 - **On the APs**: the APs they change, and the steps that will run there.
 
 ### What you can do
@@ -686,14 +689,16 @@ as it is when they're applied.
 
 *Apply. Needs `apply`.*
 
-Pushes the changes to the APs, and shows the log.
+Pushes the changes to the APs, and shows the log. *How applying works* (under
+the title) sums up the two ways.
 
 ### What you see
 
 - **After flashing**: flashed or newly adopted APs the server is setting up, and
   where each one is: waiting, settling, queued, applying, retry, or gave up. Each
   has a link to its job's log.
-- **Changes since the last apply**: per AP, the steps waiting and why.
+- **Changes since the last apply** (a card, with **Apply changes**): per AP, the
+  steps waiting and why. **Or choose yourself** is the card under it.
 - **Output**: the running job's log, live. **All** shows everything; each AP
   has a tab of its own with only its lines, and a dot for how it's going: blue
   running, green done, red failed or unreachable, orange undone (back on its

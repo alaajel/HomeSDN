@@ -629,42 +629,66 @@
   <!-- Apply -->
   <!-- Pending changes: saved edits that aren't in network.json yet (server/pending.py) -->
   <section id="tab-pending" class="tab">
-    <div class="panel pending-panel">
+    <div class="toolbar dev-section-head">
       <h2>Pending changes</h2>
-      <p class="muted small">Saving keeps your edits here. <b>Apply</b> puts them on the APs they change, all
-        or nothing: if one of those APs fails or can't be reached afterwards, every AP goes back to its previous
-        settings and network.json isn't changed. Only when all of them took the changes are they saved to network.json.</p>
-      <p id="pending-unsaved" class="warn-text small" hidden>⚠ You also have unsaved edits: Apply saves them first.</p>
+      <div class="right">
+        <button id="pending-discard" title="drop every pending change: network.json stays as it is">Discard pending changes</button>
+        <button id="pending-apply" class="primary">Apply</button>
+      </div>
+    </div>
+    <p class="muted dev-section-note">Saved edits that aren't on the APs yet. <b>Apply</b> puts them there, all or nothing.</p>
+    <details class="how">
+      <summary class="muted small">How pending changes work</summary>
+      <ul class="muted small">
+        <li>Saving keeps your edits here, not in network.json yet.</li>
+        <li><b>Apply</b> puts them on the APs they change, all or nothing: if one of those APs fails or can't be reached
+          afterwards, every AP goes back to its previous settings and network.json isn't changed. Only when all of them
+          took the changes are they saved to network.json.</li>
+        <li><b>Revert</b> undoes one change; <b>Discard pending changes</b> all of them.</li>
+      </ul>
+    </details>
+    <p id="pending-unsaved" class="warn-text small" hidden>⚠ You also have unsaved edits: Apply saves them first.</p>
+    <div class="panel pending-panel">
       <div id="pending-meta" class="muted small"></div>
       <div id="pending-diff" class="pending-diff"><p class="muted small">checking…</p></div>
-      <h2>On the APs</h2>
+      <h3 class="pending-aps-head">On the APs</h3>
       <div id="pending-aps" class="changes"></div>
-      <div class="pending-actions">
-        <button id="pending-apply" class="primary">Apply</button>
-        <button id="pending-discard" title="drop every pending change: network.json stays as it is">Discard pending changes</button>
-      </div>
     </div>
   </section>
   <section id="tab-apply" class="tab">
+    <div class="toolbar dev-section-head">
+      <h2>Apply</h2>
+    </div>
+    <p class="muted dev-section-note">Puts your saved changes on the APs: what changed, or the steps and APs you choose.</p>
+    <details class="how">
+      <summary class="muted small">How applying works</summary>
+      <ul class="muted small">
+        <li><b>Apply changes</b>: only the steps that changed, only on the APs they affect. Unsaved edits are saved first;
+          pending changes are applied all or nothing (see Pending changes).</li>
+        <li><b>Apply selected</b>: the chosen steps on the chosen APs, changed or not (nothing is restarted where nothing
+          changes), with network.json as it is: pending changes aren't included.</li>
+        <li>Offline APs are skipped and stay pending, unless <b>Only when every AP is reachable</b> is ticked.</li>
+      </ul>
+    </details>
     <div class="apply-grid">
-      <div class="panel">
-        <h2>Changes since the last apply</h2>
-        <div id="auto-setup" class="changes" hidden></div>
-        <div id="changes" class="changes"><p class="muted small">checking…</p></div>
-        <p id="apply-has-pending" class="warn-text small" hidden></p>
-        <button id="run-changed" class="primary">Apply changes</button>
-        <p class="muted small">Only the steps that changed, only on the APs they affect. Unsaved edits are saved
-          first; pending changes are applied all or nothing (see Pending changes).</p>
-        <h2 class="or">Or choose yourself</h2>
-        <h2>What</h2>
-        <div id="steps" class="checks"></div>
-        <h2>Where</h2>
-        <label class="check"><input type="checkbox" id="all-devices" checked> All APs</label>
-        <div id="apply-devices" class="checks"></div>
-        <label class="check" title="off: offline APs are skipped and stay pending, the others are updated"><input type="checkbox" id="need-all"> Only when every AP is reachable</label>
-        <button id="run">Apply selected</button>
-        <p class="muted small">Runs the chosen steps on the chosen APs, changed or not (nothing is restarted where nothing changes),
-          with network.json as it is: pending changes aren't included.</p>
+      <div class="apply-left">
+        <div class="steer-card">
+          <h3>Changes since the last apply</h3>
+          <div id="auto-setup" class="changes" hidden></div>
+          <div id="changes" class="changes"><p class="muted small">checking…</p></div>
+          <p id="apply-has-pending" class="warn-text small" hidden></p>
+          <button id="run-changed" class="primary">Apply changes</button>
+        </div>
+        <div class="steer-card">
+          <h3>Or choose yourself</h3>
+          <h4 class="apply-sub">What</h4>
+          <div id="steps" class="checks"></div>
+          <h4 class="apply-sub">Where</h4>
+          <label class="check"><input type="checkbox" id="all-devices" checked> All APs</label>
+          <div id="apply-devices" class="checks"></div>
+          <label class="check" title="off: offline APs are skipped and stay pending, the others are updated"><input type="checkbox" id="need-all"> Only when every AP is reachable</label>
+          <button id="run">Apply selected</button>
+        </div>
       </div>
       <div class="panel log-panel">
         <h2>Output <span id="job-status" class="badge"></span></h2>

@@ -295,7 +295,7 @@ table.hist tr.new td { animation: hist-new 4s ease-out; }
 .tab-count:empty { display: none; }
 .tab-count { margin-left: 4px; font-size: 11px; font-weight: 600; padding: 0 6px; border-radius: 9px;
   background: var(--warn); color: #fff; }
-.pending-panel { max-width: 900px; }
+.pending-panel .pending-aps-head { margin: 16px 0 6px; font-size: 12px; font-weight: 600; text-transform: uppercase; letter-spacing: .04em; color: var(--muted); }
 .pending-diff h3 { margin: 14px 0 4px; font-size: 14px; }
 .pending-diff table { width: 100%; border-collapse: collapse; font-size: 13px; }
 .pending-diff td { padding: 3px 6px; border-top: 1px solid var(--border); vertical-align: top; overflow-wrap: anywhere; }
@@ -308,8 +308,13 @@ table.hist tr.new td { animation: hist-new 4s ease-out; }
 .pending-diff td.pending-revert .small-btn { margin-top: 0; }
 .pending-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 14px; }
 .warn-text { color: var(--warn); }
-#tab-apply h2.or { margin-top: 22px; padding-top: 14px; border-top: 1px solid var(--border); }
-#run-changed { width: 100%; }
+/* Apply: the two ways to apply as cards, the output beside them */
+.apply-left .steer-card { margin-bottom: 16px; }
+.apply-left .steer-card:last-child { margin-bottom: 0; }
+.apply-sub { margin: 12px 0 4px; font-size: 12px; font-weight: 600; color: var(--text); }
+#run-changed, #run { width: 100%; margin-top: 10px; }
+#log:empty::before { content: "Nothing has run yet: Apply changes or Apply selected shows its output here."; color: var(--muted); font-family: inherit; }
+.log-panel:has(#log:empty) { min-height: 0; }
 
 /* users */
 .perm-picks { display: flex; flex-wrap: wrap; gap: 4px 14px; }

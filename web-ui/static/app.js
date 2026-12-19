@@ -3407,10 +3407,23 @@ async function loadPendingEdits() {
 }
 async function loadPending() { await loadPendingEdits(); renderPending(); }
 
-const showValue = (v) => v === null || v === undefined ? "–"
-  : Array.isArray(v) && v.length && v.every((f) => f && typeof f.src === "string" && typeof f.dest === "string")
-    ? v.map((f) => `${f.src} → ${f.dest}`).join(", ")        // firewall-forwardings
-  : typeof v === "object" ? JSON.stringify(v) : typeof v === "string" ? `"${v}"` : String(v);
+// a value as people read it (HTML): an object as "name: value" lines (empty ones left out),
+// what's inside it on one line; forwardings as zone → zone; on / off for true / false
+function showValue(v, inner = false) {
+  if (v === null || v === undefined) return "–";
+  if (Array.isArray(v) && v.length && v.every((f) => f && typeof f.src === "string" && typeof f.dest === "string")) {
+    return esc(v.map((f) => `${f.src} → ${f.dest}`).join(", "));        // firewall-forwardings
+  }
+  if (Array.isArray(v)) return v.length ? v.map((x) => showValue(x, true)).join(", ") : "none";
+  if (typeof v === "boolean") return v ? "on" : "off";
+  if (typeof v === "object") {
+    const parts = Object.entries(v).filter(([, x]) => x !== "" && x !== null && !(Array.isArray(x) && !x.length))
+      .map(([k, x]) => `${esc(k)}: ${showValue(x, true)}`);
+    if (!parts.length) return "(empty)";
+    return inner ? `(${parts.join(", ")})` : parts.join("<br>");
+  }
+  return v === "" ? "(empty)" : esc(String(v));
+}
 function renderPending() {
   const p = pendingEdits;
   $("#pending-unsaved").hidden = $("#savebar").hidden;
@@ -3435,9 +3448,9 @@ function renderPending() {
       const order = e.path[e.path.length - 1] === "_order";
       const change = e.secret ? `<span class="muted">password changed</span>`
         : order ? `order: ${esc((e.new || []).join(", "))}`
-        : e.kind === "added" ? `<span class="new">${esc(showValue(e.new))}</span>`
-        : e.kind === "removed" ? `<span class="old">${esc(showValue(e.old))}</span>`
-        : `<span class="old">${esc(showValue(e.old))}</span> → <span class="new">${esc(showValue(e.new))}</span>`;
+        : e.kind === "added" ? `<span class="new">${showValue(e.new)}</span>`
+        : e.kind === "removed" ? `<span class="old">${showValue(e.old)}</span>`
+        : `<span class="old">${showValue(e.old)}</span> → <span class="new">${showValue(e.new)}</span>`;
       return `<tr><td class="what">${esc(what)} ${e.kind !== "changed" ? `<span class="tag ${e.kind}">${esc(e.kind)}</span>` : ""}</td>
         <td>${change}</td>
         <td class="pending-revert"><button class="small-btn" data-revert="${p.diff.indexOf(e)}" title="undo this change: back to what network.json has"${jobRunning ? " disabled" : ""}>Revert</button></td></tr>`;
