@@ -4179,7 +4179,7 @@ const liveMs = () => Number($("#hist-every").value) || 3000;
 const FULL_EVERY_MS = 5 * 60000;   // full reload now and then (old moves drop out of the period)
 const OVERLAP_S = 30;              // ask a bit back: some entries (usteer requests a client
                                    // ignored) only appear ~15 s after their time
-let hist = null;                   // {sig, moves, keys, summary, clients, trackers, now, fullAt}
+let hist = null;                   // {sig, moves, keys, summary, clients, trackers, now, fullAt, drawn}
 let histTimer = null;
 let histSeq = 0;
 
@@ -4238,8 +4238,15 @@ async function loadHistory(full = false) {
       hist.now = data.now;
       hist.trackers = data.trackers;
     }
-    renderHistory({ summary: hist.summary, trackers: hist.trackers, moves: hist.moves,
-      clients: [...hist.clients.values()].sort((a, b) => b.moves - a.moves) }, added);
+    // redrawn only when something changed: a check that found nothing leaves the tables
+    // (and a MAC about to be clicked) alone
+    const drawn = JSON.stringify([hist.fullAt, hist.moves.length, hist.moves[0]?.key, hist.moves.at(-1)?.key,
+      hist.trackers.map((tr) => [tr.name, tr.connected])]);
+    if (drawn !== hist.drawn) {
+      hist.drawn = drawn;
+      renderHistory({ summary: hist.summary, trackers: hist.trackers, moves: hist.moves,
+        clients: [...hist.clients.values()].sort((a, b) => b.moves - a.moves) }, added);
+    }
     $("#hist-updated").textContent = `updated ${new Date().toLocaleTimeString()}` +
       (added.size ? ` · ${added.size} new` : "");
   } catch (e) {
@@ -4263,12 +4270,12 @@ $("#hist-reload").onclick = () => loadHistory(true);
 function renderHistory(h, fresh = new Set()) {
   const s = h.summary;
   const tile = (n, label) => `<div class="tile"><b>${n}</b><span>${label}</span></div>`;
-  $("#hist-summary").innerHTML = tile(s.moves, "moves") + tile(s.usteer, "started by usteer") +
-    tile(s.client, "by the client") + tile(s.ft, "with 802.11r") + tile(s.full, "full reconnect") +
-    tile(s.ap, "AP changes") + tile(s.band, "band changes") + tile(s.ignored, "usteer requests not followed");
+  $("#hist-summary").innerHTML = tile(s.moves, "moves") + tile(s.ap, "to another AP") + tile(s.band, "to another band") +
+    tile(s.usteer, "started by usteer") + tile(s.ft, "with 802.11r") + tile(s.ignored, "usteer requests not followed");
   const live = h.trackers.filter((t) => t.connected).length;
   const down = h.trackers.filter((t) => !t.connected).map((t) => t.name);
-  $("#hist-trackers").textContent = `recording from ${live}/${h.trackers.length} APs` + (down.length ? ` (not: ${down.join(", ")})` : "");
+  $("#hist-trackers").textContent = h.trackers.length
+    ? `recording from ${live} of ${h.trackers.length} APs` + (down.length ? ` (not: ${down.join(", ")})` : "") : "";
   // filter here too, so the table always matches the select
   const by = $("#hist-by").value;
   const mac = macKey($("#hist-mac").value);
@@ -4276,18 +4283,18 @@ function renderHistory(h, fresh = new Set()) {
   $("#hist-table tbody").innerHTML = rows.length ? rows.map((m) => {
     const mac = `<button class="linkish mac" data-mac="${esc(m.mac)}" title="show only this client">${esc(m.mac)}</button>`;
     const isNew = fresh.has(m.key) ? " new" : "";
+    const move = `${where(m.from)} → ${where(m.to)}<br><span class="muted small">${m.type === "request" ? "usteer request" : esc(KIND[m.kind] || m.kind)}</span>`;
     if (m.type === "request") {
-      return `<tr class="req${isNew}"><td>${fmtTime(m.ts)}</td><td>${mac}</td><td>${where(m.from)}</td><td>→</td><td>${where(m.to)}</td>
-        <td>usteer request</td><td><span class="tag usteer">usteer</span></td><td><span class="tag bad">${esc(m.result)}</span></td></tr>`;
+      return `<tr class="req${isNew}"><td>${fmtTime(m.ts)}</td><td>${mac}</td><td>${move}</td>
+        <td><span class="tag usteer">usteer</span></td><td><span class="tag bad">${esc(m.result)}</span></td></tr>`;
     }
     const by = m.trigger === "usteer"
       ? `<span class="tag usteer">usteer</span>${m.followed === false ? ' <span class="muted small">(went elsewhere)</span>' : ""}`
       : `<span class="tag">client</span>`;
     const how = m.method === "ft" ? `<span class="tag ft">802.11r</span>`
       : `<span class="tag">full reconnect</span>${m.gap ? ` <span class="muted small">${m.gap}s offline</span>` : ""}`;
-    return `<tr class="${isNew.trim()}"><td>${fmtTime(m.ts)}</td><td>${mac}</td><td>${where(m.from)}</td><td>→</td><td>${where(m.to)}</td>
-      <td>${esc(KIND[m.kind] || m.kind)}</td><td>${by}</td><td>${how}</td></tr>`;
-  }).join("") : `<tr><td colspan="8" class="muted">No moves in this period${h.trackers.length ? "" : " (recording not started yet)"}.</td></tr>`;
+    return `<tr class="${isNew.trim()}"><td>${fmtTime(m.ts)}</td><td>${mac}</td><td>${move}</td><td>${by}</td><td>${how}</td></tr>`;
+  }).join("") : `<tr><td colspan="5" class="muted">No moves in this period${h.trackers.length ? "" : " (recording not started yet)"}.</td></tr>`;
   $("#hist-clients tbody").innerHTML = h.clients.length ? h.clients.map((c) => `<tr>
     <td><button class="linkish mac" data-mac="${esc(c.mac)}">${esc(c.mac)}</button></td>
     <td>${c.moves}</td><td>${c.usteer}</td><td>${c.ft}</td><td>${fmtTime(c.last)}</td></tr>`).join("")

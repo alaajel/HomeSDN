@@ -93,6 +93,33 @@
 
   <!-- History -->
   <section id="tab-history" class="tab">
+    <div class="toolbar dev-section-head">
+      <h2>Client moves</h2>
+      <span id="hist-trackers" class="muted small"></span>
+      <div class="right">
+        <span id="hist-updated" class="muted small"></span>
+        <label class="check" title="add new moves as they happen (only the new ones are fetched)"><input type="checkbox" id="hist-live" checked> Live</label>
+        <select id="hist-every" aria-label="how often live mode checks" title="how often live mode checks for new moves">
+          <option value="1000">every 1 s</option><option value="2000">every 2 s</option>
+          <option value="3000" selected>every 3 s</option><option value="5000">every 5 s</option>
+          <option value="10000">every 10 s</option><option value="30000">every 30 s</option>
+          <option value="60000">every 1 min</option>
+        </select>
+        <button id="hist-reload" title="load the whole period again">Reload</button>
+      </div>
+    </div>
+    <p class="muted dev-section-note">Every time a client moved to another AP or band, recorded by the server from the APs' logs.</p>
+    <details class="how">
+      <summary class="muted small">How the history works</summary>
+      <ul class="muted small">
+        <li>The server follows each AP's hostapd log while it can reach it (the note next to the heading says how many);
+          moves are kept in data/history.db, 90 days by default (Settings &gt; Server &gt; History and roaming).</li>
+        <li><b>Started by usteer</b>: usteer asked the client to move (a BSS transition request) just before it did;
+          <b>client</b>: it moved by itself. <b>Not followed</b>: usteer asked, and the client stayed or went elsewhere.</li>
+        <li><b>802.11r</b>: a fast transition, without a full reconnect; <b>full reconnect</b>: with how long it was offline.</li>
+        <li>Click a client's MAC to show only that client (again to show everyone).</li>
+      </ul>
+    </details>
     <div class="toolbar">
       <label>Period <select id="hist-hours">
         <option value="1">last hour</option><option value="6">6 hours</option>
@@ -103,31 +130,20 @@
         <option value="ignored">usteer, not followed</option>
       </select></label>
       <input type="search" id="hist-mac" aria-label="filter by MAC" placeholder="filter by MAC">
-      <div class="right">
-        <span id="hist-trackers" class="muted small"></span>
-        <span id="hist-updated" class="muted small"></span>
-        <label class="check" title="add new moves as they happen (only the new ones are fetched)"><input type="checkbox" id="hist-live" checked> Live</label>
-        <select id="hist-every" title="how often live mode checks for new moves">
-          <option value="1000">every 1 s</option><option value="2000">every 2 s</option>
-          <option value="3000" selected>every 3 s</option><option value="5000">every 5 s</option>
-          <option value="10000">every 10 s</option><option value="30000">every 30 s</option>
-          <option value="60000">every 1 min</option>
-        </select>
-        <button id="hist-reload" title="load the whole period again">Reload</button>
-      </div>
     </div>
     <div id="hist-summary" class="tiles"></div>
-    <p class="muted small">Recorded on the server (data/history.db) from the APs' hostapd logs, kept 90 days by default (Settings &gt; Server &gt; History and roaming).
-      <b>usteer</b> = usteer sent the client a BSS transition request just before it moved; <b>client</b> = the device moved by itself.
-      <b>802.11r</b> = fast transition (no full reconnect).</p>
-    <h2>Moves</h2>
-    <div class="table-wrap"><table id="hist-table" class="edit hist">
-      <thead><tr><th>Time</th><th>Client</th><th>From</th><th></th><th>To</th><th>Kind</th><th>Started by</th><th>How</th></tr></thead>
+    <div class="table-wrap"><table id="hist-table" class="edit hist stack">
+      <thead><tr><th>Time</th><th>Client</th><th title="the AP and band before and after, and what changed">From → To</th>
+        <th title="usteer (it asked the client to move) or the client by itself">Started by</th>
+        <th title="802.11r (fast transition) or a full reconnect">How</th></tr></thead>
       <tbody><tr class="loading-row"><td colspan="20">loading…</td></tr></tbody>
     </table></div>
-    <h2>Clients</h2>
-    <div class="table-wrap"><table id="hist-clients" class="edit hist">
-      <thead><tr><th>Client</th><th>Moves</th><th>By usteer</th><th>With 802.11r</th><th>Last move</th></tr></thead>
+    <div class="toolbar dev-section-head port-section-head">
+      <h2>Clients</h2>
+    </div>
+    <p class="muted dev-section-note">Each client that moved in this period, the most moves first.</p>
+    <div class="table-wrap"><table id="hist-clients" class="edit hist stack">
+      <thead><tr><th>Client</th><th>Moves</th><th>Started by usteer</th><th>With 802.11r</th><th>Last move</th></tr></thead>
       <tbody><tr class="loading-row"><td colspan="20">loading…</td></tr></tbody>
     </table></div>
   </section>

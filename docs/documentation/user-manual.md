@@ -153,16 +153,18 @@ roaming).
 
 ### What you see
 
-- **The tiles**: moves, started by usteer, by the client, with 802.11r, full
-  reconnects, AP changes, band changes, and usteer requests that weren't followed.
+- **Client moves**, the heading; next to it, how many APs are being recorded
+  from (and which aren't). *How the history works* (under it) explains the
+  words used.
+- **The tiles**: moves, to another AP, to another band, started by usteer, with
+  802.11r, and usteer requests that weren't followed.
 - **Moves**, newest first:
 
 | Column | |
 |---|---|
 | Time | when it happened |
-| Client | the client's MAC; click it to show only that client |
-| From, To | the AP and band before and after |
-| Kind | another AP, another band, or another network |
+| Client | the client's MAC; click it to show only that client (again to show everyone) |
+| From → To | the AP and band before and after; under it, what changed: another AP, another band, or another network (or *usteer request* for one not followed) |
 | Started by | **usteer** (usteer asked it to move just before) or **client** (it moved by itself) |
 | How | **802.11r** (fast transition, no full reconnect) or **full reconnect**, with how long it was offline |
 
@@ -175,10 +177,11 @@ roaming).
 - **Started by**: anyone, usteer, client, or *usteer, not followed* (usteer
   asked, but the client stayed).
 - **Filter by MAC**: part of a MAC address.
-- **Live**: adds new moves as they happen; choose how often it checks.
-  **Reload** loads the whole period again.
+- **Live** (top right): adds new moves as they happen; choose how often it
+  checks. The tables only change when there's something new. **Reload** loads
+  the whole period again.
 
-The note at the top right says how many APs are being recorded from.
+The filters and Live are remembered in this browser.
 
 ---
 

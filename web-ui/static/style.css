@@ -385,6 +385,7 @@ button.danger:hover { background: var(--bad); color: #fff; }
 .disc-panel { margin-bottom: 28px; }
 /* VLANs: custom port configs (an AP's own ports) */
 .port-section-head { margin-top: 28px; }
+#hist-summary { margin-bottom: 12px; }
 #port-add-box[hidden] { display: none; }
 .port-card { border: 1px solid var(--border); border-radius: 10px; background: var(--panel); padding: 10px 12px; margin-bottom: 14px; }
 .port-card-head { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 12px; margin-bottom: 8px; }
@@ -779,6 +780,7 @@ a.button:hover { border-color: var(--accent); }
   #hist-summary .tile span { font-size: 11px; line-height: 1.2; display: block; }
   /* stacked cards: everything starts on the left (some cells are centred on wide screens) */
   table.stack td { text-align: left !important; }
+  table.stack.hist td { white-space: normal; }
   /* login and first setup: 16px fields, or iPhones zoom in on tap */
   .login-box input { font-size: 16px; }
 }
