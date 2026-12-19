@@ -64,6 +64,7 @@ docs/           this documentation (also in the web UI: Help / Documentation)
 docker/         the Docker image and Compose file
 README.md       what HomeSDN is
 CONTRIBUTING.md how to take part
+AGENTS.md       the rules for AI coding agents
 LICENSE         the license (AGPL-3.0-only)
 AUTHORS         the copyright holders
 ```
@@ -285,6 +286,8 @@ Everything that is yours is in `data/`, never in the code folders:
 | File | What |
 |---|---|
 | `network.json` | your network: APs, VLANs, wifi networks (with passwords), channels, roaming |
+| `network.pending.json` | edits saved but not applied yet ([Pending changes](how-it-works.md#applying)) |
+| `network.json.bak` | `network.json` as it was before the last save |
 | `settings.json` | the server settings |
 | `users.json`, `sessions.json` | web UI users (hashed passwords), and who is logged in where |
 | `ssh/` | the server's SSH key, the APs' host keys, the public keys put on flashed APs |

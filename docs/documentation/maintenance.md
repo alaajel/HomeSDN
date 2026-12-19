@@ -167,8 +167,10 @@ ignored. **Search now** asks again; the server's output says why an AP that
 announced itself couldn't be checked. On the AP, `cat /etc/config/umdns` shows
 the interface it announces on.
 
-**Apply fails on one AP.** The Output shows its steps and the error. The other
-APs are still updated; the failed one stays pending. An AP whose changes
+**Apply fails on one AP.** The Output shows its steps and the error. With no
+pending changes, the other APs are still updated and the failed one stays
+pending. Pending changes are all or nothing: every AP goes back and they stay
+pending ([Pending changes](how-it-works.md#applying)). An AP whose changes
 failed or cut it off goes back to its previous settings
 ([Rollback](how-it-works.md#rollback)): the Output says *back with its
 previous settings*. When it says *not answering after the rollback time*,

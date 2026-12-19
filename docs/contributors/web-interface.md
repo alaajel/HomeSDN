@@ -41,8 +41,8 @@ curl -s -b cookies -H "Content-Type: application/json" -X POST $B/api/jobs -d '{
 ### Errors
 
 An error is `{"error": "<message>", "code": "<code>", "params": {...}}`. The
-message is in English, written for a person. The code and its params let a page
-say it in the user's own language: `{"error": "wifi home: the password needs 8
+message is in English, written for a person. The code and its params would let
+a page say it in another language (the web page shows the English for now): `{"error": "wifi home: the password needs 8
 to 63 characters (or 64 hex digits)", "code": "wifi_password_length", "params":
 {"wifi": "home"}}`. The codes are in `server/network/problem.py` (and below,
 where each error is raised); an error without a code (rare: an unexpected one)
@@ -124,8 +124,8 @@ lines of the log (the ones that start with `[its name]`).
 
 `preferences`: what the user chose, kept with them in `users.json`, so it
 follows them to every browser. The server doesn't know what they mean: a page
-or app picks its own names and values, and only reads its own (the web
-interface: `web-ui-language`). A name is lower case letters, digits, `.` and
+or app picks its own names and values, and only reads its own (the web page
+doesn't use any yet; `web-ui-language` is the name kept for its language). A name is lower case letters, digits, `.` and
 `-` (up to 64, starting with a letter), a value one line of up to 200
 characters, at most 50 per user. Without a login (or with login off) it's `{}`.
 

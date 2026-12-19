@@ -40,7 +40,7 @@ JSON. A few return a file path or a tuple for the way in to send.
 **Errors**: a method raises one of these; the web interface turns each into an
 HTTP status. Messages are in English and say what's wrong and what to do. Each
 error also has a `.code` and `.params` (`server/network/problem.py`), so a page
-can say it in the user's language: raise `Problem("wifi_password_length",
+could say it in another language (the web page shows the English for now): raise `Problem("wifi_password_length",
 "wifi home: the password needs ...", wifi="home")` rather than a bare
 `ValueError` (`Problem` is one). `Problem.several(problems, heading)` is one
 error for a list of them (`.items`); `Busy(code, message)` is the
@@ -58,8 +58,7 @@ event) has its English, and a code with its values beside it, made by
 `x_code` and `x_params`, a list of texts a list of codes. A status that's one
 value (a job's `status`, an automatic setup's `state`) is a code by itself:
 one word, snake_case (`gave_up`). When you add a text to an answer, add its
-code, and its message to the language files
-([Web interface > Languages](web-interface.md#languages)).
+code.
 
 | Raises | When | HTTP |
 |---|---|---|
@@ -167,7 +166,7 @@ password, or a new one that's too short. **HTTP** `POST /api/me/password`.
 #### `set_preference(user, name, value)`
 
 One of the user's own preferences, kept in `users.json` for a page or app
-(the web interface's `web-ui-language`). The server doesn't know what they
+(e.g. a language, `web-ui-language`, for when the page has translations). The server doesn't know what they
 mean and keeps any it's given: it only checks the form (a name of lower case
 letters, digits, `.` and `-`, up to 64; a value of one line, up to 200
 characters; at most 50). `""` removes it. **Needs** a login. **Raises**

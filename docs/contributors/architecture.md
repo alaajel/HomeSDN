@@ -17,14 +17,14 @@ The rule that keeps this simple: **logic lives in `server/`**. A way in only
 translates, and never opens files in `data/`. A permission is checked in the
 `Server` method, never only in the way in. Every error and status a person
 reads has a code beside its English (`server/network/problem.py`,
-[Core modules](core-modules.md#problempy)), so the page can show it in their
-language.
+[Core modules](core-modules.md#problempy)), so a page could show it in another
+language (the web page shows the English for now).
 
 ## Starting
 
 `./start` runs `server/server.py`, which does, in this order:
 
-1. **A waiting import** (Settings > Backup and restore > Import) is copied
+1. **A waiting import** (Settings > Server > Backup and restore > Import) is copied
    into `data/` (`backup.apply_pending()`): first, before any file is opened.
 2. **The data versions**: `upgrade_data.upgrade()` converts every older file
    in `data/` to the version this HomeSDN reads (forward only, keeping the old

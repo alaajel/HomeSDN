@@ -121,8 +121,9 @@ flash. Rules:
 
 - it must exist in `vlans` (and can't be removed while it's the control plane),
 - its `proto` is `static` or `dhcp`, never `none`,
-- it needs a firewall zone (one whose `input` blocks SSH locks HomeSDN out:
-  the apply is rolled back),
+- it needs a firewall zone whose `input` and `output` are `ACCEPT` (one that
+  blocks SSH locks HomeSDN out: the apply is rolled back, and firmware isn't
+  built),
 - every AP needs an address on it.
 
 Changing it moves the APs' management to another VLAN: every AP needs an
@@ -152,7 +153,7 @@ A list, one object per AP. The order is the order on the pages.
 | `name` | yes | a letter or digit, then letters, digits, `-`, `_`; up to 63; unique. It becomes the AP's hostname |
 | `addresses` | yes | for each VLAN id, the AP's IPv4 address on that VLAN (see below) |
 | `proto` | no | for each VLAN id, `static` or `dhcp`: this AP's own mode on that VLAN, instead of the VLAN's `proto` (see below) |
-| `type` | no | its OpenWrt device id (profile), e.g. `tplink_archer-c6-v2`, for firmware builds; `""` when unknown. A new value must be in OpenWrt's device list (checked when OpenWrt's servers can be reached) |
+| `type` | no | its OpenWrt device id (profile), e.g. `tplink_archer-c6-v2`, for firmware builds; `""` when unknown. A new value must be in OpenWrt's device list (checked when OpenWrt's servers can be reached). Once set it can't be changed or cleared (an AP is the hardware it is) |
 | `radios` | no | channel, width and power per radio (see below) |
 | `macaddr` | no | fixed BSSIDs (see below) |
 | `mac` | no | the AP's own MAC address (lowercase), set when it's adopted: finds it again after a flash ([Discovery](firmware.md#discovery)) |
@@ -278,7 +279,7 @@ On the APs, each VLAN becomes a bridge with an interface named `vlan<id>`
 
 For each zone name, its policies. **The APs get exactly these zones**: OpenWrt's own
 `lan` / `wan` zones, and forwardings and rules for zones that aren't here, are
-removed when the VLANs are applied.
+removed when the firewall step is applied.
 
 ```json
 "firewall-zones": {
@@ -296,7 +297,7 @@ removed when the VLANs are applied.
 
 Each policy is `ACCEPT`, `REJECT` or `DROP`. A VLAN joins a zone with its
 `firewall` field. The control plane's zone must let HomeSDN in by SSH
-(`input: ACCEPT`), or an apply is rolled back.
+(`input` and `output` `ACCEPT`), or an apply is rolled back.
 
 ### firewall-forwardings
 

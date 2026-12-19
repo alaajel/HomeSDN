@@ -44,7 +44,7 @@ logins, and otherwise only HomeSDN's own key (always included) can.
 - **DHCP**: leave it; reserve each AP's address in your router.
 - **LAN untagged / WAN tagged**: how the AP's ports carry it. For a normal home
   LAN: LAN untagged on, WAN tagged off (the uplink carries it untagged).
-- **Firewall**: `lan` (it accepts input, so HomeSDN can reach the AP).
+- **Firewall**: `lan` (it accepts input and output, so HomeSDN can reach the AP).
 
 ## 4. Add the APs
 
@@ -79,8 +79,8 @@ firewall zone only if the APs have an address on it.
 - **usteer**: tick it to let usteer steer clients between bands and APs.
 - **Isolated**: clients of this network can't reach each other through the AP.
 
-The global options (802.11r fast roaming, 802.11k, 802.11v, time zone) are at the
-top of the page; a network set to *Global* uses them.
+The global options (802.11r fast roaming, 802.11k, 802.11v, time zone) are under
+the table, in *Global Wi-Fi settings*; a network set to *Global* uses them.
 
 ## 7. Channels and roaming (optional)
 

@@ -90,7 +90,7 @@ not a network, and turn off every network on it.
 ## Move the APs to another management network
 
 1. Network > VLANs: make sure the new VLAN exists, static (with its network and
-   gateway) or dhcp, in a zone that accepts input (SSH).
+   gateway) or dhcp, in a zone whose input and output are ACCEPT (SSH).
 2. Network > Devices: give every AP an address on it.
 3. Network > VLANs > **Control plane**: pick it (it asks first). **Save**.
 4. **Apply changes**. HomeSDN must be able to reach the APs on the new VLAN.

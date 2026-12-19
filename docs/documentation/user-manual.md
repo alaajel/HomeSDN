@@ -503,8 +503,11 @@ VLAN's own) and its address:
   `logread -f`, Ctrl+C). **Close** ends the shell; closing the tab does too,
   within a minute. Changes made there aren't in HomeSDN's settings: the next
   Apply can undo them.
-- **Forget key** (admins, on an AP whose SSH host key changed): only after you
-  reflashed or reset that AP.
+- **Forget key** (admins): shows only in the Status cell of an AP that's
+  *offline: SSH host key changed*. Use it only after you reflashed or reset
+  that AP: its next key is then accepted. Otherwise something may be
+  pretending to be the AP. (A flash from the Firmware tab doesn't need it:
+  the new key is accepted once by itself.)
 
 ### Good to know
 
@@ -790,10 +793,10 @@ server's SSH key is in the SSH card, and **Backup and restore** is the last card
 |---|---|
 | Web interface | the addresses the web UI listens on |
 | Logins | logging out when idle, wrong passwords before a lockout, the shortest password, **trusted reverse proxies** |
-| AP status | how often the APs are read, and offline ones retried |
+| AP status | how often the APs are read, offline ones retried, and the radio info reused (Channels) |
 | History and roaming | how long the history is kept, 802.11k beacon requests |
 | Firmware builds | how long built images are kept, the OpenWrt servers |
-| After flashing | setting flashed APs up by themselves, and its timers |
+| After flashing | setting flashed APs up by themselves, and its timers; how long a flashed AP's new SSH key is accepted |
 | Discovery | finding new APs on the network; this server's id |
 | Applying | rolling back an AP the server can't reach after an apply |
 | SSH | also using this machine's SSH keys; the server's own key |

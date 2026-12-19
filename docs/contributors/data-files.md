@@ -81,7 +81,7 @@ format is never taken for a broken or missing one.
 - **Every read**, through `read()`: the command line scripts too. They don't
   convert: an older file is refused, with a message to start the server or run
   the tool.
-- **An import** (Settings > Backup and restore): `backup.stage_import()` runs
+- **An import** (Settings > Server > Backup and restore): `backup.stage_import()` runs
   `upgrade_data.plan()` on the export's files: an older export is accepted (the
   restart converts it), one that can't be converted is refused before anything
   is replaced.
@@ -154,4 +154,4 @@ straight to the newest, through every step.
 | `network.json` | 6 | an AP with a custom port config may have `own-vlans` (`{VLAN id: {"description"}}`), VLANs only it has: bridged, tagged on its WAN port, its LAN ports as `ports` says; the converter (`_as_is`) changes nothing: none have them yet. The `vlans` fingerprint has them only when an AP does |
 | `network.pending.json` | 6 | its copies are `network.json` 6 (as is) |
 | `sessions.json` | 2 | each session also has `address`, `agent` (the browser or app) and `last` (last used), for the sessions lists; converter `_sessions_1` fills them in (empty, and `last` = when it started) |
-| `users.json` | 2 | each user also has `preferences` (`{name: value}`, chosen by the pages and apps, e.g. `web-ui-language`); converter `_users_1` gives each user an empty one |
+| `users.json` | 2 | each user also has `preferences` (`{name: value}`, chosen by the pages and apps, e.g. a language); converter `_users_1` gives each user an empty one |

@@ -5,9 +5,10 @@ writes its files through `data_format` ([Data files](data-files.md)).
 
 ## problem.py
 
-`server/network/problem.py`: errors and statuses with a code, so a page can say
-them in the user's language. The English stays (the logs, the command line,
-API users, and the page when it doesn't know a code).
+`server/network/problem.py`: errors and statuses with a code beside their
+English, so a page or app could show them in another language. The web page
+doesn't yet: it shows the English (as do the logs, the command line and API
+users).
 
 | Name | Is |
 |---|---|
@@ -19,8 +20,7 @@ API users, and the page when it doesn't know a code).
 A code is snake_case, says what happened (`wifi_password_length`,
 `offline_timeout`), and keeps its meaning: a different meaning gets a new
 code. Its params are the values the message shows, as data (names, numbers);
-never English words. Each code needs its message in the page's language files
-([Web interface > Languages](web-interface.md#languages)).
+never English words.
 
 ## auth.py
 
