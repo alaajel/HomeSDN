@@ -59,6 +59,8 @@ def step_inputs(step, device, network):
         if device.get("ports") is not None:
             # its custom port config (likewise only when it has one)
             out["ports"] = device["ports"]
+        if device.get("own-vlans"):
+            out["own-vlans"] = device["own-vlans"]
         return out
     if step == "firewall":
         return {"zones": network.get("firewall-zones"),

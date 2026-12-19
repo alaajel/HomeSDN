@@ -396,6 +396,11 @@ select.port-mode.mode-t { color: var(--accent); border-color: var(--accent); }
   border: 1px dashed var(--border); color: var(--muted); }
 .port-mode-fixed.mode-u { color: var(--ok); }
 .port-mode-fixed.mode-t { color: var(--accent); }
+/* a VLAN only this AP has (its custom port config) */
+.own-add { display: inline-flex; align-items: center; gap: 6px; }
+.own-add input[type=number] { width: 130px; }       /* as the VLANs' own "id (1-4094)" */
+table.port-grid .own-desc { display: block; width: 120px; margin-top: 4px; font-size: 12px; padding: 3px 6px; }
+table.port-grid td.own-del { border-top-color: var(--border); }
 .disc-more { display: flex; flex-wrap: wrap; gap: 4px 24px; }
 .disc-more .disc-events { flex: 0 1 auto; }
 #dev-table td.dev-st { min-width: 170px; line-height: 1.45; }

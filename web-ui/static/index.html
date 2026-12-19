@@ -222,6 +222,9 @@
           <b>–</b> not on that port. It starts as the port rules would set it; hover a cell for what the rules say.</li>
         <li><b>The WAN port is locked</b> (🔒): every VLAN on it as the port rules set it (the control plane untagged there
           makes the others trunks), so the server can always reach the AP. The LAN ports can all be changed.</li>
+        <li><b>Add VLAN</b> (in an AP's card): a VLAN only that AP has, bridged, tagged on its WAN port; pick its LAN ports
+          in the grid. Its id can't be one of the VLANs above. Adding the same id above makes it a VLAN of every AP; the AP
+          keeps its ports for it.</li>
         <li>It can be edited once its ports are read. Apply sets it up; new firmware still starts with only the control plane.</li>
       </ul>
     </details>

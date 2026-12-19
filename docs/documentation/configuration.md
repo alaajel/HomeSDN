@@ -157,6 +157,7 @@ A list, one object per AP. The order is the order on the pages.
 | `macaddr` | no | fixed BSSIDs (see below) |
 | `mac` | no | the AP's own MAC address (lowercase), set when it's adopted: finds it again after a flash ([Discovery](firmware.md#discovery)) |
 | `ports` | no | a custom port config: this AP's own ports instead of the VLANs' rules (see below) |
+| `own-vlans` | no | with `ports`: VLANs only this AP has (see below) |
 
 **`addresses`**: `{ "1": "192.168.0.6", "3": "10.0.3.6" }`
 
@@ -205,9 +206,20 @@ most, the others tagged), so the server can always reach the AP the way the
 firmware first brought it up; a custom config is for the LAN ports. The ports are the AP's own: names on DSA and plain NIC
 boards (`lan1`, `wan`, `eth0`), the switch's port numbers on swconfig (`"1"`,
 `"2"`; the CPU port isn't listed, it always carries every VLAN tagged). The
-VLANs page reads them from the AP (Custom port configs). Rules:
+VLANs page reads them from the AP (Custom port configs).
 
-- the VLANs exist, and each is `"u"` or `"t"`; port names are letters, digits,
+**`own-vlans`**: `{ "30": { "description": "cams" } }`, only with `ports`.
+VLANs only this AP has, set up in its custom port config: only bridged (no
+address on the AP, no firewall zone), tagged on the WAN port (the uplink, to
+your router), on its LAN ports as `ports` says. Their ids can't be those of
+`vlans` (a VLAN of every AP); wifi networks and firewall zones use `vlans` only.
+To make one a VLAN of every AP, move it from `own-vlans` to `vlans` (the VLANs
+page does that when it's added there with the same id): the AP's `ports` for it
+stay as they are.
+
+Rules:
+
+- the VLANs exist (in `vlans` or the AP's `own-vlans`), and each is `"u"` or `"t"`; port names are letters, digits,
   `.`, `_`, `-` (up to 15); at most one untagged per port;
 - Apply stops on the AP, before changing anything, when a port isn't one it
   has, or the control plane would be on no port (a board without a WAN port).
@@ -415,7 +427,8 @@ say which:
   it; an AP's own `proto` is static or dhcp, on an existing VLAN that isn't none; at most one VLAN is LAN
   untagged and at most one WAN untagged;
 - an AP's custom `ports`: existing VLANs, `u` or `t`, at most one untagged per
-  port;
+  port; its `own-vlans` only with `ports`, ids 1-4094 that aren't in `vlans`,
+  one-line descriptions;
 - the control plane exists, isn't `none`, is in a firewall zone, and
   every AP has an address on it; addresses are inside their VLAN, not its gateway,
   not shared;

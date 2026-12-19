@@ -140,9 +140,9 @@ def _db_as_is(db):
 CONVERTERS = {
     # 2 -> 3: a wifi network may have "owe-transition" (none yet); 3 -> 4: a radio's "txpower" may be
     # "auto" or "max" (none yet; "" stays, the same as "auto"); 4 -> 5: an AP may have its own
-    # "ports", a custom port config (none yet)
-    df.NETWORK: {0: _as_is, 1: _network_1, 2: _as_is, 3: _as_is, 4: _as_is},
-    df.PENDING: {1: _pending_1, 2: _as_is, 3: _as_is, 4: _as_is},   # (made with data versions: never without one)
+    # "ports", a custom port config (none yet); 5 -> 6: and "own-vlans", VLANs only it has (none yet)
+    df.NETWORK: {0: _as_is, 1: _network_1, 2: _as_is, 3: _as_is, 4: _as_is, 5: _as_is},
+    df.PENDING: {1: _pending_1, 2: _as_is, 3: _as_is, 4: _as_is, 5: _as_is},   # (made with data versions: never without one)
     df.SETTINGS: {0: _as_is},
     df.USERS: {0: _as_is, 1: _users_1},  # 0: it already was {"users": {...}}
     df.SESSIONS: {0: _wrap("sessions"), 1: _sessions_1},

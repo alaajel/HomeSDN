@@ -305,7 +305,7 @@ each setting.
 | Network | **network**: the network with its prefix (`192.168.0.0/24`); **gateway**: the router's address. Required on static, optional on dhcp. Under them: the APs' addresses on it |
 | Firewall | the firewall zone its interface is in on the APs ([Firewall](#firewall) page) |
 | Port rules | **LAN untagged**: the LAN ports carry it without a tag (one VLAN at most). **WAN tagged**: the uplink carries it with a tag; off: untagged (one VLAN at most) |
-| Used by | the wifi networks, usteer, and the APs with an address on it |
+| Used by | the wifi networks, usteer, the APs with an address on it, and the custom port configs that carry it (*ports*) |
 | 🔒 / ✕ | 🔒: the control plane, which can't be deleted; ✕ deletes a VLAN that nothing uses |
 
 The port rules are the **default** for every AP: the line under the table says
@@ -350,8 +350,20 @@ Safeguards, so a custom config can't cut the server off an AP:
   isn't known which port is WAN).
 - Apply checks the same on the AP itself, before changing anything.
 
+**Add VLAN** (with an id, in the AP's card) adds a VLAN only that AP has, e.g.
+for cameras on its ports, marked *only* and the AP's name; type its description
+in its row. It's only bridged (no address on the AP), its WAN port carries it
+tagged (🔒), and you pick its LAN ports in the grid. Its id can't be one of the
+VLANs above; ✕ at the end of its row removes it.
+
+To make such a VLAN one of every AP, add it with the same id at the top (**Add
+VLAN** above the table): it asks, then moves it there with its description, and
+the AP keeps its ports for it. The other APs get it like any new VLAN: by the
+port rules, or with a custom port config on its WAN port only, until you pick
+their LAN ports.
+
 **Read ports again** reads the ports and links again (a new port is added on
-no VLAN); **Remove** puts the AP back on the rules. Save, then Apply: the VLANs
+no VLAN); **Remove** puts the AP back on the rules, and removes its own VLANs. Save, then Apply: the VLANs
 step sets the ports up. New firmware still starts with only the control plane;
 the rest comes with Apply.
 

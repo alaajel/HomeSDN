@@ -11,8 +11,8 @@ How this looks to users: [Maintenance > Data versions](maintenance.md#data-versi
 
 | Object in `data_format` | File | Version | Contents under | Mode |
 |---|---|---|---|---|
-| `NETWORK` | `network.json` | 5 | the top level | 600 |
-| `PENDING` | `network.pending.json` | 5 | the top level: `base` (network.json the edits were made on), `config` (as saved), `by`, `time` | 600 |
+| `NETWORK` | `network.json` | 6 | the top level | 600 |
+| `PENDING` | `network.pending.json` | 6 | the top level: `base` (network.json the edits were made on), `config` (as saved), `by`, `time` | 600 |
 | `SETTINGS` | `settings.json` | 1 | the top level | 644 |
 | `USERS` | `users.json` | 2 | `"users"` | 600 |
 | `SESSIONS` | `sessions.json` | 2 | `"sessions"` | 600 |
@@ -151,5 +151,7 @@ straight to the newest, through every step.
 | `network.pending.json` | 4 | its copies are `network.json` 4 (as is) |
 | `network.json` | 5 | an AP may have `ports`, a custom port config (`{port: {VLAN id: "u" or "t"}}`; the WAN port always follows the rules, every VLAN) instead of the VLANs' `lan-untagged` / `wan-is-tagged` rules; the converter (`_as_is`) changes nothing: none have one yet. The `vlans` fingerprint (`changes.step_inputs`) has `ports` only when an AP has one, so `applied.json` stays as it is |
 | `network.pending.json` | 5 | its copies are `network.json` 5 (as is) |
+| `network.json` | 6 | an AP with a custom port config may have `own-vlans` (`{VLAN id: {"description"}}`), VLANs only it has: bridged, tagged on its WAN port, its LAN ports as `ports` says; the converter (`_as_is`) changes nothing: none have them yet. The `vlans` fingerprint has them only when an AP does |
+| `network.pending.json` | 6 | its copies are `network.json` 6 (as is) |
 | `sessions.json` | 2 | each session also has `address`, `agent` (the browser or app) and `last` (last used), for the sessions lists; converter `_sessions_1` fills them in (empty, and `last` = when it started) |
 | `users.json` | 2 | each user also has `preferences` (`{name: value}`, chosen by the pages and apps, e.g. `web-ui-language`); converter `_users_1` gives each user an empty one |

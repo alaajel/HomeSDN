@@ -1265,6 +1265,7 @@ const vlanUsers = (id) => [
   ...draft["wifi-networks"].filter((w) => String(w.vlan) === String(id)).map((w) => ({ kind: "Wi-Fi", name: w.name, blocks: true })),
   ...((draft.usteer || {}).network === `vlan${id}` ? [{ kind: "usteer", name: "", blocks: true }] : []),
   ...draft["access-points"].filter((d) => apAddress(d, id)).map((d) => ({ kind: "AP", name: d.name })),
+  ...draft["access-points"].filter((d) => Object.values(d.ports || {}).some((m) => m[id])).map((d) => ({ kind: "ports", name: d.name })),
 ];
 const blockers = (id) => vlanUsers(id).filter((u) => u.blocks);
 // "Wi-Fi: home, home_5ghz" / "usteer" / "AP: ap-office, ap-hall"
@@ -1752,13 +1753,16 @@ function portProblems() {
   const out = [];
   const c = controlVlan();
   for (const d of draft["access-points"]) {
+    for (const id of Object.keys(d["own-vlans"] || {})) {
+      if (draft.vlans[id]) out.push(`${d.name}: VLAN ${id} is one of its own VLANs and a VLAN of every AP: give one of them another id`);
+    }
     if (!d.ports) continue;
     for (const [port, modes] of Object.entries(d.ports)) {
       // the WAN port follows the rules (what's stored there doesn't count)
       if (portRole(d.name, port) === "wan") continue;
       const untagged = Object.keys(modes).filter((v) => modes[v] === "u");
       if (untagged.length > 1) out.push(`${d.name}: port ${port} has ${untagged.length} untagged VLANs (${untagged.join(", ")}): at most one`);
-      for (const v of Object.keys(modes)) if (!draft.vlans[v]) out.push(`${d.name}: port ${port} has VLAN ${v}, which doesn't exist`);
+      for (const v of Object.keys(modes)) if (!draft.vlans[v] && !(d["own-vlans"] || {})[v]) out.push(`${d.name}: port ${port} has VLAN ${v}, which doesn't exist`);
     }
     // the control plane must be on some port (the WAN port always has it, as the rules set it)
     const lay = portLayouts[d.name];
@@ -1824,30 +1828,40 @@ function renderPorts() {
       return `<th class="${p.missing ? "bad-text" : ""}" title="${p.missing ? "not on this AP: set it to – everywhere to remove it" : esc(p.role ? `${p.role} port` : "")}">
         ${esc(p.name)}${p.role && p.role !== p.name ? `<div class="muted small">${esc(p.role)}</div>` : ""}<div class="small port-link">${link}</div></th>`;
     }).join("");
-    const rows = vlanIds().map((id) => {
-      const v = draft.vlans[id];
+    const own = d["own-vlans"] || {};
+    const OWN = { proto: "none", "lan-untagged": false, "wan-is-tagged": true };   // how Apply sets one up (vlans.ap_network)
+    const ids = [...vlanIds(), ...Object.keys(own).sort((a, b) => a - b)];
+    const rows = ids.map((id) => {
+      const mine = id in own && !draft.vlans[id];
+      const v = mine ? { ...OWN, description: own[id].description || "" } : draft.vlans[id];
       const ctl = id === controlVlan();
-      return `<tr><th scope="row">VLAN ${id}${ctl ? " ★" : ""}${
-        v.description ? `<div class="muted small">${esc(v.description)}</div>` : ""}</th>${
+      return `<tr${mine ? ' class="own-vlan"' : ""}><th scope="row">VLAN ${id}${ctl ? " ★" : ""}${mine
+        ? ` <span class="ctl-tag" title="a VLAN only ${esc(d.name)} has">only ${esc(d.name)}</span><input type="text" class="own-desc" value="${esc(v.description)}"
+            placeholder="description" aria-label="description of VLAN ${id}" data-owndescof="${esc(d.name)}" data-vlan="${id}" maxlength="64"${edit ? "" : " disabled"}>`
+        : v.description ? `<div class="muted small">${esc(v.description)}</div>` : ""}</th>${
         ports.map((p) => {
           const rule = p.role ? ruleMode(v, p.role) : "";
           if (p.role === "wan") {
             // locked: the uplink, every VLAN as the rules set it (Apply ignores anything else)
-            return `<td><span class="port-mode-fixed mode-${rule}" title="the WAN port (the uplink) follows the rules above: ${
-              rule === "u" ? "untagged" : "tagged (a trunk)"}. The server reaches the AP through it, so it can't be changed here.">🔒 ${rule.toUpperCase()}</span></td>`;
+            return `<td><span class="port-mode-fixed mode-${rule}" title="${mine ? "the WAN port (the uplink) carries the AP's own VLANs tagged, to your router"
+              : `the WAN port (the uplink) follows the rules above: ${rule === "u" ? "untagged" : "tagged (a trunk)"}`}. The server reaches the AP through it, so it can't be changed here.">🔒 ${rule.toUpperCase()}</span></td>`;
           }
           const m = (d.ports[p.name] || {})[id] || "";
-          const diff = rule && m !== rule;     // (not highlighted: the rule is in its tooltip)
+          const diff = !mine && rule && m !== rule;     // (not highlighted: the rule is in its tooltip)
           return `<td><select class="port-mode${m ? ` mode-${m}` : ""}${diff ? " differs" : ""}" data-pap="${esc(d.name)}" data-pport="${esc(p.name)}" data-pvlan="${id}"
             aria-label="VLAN ${id} on port ${esc(p.name)}"${diff ? ` title="the rules: ${rule === "u" ? "untagged" : "tagged"}"` : ""}${edit && ready ? "" : " disabled"}>${
             options([["", "–"], ["u", "U"], ["t", "T"]], m)}</select></td>`;
-        }).join("")}</tr>`;
+        }).join("")}<td class="own-del">${mine && edit ? `<button class="icon" data-owndel="${esc(d.name)}" data-vlan="${id}"
+          title="remove this VLAN from ${esc(d.name)}">✕</button>` : ""}</td></tr>`;
     }).join("");
     return `<div class="port-card">
       <div class="port-card-head"><b>${esc(d.name)}</b><span class="muted small">${where}</span>
-        <div class="right">${edit ? `<button data-pread="${esc(d.name)}" title="read its ports and their links again">Read ports again</button>
+        <div class="right">${edit && ready ? `<span class="own-add"><input type="number" min="1" max="4094" placeholder="id (1-4094)"
+            aria-label="id of a VLAN only ${esc(d.name)} has" data-ownid="${esc(d.name)}">
+            <button data-ownadd="${esc(d.name)}" title="a VLAN only ${esc(d.name)} has: bridged, tagged on its WAN port; set its LAN ports below">Add VLAN</button></span>` : ""}
+          ${edit ? `<button data-pread="${esc(d.name)}" title="read its ports and their links again">Read ports again</button>
           <button data-pdel="${esc(d.name)}" title="back to the rules above">Remove</button>` : ""}</div></div>
-      <div class="table-wrap"><table class="port-grid"><thead><tr><th></th>${head}</tr></thead><tbody>${rows}</tbody></table></div>
+      <div class="table-wrap"><table class="port-grid"><thead><tr><th></th>${head}<th></th></tr></thead><tbody>${rows}</tbody></table></div>
     </div>`;
   }).join("") || `<p class="muted small">None: every AP follows the rules above.</p>`;
   const probs = portProblems();
@@ -1868,8 +1882,17 @@ $("#port-add").onclick = async () => {
   renderVlans(); updateDirty();
   toast(`${name} has its own port config now, as the rules set it: change what you need, then Save.`);
 };
+$("#port-configs").addEventListener("input", (ev) => {
+  const el = ev.target;
+  if (el.dataset.owndescof === undefined) return;
+  const d = draft["access-points"].find((x) => x.name === el.dataset.owndescof);
+  if (!d || !(d["own-vlans"] || {})[el.dataset.vlan]) return;
+  d["own-vlans"][el.dataset.vlan].description = el.value.trim();
+  updateDirty();
+});
 $("#port-configs").addEventListener("change", (ev) => {
   const el = ev.target;
+  if (el.dataset.owndescof !== undefined) return;
   if (el.dataset.pap === undefined) return;
   const d = draft["access-points"].find((x) => x.name === el.dataset.pap);
   if (!d || !d.ports) return;
@@ -1902,6 +1925,28 @@ $("#port-configs").addEventListener("change", (ev) => {
   renderPorts(); showVlanProblems(); updateDirty();
 });
 $("#port-configs").addEventListener("click", async (ev) => {
+  const oa = ev.target.closest("[data-ownadd]");
+  if (oa) {
+    const d = draft["access-points"].find((x) => x.name === oa.dataset.ownadd);
+    const id = String(Number($(`[data-ownid="${CSS.escape(d.name)}"]`).value));
+    if (!/^\d+$/.test(id) || id < 1 || id > 4094) return toast("VLAN id must be a number from 1 to 4094", true);
+    if (draft.vlans[id]) return toast(`VLAN ${id} is already a VLAN of every AP (the table above)`, true);
+    if ((d["own-vlans"] || {})[id]) return toast(`${d.name} already has VLAN ${id}`, true);
+    d["own-vlans"] = { ...(d["own-vlans"] || {}), [id]: { description: "" } };
+    renderPorts(); showVlanProblems(); updateDirty();
+    toast(`VLAN ${id} added to ${d.name} only: give it a description and pick its LAN ports (its WAN port carries it tagged), then Save.`);
+    return;
+  }
+  const od = ev.target.closest("[data-owndel]");
+  if (od) {
+    const d = draft["access-points"].find((x) => x.name === od.dataset.owndel), id = od.dataset.vlan;
+    if (!confirm(`Remove VLAN ${id} from ${d.name}?\n\nIts ports there stop carrying it (when applied).`)) return;
+    delete d["own-vlans"][id];
+    if (!Object.keys(d["own-vlans"]).length) delete d["own-vlans"];
+    for (const modes of Object.values(d.ports || {})) delete modes[id];
+    renderPorts(); showVlanProblems(); updateDirty();
+    return;
+  }
   const rd = ev.target.closest("[data-pread]");
   if (rd) {
     const lay = await readPorts(rd.dataset.pread);
@@ -1916,8 +1961,11 @@ $("#port-configs").addEventListener("click", async (ev) => {
   const del = ev.target.closest("[data-pdel]");
   if (!del) return;
   const d = draft["access-points"].find((x) => x.name === del.dataset.pdel);
-  if (!d || !confirm(`Remove the custom port config of ${d.name}?\n\nIts ports then follow the rules above again (when applied).`)) return;
+  const mine = Object.keys(d ? d["own-vlans"] || {} : {});
+  if (!d || !confirm(`Remove the custom port config of ${d.name}?\n\nIts ports then follow the rules above again (when applied).` +
+      (mine.length ? `\n\nIts own VLAN${mine.length > 1 ? "s" : ""} (${mine.join(", ")}) go${mine.length > 1 ? "" : "es"} too.` : ""))) return;
   delete d.ports;
+  delete d["own-vlans"];
   renderVlans(); updateDirty();
 });
 
@@ -1925,11 +1973,26 @@ $("#vlan-add").onclick = () => {
   const id = String(Number($("#vlan-new-id").value));
   if (!/^\d+$/.test(id) || id < 1 || id > 4094) return toast("VLAN id must be a number from 1 to 4094", true);
   if (draft.vlans[id]) return toast(`VLAN ${id} already exists`, true);
+  // an AP's own VLAN with this id (its custom port config): it becomes a VLAN of every AP; the AP keeps
+  // its ports for it (they're by VLAN id), the others get it as any new VLAN
+  const owners = draft["access-points"].filter((d) => (d["own-vlans"] || {})[id]);
+  if (owners.length) {
+    const names = owners.map((d) => d.name).join(", ");
+    if (!confirm(`VLAN ${id} is ${owners.length > 1 ? "an own VLAN of" : "the own VLAN of"} ${names} (custom port configs).\n\n` +
+                 `Make it a VLAN of every AP? ${names} keep${owners.length > 1 ? "" : "s"} its ports for it; the other APs get it ` +
+                 `like any new VLAN (by the port rules, or on the WAN port only with a custom port config).`)) return;
+  }
+  const desc = owners.map((d) => d["own-vlans"][id].description).find(Boolean) || "";
+  for (const d of owners) {
+    delete d["own-vlans"][id];
+    if (!Object.keys(d["own-vlans"]).length) delete d["own-vlans"];
+  }
   // a new VLAN: tagged everywhere, no address on the APs
-  draft.vlans[id] = { description: "", "wan-is-tagged": true, "lan-untagged": false, proto: "none", firewall: "",
+  draft.vlans[id] = { description: desc, "wan-is-tagged": true, "lan-untagged": false, proto: "none", firewall: "",
                       gateway: "", network: "" };
   $("#vlan-new-id").value = "";
   renderVlans(); renderWifi(); renderSteer(); updateDirty();
+  if (owners.length) toast(`VLAN ${id} is a VLAN of every AP now; ${owners.map((d) => d.name).join(", ")} kept ${owners.length > 1 ? "their" : "its"} ports for it. Save to keep it.`);
 };
 
 // per VLAN with an address (static or dhcp): the AP's mode there (the VLAN's

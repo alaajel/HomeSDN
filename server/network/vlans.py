@@ -189,6 +189,27 @@ def custom_ports(device):
     return ports if isinstance(ports, dict) else None
 
 
+def own_vlans(device):
+    """The VLANs only this AP has (its custom port config's "own-vlans": {id:
+    {"description"}}): only bridged (no address on the AP, no firewall zone),
+    tagged on the WAN port, their LAN ports as its custom config sets them."""
+    own = device.get("own-vlans")
+    return own if isinstance(own, dict) else {}
+
+
+def ap_network(network, device):
+    """The network as this AP gets it: the VLANs, and its own ones (as a VLAN
+    the APs only bridge, tagged on the uplink)."""
+    own = own_vlans(device)
+    if not own:
+        return network
+    vlans = dict(network["vlans"])
+    for vid, v in own.items():
+        vlans[str(vid)] = {"description": str((v or {}).get("description") or ""), "proto": "none",
+                           "lan-untagged": False, "wan-is-tagged": True, "firewall": ""}
+    return {**network, "vlans": vlans}
+
+
 def rule_mode(vlan_config, role):
     """How the VLANs' rules put a VLAN on a port of this role: "u" or "t"."""
     if role == "wan":
@@ -201,12 +222,28 @@ def port_problems(network):
     untagged on a port. (What needs the ports' roles, the control plane on
     the WAN port, is checked by Apply: merged_ports.)"""
     out = []
-    vlans = {str(v) for v in network.get("vlans", {})}
+    shared = {str(v) for v in network.get("vlans", {})}
     for d in network.get("access-points", []):
+        name = d.get("name")
+        own = d.get("own-vlans")
+        if own is not None:
+            if not isinstance(own, dict):
+                out.append(Problem("ap_own_vlans_not_object", f"AP {name}: own-vlans must be an object (VLAN id -> {{description}})", ap=name))
+                own = {}
+            elif custom_ports(d) is None and own:
+                out.append(Problem("ap_own_vlans_no_config", f"AP {name}: its own VLANs need a custom port config", ap=name))
+            for vid, v in own.items():
+                if not re.fullmatch(r"[0-9]{1,4}", str(vid)) or not 1 <= int(vid) <= 4094:
+                    out.append(Problem("ap_own_vlan_id_invalid", f"AP {name}: own VLAN {vid}: the id must be a number from 1 to 4094", ap=name, vlan=vid))
+                elif str(vid) in shared:
+                    out.append(Problem("ap_own_vlan_shared", f"AP {name}: VLAN {vid} is one of its own VLANs and a VLAN of every AP: "
+                                       f"give one of them another id", ap=name, vlan=vid))
+                if not isinstance(v, dict) or "\n" in str(v.get("description", "")):
+                    out.append(Problem("ap_own_vlan_invalid", f"AP {name}: own VLAN {vid}: a description of one line", ap=name, vlan=vid))
         ports = custom_ports(d)
         if ports is None:
             continue
-        name = d.get("name")
+        vlans = shared | {str(v) for v in (own or {})}
         for port, modes in ports.items():
             if not PORT_NAME.fullmatch(str(port)):
                 out.append(Problem("ap_port_name_invalid", f"AP {name}: {port!r} is not a port name", ap=name, port=port))
@@ -354,6 +391,7 @@ def restart_network(device, ssh):
 def apply(device, ssh, network, info=None):
     """Make the AP's VLANs match network.json; restart network only on changes."""
     info = info or get_device_info(device, ssh)
+    network = ap_network(network, device)      # with its own VLANs, if it has any
     vlans = network["vlans"]
     before = run(ssh, "uci show network")
 
@@ -362,7 +400,8 @@ def apply(device, ssh, network, info=None):
     if custom is not None:
         custom = merged_ports(network, {**info, "NAME": device["name"]}, custom)
         print(f"[{device['name']}]: custom port config on {', '.join(custom) or 'no ports'} "
-              f"(the WAN port as the VLANs' rules set it)")
+              f"(the WAN port as the VLANs' rules set it)"
+              + (f"; its own VLANs: {', '.join(sorted(own_vlans(device), key=int))}" if own_vlans(device) else ""))
     if info["SWITCH_TYPE"] == "SWCONFIG":
         for vlan_id, vlan_config in vlans.items():
             apply_swconfig_vlan(device, info, vlan_id, ap_vlan_config(network, device, vlan_id), ssh,
