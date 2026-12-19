@@ -3352,7 +3352,7 @@ const autoState = (state) => String(state).replace(/_/g, " ");     // "gave_up" 
 function renderAutoSetup(list) {
   const box = $("#auto-setup");
   box.hidden = !list.length;
-  box.innerHTML = list.length ? `<h2>After flashing</h2>` + list.map((a) => `<div class="change-row">
+  box.innerHTML = list.length ? `<h4 class="apply-sub">After flashing</h4>` + list.map((a) => `<div class="change-row">
       <b>${esc(a.name)}</b> <span class="tag${a.state === "gave_up" ? " bad" : ""}">${AUTO_ICON[a.state] || ""} ${esc(autoState(a.state))}</span>
       <span class="muted small">${esc(a.detail)} · flashed ${esc(new Date(a.flashed * 1000).toLocaleTimeString())}</span>
       ${a.job ? `<button class="link" data-autojob="${a.job}">log</button>` : ""}</div>`).join("") : "";

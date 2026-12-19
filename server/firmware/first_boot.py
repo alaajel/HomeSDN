@@ -81,7 +81,7 @@ def reachable(plane):
         raise FirstBootError(
             f"the control plane's firewall zone {plane['@CONTROL_ZONE@']} has {' and '.join(blocked)}: "
             f"a new AP would be unreachable on VLAN {plane['@CONTROL_VLAN@']} (no SSH, not found by discovery) "
-            "and nothing undoes it. Set the zone's input and output to ACCEPT (Network > VLANs > firewall zones), then build")
+            "and nothing undoes it. Set the zone's input and output to ACCEPT (Network > Firewall), then build")
 
 
 # what may go into the script inside '...': no quote, nothing the shell reads
