@@ -111,11 +111,14 @@ doesn't know yet (a newer one the server reports before the page is updated). Ho
 | Connected | how long it has been connected |
 
 - **Tree**: the whole network as a diagram: Network > APs > SSIDs > devices,
-  live. Each SSID's devices are laid out in columns, as many as the window's
-  width allows (no sideways scrolling unless it can't fit), each device linked
-  to the one above it. A device's block shows its MAC, band and Wi-Fi
-  generation, and its signal. A device's block moves to its new AP when it roams, and fades out when it
-  leaves.
+  live, in a box that fills the window. The Network block is in the middle and
+  the APs are around it (spread to the sides on a wide screen), each with its
+  SSIDs and their devices growing away from the middle (above it, upside down).
+  Each SSID's devices are in columns, in the shape that shows biggest in the
+  box, each device linked to the one next to it in its column. A device's block shows its MAC, band and Wi-Fi
+  generation, and its signal. A device's block glides to its new AP when it roams, comes out of its SSID
+  when it joins, and fades out when it leaves; the others glide to their new
+  places.
 
 A card shows a red warning when usteer should run on that AP but doesn't.
 
@@ -129,12 +132,25 @@ A card shows a red warning when usteer should run on that AP but doesn't.
   One card per device: while it moves, the old AP still lists it for a few
   seconds; the card shows the AP that hears it best and says *also seen on …
   (moving)*.
-- **Cards / Tree** switches the view. In the tree, **Size** sets the block size:
-  small, medium, large, or **fit to screen** (as big as fits, without
-  scrolling: on a big screen the blocks grow, up to 2.5 times). With a device
-  selected (clicked, or found with the search), the tree and its details card
-  fit the window together, whatever the size; deselected, the size you chose
-  comes back. The Overview
+- **Cards / Tree** switches the view. In the tree:
+  - **Zoom**: the mouse wheel, two fingers, or **−** / **+**. Drag the
+    background to pan.
+  - **Fit** (on at first): the whole tree, as big as fits (on a big screen up
+    to 2.5 times), and it keeps fitting as the tree changes. Zooming or
+    dragging turns it off; click it to fit again.
+  - **Drag any block** to move it, and it stays where you drop it. What hangs
+    from it follows, as if on springs (an AP's SSIDs and their devices, an
+    SSID's devices); blocks it bumps into are pushed aside, and settle where
+    there's room. A device dropped out of its column is linked to its SSID.
+    The blocks only move while something changes: the rest of the time
+    nothing runs.
+  - **Re-arrange** puts every block back in its place. **Auto-arrange** (on or
+    off, remembered in this browser): on, a block you drag goes back to its
+    place when you let go, so the tree always keeps its own layout (Re-arrange
+    is then greyed out). Where blocks were dragged isn't saved: reloading the
+    page lays the tree out again.
+  - With a device selected (clicked, or found with the search), its details
+    card shows under the tree, and the tree's box makes room for it. The Overview
   uses the whole width of the window, one AP card per row. Click a device for its details card, and again to close it.
 - **Update interval**: every 1 to 30 seconds, or *paused*. **Refresh now** reads
   every AP at once.

@@ -458,12 +458,18 @@ body.nav-hidden header, body.nav-hidden .subnav { display: none; }
 .tree-legend { display: flex; flex-wrap: wrap; gap: 6px 16px; align-items: center; margin-bottom: 8px; }
 .band-dot { display: inline-block; width: 10px; height: 10px; border-radius: 3px; vertical-align: -1px; }
 .band-dot.b24 { background: var(--b24); } .band-dot.b5 { background: var(--b5); } .band-dot.b6 { background: var(--b6); }
-.tree-scroll { overflow-x: auto; border: 1px solid var(--border); border-radius: 10px; background: var(--panel); }
-/* fit to screen: sized to the window, so no scrollbar of its own (a pixel of rounding can't make one) */
-.tree-scroll.fit { overflow: hidden; }
-.tree-stage { position: relative; overflow: hidden; min-height: 240px; transition: height .6s ease; --ts: 1; }
-/* the tree changed size: no sliding (see renderTree) */
-.tree-stage.no-anim, .tree-stage.no-anim .t-node { transition: none; }
+/* the box shows the tree through a view that zooms and pans (the stage's transform, see app.js) */
+.tree-scroll { position: relative; overflow: hidden; border: 1px solid var(--border); border-radius: 10px; background: var(--panel);
+  touch-action: none; user-select: none; -webkit-user-select: none; cursor: grab; }
+.tree-scroll.panning { cursor: grabbing; }
+.tree-stage { position: absolute; left: 0; top: 0; overflow: visible; transform-origin: 0 0; --ts: 1; }
+.tree-tools { display: inline-flex; align-items: center; gap: 4px; }
+.tree-tools button { padding: 2px 9px; }
+.tree-tools button.active { background: var(--accent); color: var(--accent-text); }
+.tree-zoom { min-width: 3.5em; text-align: center; font-variant-numeric: tabular-nums; }
+.t-node { cursor: move; }
+/* the block being dragged: over the others */
+.t-node.held { z-index: 2; }
 .tree-links { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; overflow: visible; }
 .tree-links path { fill: none; stroke: var(--border); stroke-width: 2; transition: stroke .4s, opacity .6s; }
 .tree-links path.off { stroke-dasharray: 5 5; opacity: .6; }
@@ -474,7 +480,7 @@ body.nav-hidden header, body.nav-hidden .subnav { display: none; }
 .tree-links path.leaving { opacity: 0; }
 .t-node { position: absolute; z-index: 1; display: flex; flex-direction: column; align-items: center; justify-content: center;
   background: var(--panel); border: 1px solid var(--border); border-radius: 8px; line-height: 1.2; text-align: center;
-  overflow: hidden; white-space: nowrap; transition: left .9s ease-in-out, top .9s ease-in-out, width .6s, opacity .4s, border-color .4s; }
+  overflow: hidden; white-space: nowrap; transition: opacity .4s, border-color .4s; }   /* (where it moves: app.js, simStep) */
 .t-node { font-size: calc(13px * var(--ts)); }
 .t-node span { font-size: calc(11px * var(--ts)); color: var(--muted); }
 .t-ssid { border-radius: 14px; border-style: solid; }
@@ -487,7 +493,7 @@ body.nav-hidden header, body.nav-hidden .subnav { display: none; }
 .t-ap { border: 2px solid var(--text); }
 .t-ap.off { border-style: dashed; border-color: var(--bad); opacity: .7; }
 .t-ap.off span { color: var(--bad); }
-.t-dev { font: calc(11px * var(--ts)) var(--mono); cursor: pointer; border-left-width: 4px; gap: calc(3px * var(--ts)); }
+.t-dev { font: calc(11px * var(--ts)) var(--mono); border-left-width: 4px; gap: calc(3px * var(--ts)); }
 .t-dev b { font-weight: 500; }
 .t-dev-top, .t-dev-sig { display: flex; align-items: center; justify-content: center; gap: calc(5px * var(--ts)); }
 .t-dev-top { min-height: calc(22px * var(--ts)); }
@@ -505,7 +511,7 @@ body.nav-hidden header, body.nav-hidden .subnav { display: none; }
 .t-dev.dim { opacity: .2; }
 .t-dev.hit { box-shadow: 0 0 0 2px var(--accent); }
 @media (prefers-reduced-motion: reduce) {
-  .t-node, .tree-stage, .tree-links path { transition: none; }
+  .t-node, .tree-links path { transition: none; }
 }
 #wifi-table select.bad, #wifi-table input.bad { outline: 2px solid var(--bad); outline-offset: -1px; }
 /* the Wi-Fi table fits the page: narrower cells, the band and AP lists only as wide as their names */

@@ -77,12 +77,17 @@
     </div>
     <div id="ov-tree-view" hidden>
       <div class="tree-legend small muted">
-        <label>Size <select id="tree-size"><option value="small">small</option>
-          <option value="medium">medium</option><option value="large">large</option>
-          <option value="fit" title="as big as fits in the window, without scrolling">fit to screen</option></select></label>
+        <span class="tree-tools">
+          <button id="tree-zoom-out" title="zoom out (or the mouse wheel, or two fingers)" aria-label="zoom out">−</button>
+          <span id="tree-zoom" class="tree-zoom">100%</span>
+          <button id="tree-zoom-in" title="zoom in" aria-label="zoom in">+</button>
+          <button id="tree-fit" title="the whole tree, as big as fits (and it keeps fitting as it changes)">Fit</button>
+          <button id="tree-rearrange" title="put every block back in its place (undo the dragging)">Re-arrange</button>
+          <button id="tree-auto" aria-pressed="false" title="on: a block you drag goes back to its place when you let go (the tree keeps its own layout); off: it stays where you drop it">Auto-arrange</button>
+        </span>
         <span><i class="band-dot b24"></i> 2.4 GHz</span><span><i class="band-dot b5"></i> 5 GHz</span>
         <span><i class="band-dot b6"></i> 6 GHz</span>
-        <span>a device's block moves to its new AP when it roams, and fades out when it disconnects · click a device
+        <span>drag a block to move it (what it lands on makes room), the background to pan · click a device
           for its details (again to close them)</span>
       </div>
       <div id="tree-scroll" class="tree-scroll"><div id="tree-stage" class="tree-stage"></div></div>
