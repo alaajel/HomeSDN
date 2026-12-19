@@ -458,7 +458,7 @@ body.nav-hidden header, body.nav-hidden .subnav { display: none; }
 .tree-legend { display: flex; flex-wrap: wrap; gap: 6px 16px; align-items: center; margin-bottom: 8px; }
 .band-dot { display: inline-block; width: 10px; height: 10px; border-radius: 3px; vertical-align: -1px; }
 .band-dot.b24 { background: var(--b24); } .band-dot.b5 { background: var(--b5); } .band-dot.b6 { background: var(--b6); }
-/* the box shows the tree through a view that zooms and pans (the stage's transform, see app.js) */
+/* the box shows the tree through a view that zooms and pans (the stage's transform, see js/tree.js) */
 .tree-scroll { position: relative; overflow: hidden; border: 1px solid var(--border); border-radius: 10px; background: var(--panel);
   touch-action: none; user-select: none; -webkit-user-select: none; cursor: grab; }
 .tree-scroll.panning { cursor: grabbing; }
@@ -480,7 +480,7 @@ body.nav-hidden header, body.nav-hidden .subnav { display: none; }
 .tree-links path.leaving { opacity: 0; }
 .t-node { position: absolute; z-index: 1; display: flex; flex-direction: column; align-items: center; justify-content: center;
   background: var(--panel); border: 1px solid var(--border); border-radius: 8px; line-height: 1.2; text-align: center;
-  overflow: hidden; white-space: nowrap; transition: opacity .4s, border-color .4s; }   /* (where it moves: app.js, simStep) */
+  overflow: hidden; white-space: nowrap; transition: opacity .4s, border-color .4s; }   /* (where it moves: js/tree.js, simStep) */
 .t-node { font-size: calc(13px * var(--ts)); }
 .t-node span { font-size: calc(11px * var(--ts)); color: var(--muted); }
 .t-ssid { border-radius: 14px; border-style: solid; }
@@ -687,7 +687,7 @@ a.button:hover { border-color: var(--accent); }
   .card, .panel { padding: 12px; }
 
   /* the editing tables: each row a card, one field per line, its column's name in front
-     (data-label: from the table's header, see app.js); the other tables scroll sideways */
+     (data-label: from the table's header, see js/main.js, labelCells); the other tables scroll sideways */
   .table-wrap, .clients-wrap, .tree-scroll { -webkit-overflow-scrolling: touch; }
   table.edit th, table.edit td { padding: 6px; }
   table.stack thead { display: none; }

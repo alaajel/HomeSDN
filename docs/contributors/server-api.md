@@ -656,7 +656,7 @@ In the module:
 2. **A request in `web-ui/web.py`**: a line in the GET `reads` table, or a
    case in `_post`, `_put` or `_delete`, passing the request's fields to the
    method. Nothing else: no checks, no logic.
-3. **The page** (`web-ui/static/app.js`): call it with `api(method, url, body)`;
+3. **The page** (`web-ui/static/js/`, the part for its page): call it with `api(method, url, body)`;
    an error comes back as an exception with the server's message (show it with
    `toast(message, true)`).
 4. **The docs**: an entry here and in [the HTTP API](web-interface.md#the-http-api),

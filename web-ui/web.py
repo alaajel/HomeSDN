@@ -2,7 +2,7 @@
 
 """The web interface: the HTTP side of HomeSDN.
 
-Hands out the page (web-ui/static/: index.html, app.js, style.css, login and
+Hands out the page (web-ui/static/: index.html, js/, style.css, login and
 setup pages) and turns its /api/ requests into calls of the server
 (server/service.py: one method per action, which checks the permission and
 does the work), and the answers and errors back into JSON and HTTP codes.

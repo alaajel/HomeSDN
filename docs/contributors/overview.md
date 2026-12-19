@@ -40,7 +40,7 @@ There is no test suite yet. At least:
 
 ```sh
 python3 -m compileall -q server web-ui          # every Python file parses
-node --check web-ui/static/app.js               # the page's script parses
+for f in web-ui/static/js/*.js; do node --check "$f"; done   # the page's script parses
 python3 server/upgrade_data.py --check          # data/ matches the formats
 ```
 

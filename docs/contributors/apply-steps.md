@@ -151,6 +151,6 @@ re-applies that one ([Core modules > changes](core-modules.md#changespy)).
 2. Add it to `STEPS` in `server/network/apply.py`, where it should run.
 3. In `server/changes.py`: what it reads, in `step_inputs()`, and why it's
    pending, in `REASONS`.
-4. Its name on the Apply page: `STEP_LABELS` in `web-ui/static/app.js`.
+4. Its name on the Apply page: `STEP_LABELS` in `web-ui/static/js/core.js`.
 5. Describe it in [How it works](how-it-works.md#applying) and the
    [User manual](user-manual.md#apply).

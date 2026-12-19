@@ -18,7 +18,7 @@ point here. Read all of it before changing or committing anything.
   its checks (`server/network_config.py`, `server/network/vlans.py`) → the
   server's API (`server/service.py`, reached through `web-ui/web.py`) → the Apply
   steps (`server/network/*.py`) → the APs (uci); and the page
-  (`web-ui/static/app.js`) edits it through the API. Know every stop before
+  (`web-ui/static/js/`, one file per page) edits it through the API. Know every stop before
   changing one.
 - **One change usually touches several places.** The page repeats the server's
   checks (keep both the same); an Apply step's inputs are fingerprinted in

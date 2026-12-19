@@ -83,7 +83,7 @@ hash).
 
 A new option: add it to `DEFAULTS` (and `LIMITS` for a number), read it with
 `get()` where it's used (each time, so a change counts at once), show it on the
-Settings page (`SETTINGS_GROUPS` in `app.js`), and document it in the
+Settings page (`SETTINGS_GROUPS` in `web-ui/static/js/settings.js`), and document it in the
 [Configuration reference](configuration.md#datasettingsjson).
 
 ## network_config.py

@@ -7,7 +7,7 @@ calls one method of the `Server` class, which decides ([Server API](server-api.m
 - [The HTTP API](#the-http-api): every `/api/...` request, what it needs,
   takes and answers. The page uses only this, and an app uses it the same way.
 - [Inside web-ui/web.py](#inside-web-uiwebpy): how a request is handled.
-- [The page](#web-uistatic): `index.html`, `app.js`, `style.css`.
+- [The page](#web-uistatic): `index.html`, `js/` (the script, one file per page), `style.css`.
 
 ## The HTTP API
 
@@ -370,7 +370,7 @@ session lasts. On each request the token goes back to the server
 | File | Is |
 |---|---|
 | `index.html` | the page: the navbar and one `<section id="tab-...">` per page |
-| `app.js` | everything the page does |
+| `js/` | what the page does: one plain script per page or feature (below) |
 | `style.css` | the look, light and dark, and the phone layout |
 | `theme.js` | the light / dark switch, run before the page is drawn |
 | `login.html`, `login.js`, `setup.html`, `setup.js` | the login and first-run pages |
@@ -378,7 +378,32 @@ session lasts. On each request the token goes back to the server
 
 No framework and no build step: edit, reload.
 
-### app.js
+### js/
+
+The page's script, in parts. They're plain scripts (not modules), loaded by
+`index.html` in this order, and they share their names: a function or `const`
+of one part is used by the others. While a part loads it may use only what the
+parts before it define; what later parts define, only inside functions that
+run later (a click, an update). `main.js` is last: it starts the page.
+
+| File | Has |
+|---|---|
+| `core.js` | `$`, `esc`, `api`, `toast`, `me` / `can`, `saved` / `draft`, the constants every page uses (bands, `STEP_LABELS`, ...) |
+| `users.js` | the password dialog, Profile, the Users tab, Log out |
+| `tabs.js` | the tabs and sub-tabs, the address (`/vlans`, ...): `showTab` |
+| `overview.js` | the Overview's cards, the client search, the status updates |
+| `tree.js` | the Overview's tree (layout, zoom, pan, dragging); hiding the navbar |
+| `history.js` | Overview > History |
+| `edit.js` | editing `network.json`: `updateDirty`, `options`, `renderAll`, `save`, Save / Discard |
+| `wifi.js`, `vlans.js`, `firewall.js`, `devices.js`, `ports.js`, `terminal.js`, `discovery.js`, `channels.js`, `roaming.js`, `import.js` | the Network pages (`ports.js`: custom port configs; `terminal.js`: Devices > Terminal; `discovery.js`: APs found to adopt) |
+| `apply.js`, `pending.js` | Apply, and Pending changes |
+| `firmware.js` | the Firmware page |
+| `settings.js` | Settings > Server, backup and restore, restarting the server |
+| `page.js` | light / dark, the footer, Help |
+| `main.js` | starts the page: loads the config and the status (last) |
+
+A new part goes in `index.html` at its place in the order, starts with the
+SPDX line and `"use strict";`, and says in its first comment what it has.
 
 The page loads `network.json` once (`saved`) and edits a copy (`draft`); **Save**
 sends `draft`, **Discard** copies `saved` back. The status and the history are
